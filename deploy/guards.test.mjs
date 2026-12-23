@@ -2,6 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {active,buildIdentity,checkBindings,checkSchema,worker} from './guards.mjs'
 import {promote} from './promote.mjs'
+import {checkPreview} from './health.mjs'
+
+test('only the pre-deploy check can accept the old share and preview URLs',()=>{
+  const old='https://samyook-donghaeng.joony1024.workers.dev/'
+  const current='https://sudonghaeng.kr/'
+  const page=(url,image=url)=>'<meta property="og:url" content="'+url+'"/><meta property="og:image" content="'+image+'suya.png"/>'
+  checkPreview(page(old),{allowPrevious:true})
+  checkPreview(page(current),{allowPrevious:true})
+  checkPreview(page(current))
+  assert.throws(()=>checkPreview(page(old)))
+  assert.throws(()=>checkPreview(page(current,old)))
+  assert.throws(()=>checkPreview(page(current)+page(old)))
+  assert.throws(()=>checkPreview(page('https://example.org/'),{allowPrevious:true}))
+})
 
 function simulate(){
   let state={version:'old',deployment:1}

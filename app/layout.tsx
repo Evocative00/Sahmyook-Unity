@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import {siteUrl} from './data'
+import {siteUrl} from './site.mjs'
 export const metadata: Metadata = {
  title:"삼육동행 | 삼육대 행사 교통비 지원",
  description:"삼육대 학생의 왕복 교통비를 함께 나누는 자율 운영 서비스입니다.",

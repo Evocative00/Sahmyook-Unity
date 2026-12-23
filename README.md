@@ -2,7 +2,7 @@
 
 삼육대 학생이 학생총회에 오고 집으로 돌아갈 때 쓴 교통비를 동문과 시민이 함께 지원하는 서비스입니다. 학생은 같은 방향으로 귀가할 사람을 찾고, 후원자는 회원가입 없이 교통비의 전부 또는 일부를 보탤 수 있습니다. 학생·동문·시민이 자율 운영하는 비공식 프로젝트입니다.
 
-**[삼육동행 열기](https://samyook-donghaeng.joony1024.workers.dev/) · [이용 방법](docs/SERVICE_GUIDE.md) · [내 컴퓨터에서 실행하기](docs/LOCAL_SETUP.md) · [개발 내역과 코드 안내](docs/DEVELOPMENT.md)**
+**[삼육동행 열기](https://sudonghaeng.kr/) · [이용 방법](docs/SERVICE_GUIDE.md) · [내 컴퓨터에서 실행하기](docs/LOCAL_SETUP.md) · [개발 내역과 코드 안내](docs/DEVELOPMENT.md)**
 
 > **후원을 받으려면 학교 메일 인증과 [수윙스 재학 인증](docs/SERVICE_GUIDE.md#수윙스로-재학-인증하기)이 필요합니다.** 택시 합승은 조원 전원이 인증해야 합니다. 후원자는 가입 없이 참여할 수 있습니다. 현재 접수 여부와 행사 공지는 홈페이지에서 확인하세요.
 
@@ -17,7 +17,7 @@
 
 예를 들어 학생이 **12,300원**을 승인받았다면 첫 후원자가 5,000원을 맡은 뒤 남은 7,300원을 다른 사람이 맡을 수 있습니다. 연결만으로 입금이 끝나지는 않습니다. 학생이 실제 입금액을 건별로 확인해야 수령액에 반영됩니다. 삼육동행은 돈을 보관하거나 자동 이체하지 않습니다.
 
-[학생 인증](https://samyook-donghaeng.joony1024.workers.dev/#verify) · [교통비 신청](https://samyook-donghaeng.joony1024.workers.dev/#apply) · [택시 동행](https://samyook-donghaeng.joony1024.workers.dev/#taxi) · [후원하기](https://samyook-donghaeng.joony1024.workers.dev/#give) · [마이페이지](https://samyook-donghaeng.joony1024.workers.dev/#me)
+[학생 인증](https://sudonghaeng.kr/#verify) · [교통비 신청](https://sudonghaeng.kr/#apply) · [택시 동행](https://sudonghaeng.kr/#taxi) · [후원하기](https://sudonghaeng.kr/#give) · [마이페이지](https://sudonghaeng.kr/#me)
 
 ## 처음 개발에 참여한다면
 
