@@ -1,0 +1,48 @@
+.home-top{display:grid;grid-template-columns:minmax(0,1fr) 40%;align-items:center;gap:28px 16px;padding:40px;border-radius:24px;background:white}
+.home-top h1{margin:10px 0 14px;font-size:clamp(2.25rem,4.4vw,3rem);line-height:1.28;letter-spacing:-.03em}
+.home-stage{color:var(--green);font-size:.9375rem;font-weight:600}
+.home-friends{display:flex;align-items:flex-end;justify-content:center}
+.home-friends img{width:46%;height:auto}
+.home-friends img+img{align-self:center;margin-left:-3%}
+.act-tiles{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.act-tile{position:relative;display:flex;flex-direction:column;gap:4px;min-height:132px;padding:22px 24px;border-radius:20px;background:var(--mint);color:var(--ink);transition:transform .12s}
+.act-tile:active{transform:scale(.97)}
+.act-tile b{font-size:1.25rem}
+.act-tile span{color:var(--body);font-size:.9375rem;line-height:1.5}
+.act-tile svg{position:absolute;right:20px;bottom:18px;width:36px;height:36px;color:var(--primary)}
+.act-tile.is-main{background:#2272eb;color:white}
+.act-tile.is-main :is(span,svg){color:white}
+.home-top~.box{margin-top:16px}
+/* Rows shared by the shortcut list and the how-to list */
+.box.menu-list{padding-block:12px}
+.menu-list>h2{padding:14px 0 6px}
+.menu-list>:is(.menu-row,.mail-entry,.talk){display:flex;align-items:center;justify-content:flex-start;gap:16px;width:100%;margin:0;padding:14px 0;border-radius:0;background:none;color:var(--ink);text-align:left}
+.menu-list>:is(.menu-row,.mail-entry,.talk)>svg:first-child{display:block;flex:none;width:46px;height:46px;padding:11px;border-radius:16px;background:var(--mint);color:var(--primary)}
+.menu-list>.talk>svg:first-child{background:#fee500;color:#241f0d}
+.menu-list>.talk{font-size:1.0625rem;font-weight:700}
+.menu-list>.talk:active{transform:none!important}
+.menu-row>div,.menu-list .mail-entry>div{flex:1;min-width:0}
+.menu-row strong,.menu-row span{display:block}
+.menu-row strong,.menu-list .mail-entry strong{font-size:1.0625rem}
+.menu-row :is(span,p),.menu-list .mail-entry span{margin-top:2px;color:var(--muted);font-size:.9rem;line-height:1.5}
+.menu-row>svg:last-child{width:20px;color:#8b95a1}
+.menu-list .mail-entry b{border-radius:10px}
+.menu-list>.talk::after{content:"";width:8px;height:8px;margin:0 7px 0 auto;border:solid #8b95a1;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.stats .counts{margin-top:18px;padding:0;border-radius:0}
+@media(max-width:740px){
+ main .home-top{margin-inline:calc(-1*var(--gut));padding:16px var(--gut) 24px;border-radius:0;grid-template-columns:minmax(0,1fr) 34%;gap:20px 4px}
+ .home-top h1{margin:6px 0 8px;font-size:clamp(1.625rem,7.4vw,2.1rem)}
+ .home-copy>p{font-size:.9rem;line-height:1.5}
+ .home-top .home-stage{font-size:.8125rem}
+ .home-friends{flex-direction:column;align-items:center}
+ .home-friends img{width:78%}
+ .home-friends img+img{align-self:flex-end;margin:-14% 0 0}
+ .act-tiles{gap:10px}
+ .act-tile{min-height:140px;padding:18px 16px}
+ .act-tile b{font-size:1.0625rem}
+ .act-tile span{font-size:.8125rem}
+ .act-tile svg{right:14px;bottom:14px;width:30px;height:30px}
+ .home-top~.box{margin-top:12px}
+ .menu-list>:is(.menu-row,.mail-entry,.talk){gap:14px}
+}
+@media(prefers-reduced-motion:reduce){.act-tile:active{transform:none}}

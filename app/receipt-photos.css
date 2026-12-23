@@ -4,13 +4,13 @@
 .receipt-choices,.receipt-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .receipt-choices label,.receipt-tile button{
   display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;
-  font-size:.92rem;font-weight:680;line-height:1.4;color:var(--green);border-radius:11px;
+  font-size:.92rem;font-weight:600;line-height:1.4;color:var(--green);border-radius:10px;
 }
 .receipt-choices label{
-  position:relative;min-height:50px;padding:9px 5px;background:#f5f9ff;border:1px solid #bdd3ef;
+  position:relative;flex-direction:column;min-height:96px;padding:12px 5px;background:var(--light);color:var(--body);border-radius:16px;
 }
 .receipt-choices label:hover{background:var(--mint)}
-.receipt-choices label:focus-within{outline:3px solid #348ad5;outline-offset:2px}
+.receipt-choices label:focus-within{outline:3px solid #3182f6;outline-offset:2px}
 .receipt-choices label:has(:disabled){opacity:.55}
 .receipt-choices input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
 .receipt-tile{
@@ -20,16 +20,16 @@
 .receipt-tile:only-child{grid-column:1/-1}
 .receipt-tile button{padding:6px 10px;gap:4px}
 .receipt-tile .receipt-zoom{
-  position:relative;padding:0;min-width:0;flex:1;overflow:hidden;background:#f0f4f9;
+  position:relative;padding:0;min-width:0;flex:1;overflow:hidden;background:#f2f4f6;
 }
 .receipt-zoom img{width:100%;height:72px;object-fit:contain}
 .receipt-zoom svg{
   position:absolute;bottom:3px;right:3px;background:#102d55df;color:white;
   width:25px;height:25px;padding:4px;border-radius:8px;
 }
-.receipt-dialog{width:min(94vw,560px);max-height:90dvh;border:0;border-radius:18px;padding:0 14px 15px;color:var(--ink);overscroll-behavior:contain}
+.receipt-dialog{width:min(94vw,560px);max-height:90dvh;border:0;border-radius:16px;padding:0 14px 15px;color:var(--ink);overscroll-behavior:contain}
 .receipt-dialog .row{position:sticky;top:0;background:white;padding-block:5px}
-.receipt-dialog::backdrop{background:#071c3aac}
+.receipt-dialog::backdrop{background:#191f2880}
 .receipt-dialog img{display:block;width:100%;height:auto;border-radius:8px}
 @media(min-width:741px) and (pointer:fine) and (hover:hover){
   .receipt-choices label:first-child{display:none}

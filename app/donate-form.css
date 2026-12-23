@@ -9,22 +9,26 @@
  color:var(--green);
 }
 .donate-form .donate-amount input[type=number] {
- color:inherit;
- background:#f4f8ff;
- font-size:1.4rem;
- font-weight:750;
+ color:var(--ink);
+ background:none;
+ min-height:64px;
+ font-size:2rem;
+ font-weight:700;
  font-variant-numeric:tabular-nums;
- text-align:right;
- padding:8px 44px 8px 12px;
- border:1px solid #b2cce8;
+ padding:8px 44px 8px 0;
+ border:0;
+ border-bottom:2px solid var(--line);
+ border-radius:0;
  appearance:textfield;
 }
-.donate-form .donate-amount input::placeholder {font-size:1rem;font-weight:500}
+.donate-form .donate-amount input[type=number]:focus {border-color:var(--primary);box-shadow:none}
+.donate-form .donate-amount input::placeholder {font-size:1.5rem;font-weight:600;color:#8b95a1}
 .donate-form .donate-amount input::-webkit-inner-spin-button,
 .donate-form .donate-amount input::-webkit-outer-spin-button {appearance:none;margin:0}
 .donate-form .donate-amount b {
  position:absolute;
- right:16px;
+ right:2px;
+ font-size:1.375rem;
  top:50%;
  transform:translateY(-50%);
  pointer-events:none;
@@ -35,27 +39,21 @@
  gap:7px;
 }
 .donate-form .donate-presets button {
- border:1px solid #ceddea;
- border-radius:10px;
+ border:1px solid transparent;
+ border-radius:22px;
  min-height:44px;
- color:var(--green);
+ color:var(--body);
+ background:var(--light);
  font-size:.95rem;
  font-weight:700;
  padding:5px 2px;
 }
 .donate-form .donate-presets button[aria-pressed=true] {
- color:var(--navy);
- border-color:var(--green);
- box-shadow:inset 0 0 0 1px var(--green);
+ color:var(--green);
+ border-color:var(--primary);
  background:var(--mint);
 }
-.donate-form .tabs.dual {
- margin:5px 0 0;
- gap:6px;
- background:#eaf0f4;
- padding:4px;
- border-radius:13px;
-}
+.donate-form .tabs.dual {margin:5px 0 0}
 .donate-form .tabs.dual button {min-height:44px;padding:6px 2px;border-radius:10px}
 .donate-form .field {margin-top:5px;gap:6px}
 .donate-form details {padding:0}
@@ -88,7 +86,6 @@
 .donate-form .donate-notice p {color:inherit;font-size:.91rem;line-height:1.55}
 .donate-form .agree {min-height:44px;gap:9px;font-size:.91rem}
 .donate-form .btn {margin-top:5px;flex-wrap:wrap;gap:4px 9px;padding:13px 10px}
-.donate-form .btn span {color:var(--gold)}
 @media(max-width:390px) {
  .donate-form .donate-presets {gap:5px}
  .donate-form .donate-presets button {font-size:.88rem}
