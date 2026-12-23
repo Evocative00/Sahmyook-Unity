@@ -105,7 +105,29 @@ const admin = 'organizer';
     assert.equal((await org()).enrollment.queue.length, 0);
     assert.equal((await (await mf.getR2Bucket('BUCKET')).list({ prefix: 'enrollment/' })).objects.length, 0);
     await send(admin, 'mailToggle', { open: true, rev: (await org()).mail.manager.rev });
+    // A tab left open across the original SU-WINGs deployment can still
+    // poll and post the old JPEG. A reload must reuse its school session.
+    const refreshed = async id => (await mf.dispatchFetch(base + '/api', {
+        headers: { ...identity(id), 'x-ride-enrollment': 'suwings-v1' }
+    })).json();
+    const before = await send('stu');
+    assert.match(before.config.urgent, /학적 증빙 제출.*브라우저.*새로고침.*수윙스 캡처 선택/);
+    assert.equal((await send('')).config.urgent, '');
+    assert.equal((await org()).config.urgent, '');
+    await db.prepare("UPDATE settings SET urgent='행사 공지',urgentId='keep' WHERE id=1").run();
+    assert.equal((await send('stu')).config.urgent, '행사 공지');
+    assert.equal((await send('stu')).config.urgentId, 'keep');
+    await db.prepare("UPDATE settings SET urgent='',urgentId='' WHERE id=1").run();
+    const legacy = await send('stu', 'enroll', { number: proof.number, image: fakePhoto, consent: true, hint: 'match' }, 400);
+    assert.match(legacy.error, /브라우저.*새로고침.*수윙스 캡처 선택/);
+    const updated = await refreshed('stu');
+    assert.equal(updated.mail.verified, true);
+    assert.equal(updated.enrollment.state, 'none');
+    assert.equal(updated.enrollment.format, 'suwings-v1');
+    assert.equal(updated.config.urgent, '');
     const clear = { ...proof, suwings: fixture().toString('base64') };
+    assert.match((await send('stu','enroll',{ ...clear, format: 'obsolete' },400)).error,/새로고침/);
+    assert.equal((await (await mf.getR2Bucket('BUCKET')).list({prefix:'enrollment/'})).objects.length,0);
     await send('stu', 'enroll', { ...clear, consent: false }, 400);
     await send('stu', 'enroll', { ...clear, number: '2023987655' }, 400);
     await send('stu', 'enroll', { ...clear, image: fakePhoto }, 400);
@@ -115,6 +137,7 @@ const admin = 'organizer';
     assert.equal((await org()).enrollment.queue.length, 0);
     // The server reads pixels again even if the client reports a perfect match.
     assert.equal((await send('stu', 'enroll', { ...proof, approved: true })).state, 'pending');
+    assert.equal((await send('stu')).config.urgent, '');
     const id = (await org()).enrollment.queue[0].id;
     await send('phone', 'apply', bill, 403);
     const evidence = async (who) => (await mf.dispatchFetch(base + '/api?evidence=' + id, { headers: identity(who) })).status;
@@ -144,10 +167,11 @@ const admin = 'organizer';
     const auto = {number: fresh, suwings: fixture(fresh).toString('base64'), consent: true, hint: 'manual'};
     const messages = outbox.length;
     await send('fresh', 'mailConfirm', auth('fresh'));
-    const success = await send('fresh', 'enroll', auto);
+    const success = await send('fresh', 'enroll', { ...auto, format: (await refreshed('fresh')).enrollment.format });
     assert.equal(success.state, 'approved');
     assert.equal(outbox.length, messages);
     assert.equal((await send('fresh')).enrollment.state,'approved');
+    assert.equal((await send('fresh')).config.urgent,'');
     assert.equal((await org()).enrollment.queue.length,0);
     assert.equal((await (await mf.getR2Bucket('BUCKET')).list({prefix:'enrollment/'})).objects.length,0);
     assert.equal(await db.prepare("SELECT COUNT(*) n FROM enrollments WHERE hint='suwings-auto' AND image IS NULL AND state='approved'").first('n'),1);

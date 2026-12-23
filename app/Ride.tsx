@@ -18,6 +18,7 @@ import {Administration} from './Administration';
 import {Taxi,MyTaxi} from './Taxi'
 import {Share} from './Share'
 import {MailLink,Verify} from './Mail'
+import {enrollmentFormat} from './data'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
 const nav=[['home','홈'],['verify','학생 사전 인증'],['login','학생 로그인'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','마이페이지'],['admin','운영 관리']];
@@ -279,6 +280,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
   const login=consolePage?null:currentLogin()
   try{
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
+   if(login)headers['x-ride-enrollment']=enrollmentFormat
    const res=await fetch('/api',{cache:'no-store',headers,signal})
    if(i!==counter.current)return 'cancelled'
    if(ownerConsole&&res.status===401)return leaveConsole(true)

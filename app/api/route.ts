@@ -161,10 +161,17 @@ export async function GET(req:Request){
  if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
  const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
+ // Pre-version tabs poll this endpoint but cannot load a new form via JSON.
+ // Show instructions in their existing notice UI before another full upload.
+ // Do not modify event settings, hide an organizer notice or block v1 crops.
+ const legacyTab=!operator&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-enrollment')&&
+  mail.verified&&mail.open&&(enrollment.state==='none'||enrollment.state==='rejected')&&!config.urgent
+ const displayConfig=legacyTab?{...config,urgentId:'suwings-upload-v1',
+  urgent:'‘학적 증빙 제출’ 화면에서는 사진을 올리지 마세요. 브라우저에서 이 탭을 새로고침(F5)해 주세요. 이미 ‘수윙스 캡처 선택’이 보이면 그대로 진행하세요.'}:config
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ return json({config:displayConfig,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
 

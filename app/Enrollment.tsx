@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {ImagePlus,LockKeyhole,ShieldCheck} from 'lucide-react'
-import type {Dashboard} from './data'
+import {enrollmentFormat,type Dashboard} from './data'
 import {Field,Agree,Note,time,type Run} from './Ride'
 import {prepareSuwings} from './suwings-crop'
 import './suwings.css'
@@ -48,7 +48,7 @@ function SuwingsForm({run}:{run:Run}){
   if(busy||!capture||mismatch||!/^\d{10}$/.test(number)||!new FormData(e.currentTarget).has('consent'))return
   setBusy('sending')
   try{
-   const result=await run('enroll',{number,suwings:capture.suwings,consent:true},'수윙스 인증 요청을 접수했습니다.')
+   const result=await run('enroll',{number,suwings:capture.suwings,format:enrollmentFormat,consent:true},'수윙스 인증 요청을 접수했습니다.')
    if(result?.ok)clear()
   }finally{setBusy(null)}
  }
@@ -101,7 +101,12 @@ export function Enrollment({data:d,run}:Props){
   </>:state==='pending'?<div role="status">
    <h2>제출하신 화면을 운영자가 검토 중이에요</h2>
    <p>이 창을 닫아도 괜찮아요. 검토 결과는 이 화면과 마이페이지에서 확인할 수 있어요.</p>
-  </div>:!d.mail.open?<Note>지금은 재학 인증을 받지 않아요. 인증 기간은 운영진에게 문의하세요.</Note>:<SuwingsForm run={run}/>}
+  </div>:!d.mail.open?<Note>지금은 재학 인증을 받지 않아요. 인증 기간은 운영진에게 문의하세요.</Note>
+  :d.enrollment.format!==enrollmentFormat?<>
+   <h2>재학 인증 화면이 업데이트됐어요</h2>
+   <p>이 탭에서 새 화면을 열고 원본 캡처를 다시 선택해 주세요. 선택한 사진은 자동으로 전송되지 않아요.</p>
+   <button type="button" className="btn main" onClick={()=>window.location.reload()}>최신 인증 화면 열기</button>
+  </>:<SuwingsForm run={run}/>}
   <p className="small">후원만 하시나요? 재학 인증 없이 <a className="link" href="#give">후원하기</a>를 이용할 수 있어요.</p>
  </section>
 }

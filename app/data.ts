@@ -24,7 +24,9 @@ export function validDisputeText(text:string){
 export type RecordView = {paused?:boolean;risk?:string[];riskCheckedAt?:number;reconciliation?:Reconciliation;expiresAt?:number;id:string; created:number; changed:number; state:State; amount:number; rev:number; inbound?:number; outbound?:number; proof?:number; note?:string; sender?:string;verifiedCode?:boolean;byMail?:boolean;cheer?:string;settlement?:string;warnings?:string[];received?:number;remaining?:number;parts?:RecordView[];parent?:string;fullAmount?:number}
 export type MailState={open:boolean;verified:boolean;apiKey?:string;legacyKey?:boolean;manager?:{connected:boolean;rev:number;total:number;project:string;legacy:boolean;preset?:boolean}}
 export type Evidence={id:string;state:'pending'|'approved'|'rejected';updated:number;note:string;hint:string;cleanup?:boolean}
-export type EnrollmentState={state:'none'|Evidence['state'];note?:string;queue?:Evidence[]}
+// Change this only when the enrollment upload format becomes incompatible.
+export const enrollmentFormat='suwings-v1'
+export type EnrollmentState={state:'none'|Evidence['state'];format?:string;note?:string;queue?:Evidence[]}
 export const phases={pre:'사전 인증',event:'총회 당일',return:'귀가 동행',settle:'후원·정산',closed:'행사 종료'} as const
 export type Phase=keyof typeof phases
 export type RideNotice={id:string;ref:string;kind:'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder';role:'student'|'donor';amount:number;at:number;read:boolean}

@@ -1,5 +1,5 @@
 import {env} from 'cloudflare:workers'
-import type {Evidence,EnrollmentState} from './data'
+import {enrollmentFormat,type Evidence,type EnrollmentState} from './data'
 import {mailState} from './mail-server'
 import {ProofUpload,deleteProofs} from './proof-store'
 import {inspectSuwings} from './suwings-ocr'
@@ -19,7 +19,7 @@ async function fingerprint(no:string){
 }
 export async function enrollmentState(user:string|null,admin:boolean):Promise<EnrollmentState>{
  const my=user?await q("SELECT state,note FROM enrollments WHERE student=? AND (state<>'approved' OR "+eligibleStudent('?')+")",user,user).first<EnrollmentState>():null
- const data:EnrollmentState=my||{state:'none'}
+ const data:EnrollmentState={...(my||{state:'none'}),format:enrollmentFormat}
  if(admin)data.queue=(await q("SELECT id,state,updated,hint,note FROM enrollments WHERE image IS NOT NULL ORDER BY updated").all<Evidence>()).results
  return data
 }
@@ -29,10 +29,14 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   if(!user)return json('먼저 학교 메일을 확인하세요.',403)
   const mail=await mailState(user,false)
   if(!mail.open||!mail.verified)return json('학교 메일 인증 및 접수 상태를 확인하세요.',403)
+  // Older tabs post an entire JPEG. Never persist, forward or attempt to
+  // recognize that file. The first two-cell client did not send a version.
+  if('image' in b||('format' in b&&b.format!==enrollmentFormat))
+   return json('이전 인증 화면입니다. 브라우저에서 이 탭을 새로고침(F5)한 뒤 ‘수윙스 캡처 선택’을 눌러 주세요.')
   if(b.consent!==true||typeof b.number!=='string'||!/^\d{10}$/.test(b.number))
    return json('학번 10자리와 수윙스 인증 동의를 확인해 주세요.')
   const pixels=decodeSuwings(b.suwings)
-  if(!pixels||'image' in b)return json('수윙스 학적정보조회 화면을 다시 선택해 주세요.')
+  if(!pixels)return json('학번과 학적상태 두 칸을 받지 못했어요. ‘다시 선택’을 눌러 수윙스 원본 캡처를 선택해 주세요.')
   // Never accept a browser-supplied hint, OCR result or approval flag.
   const reading=inspectSuwings(pixels)
   if(reading.state==='invalid')return json('수윙스 학적정보조회에서 학번과 학적상태가 보이도록 다시 캡처해 주세요.')

@@ -156,7 +156,14 @@ async function checkProofs(db, request, api, owner, session, rev) {
     }
   }
   const number = '2023987654', image = require('./suwings-fixture.cjs').fixture(number,'unclear')
-  await api(student, { action: 'enroll', consent: true, suwings: image.toString('base64'), number })
+  assert.match(current.config.urgent,/학적 증빙 제출/)
+  await api(student, { action: 'enroll', number, consent: true, hint: 'manual', image: 'data:image/jpeg;base64,/9j/2Q==' }, 400)
+  assert.equal(await chunks(),0)
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM enrollments').first('n'),0)
+  const updated = await api({ ...student, 'x-ride-enrollment': 'suwings-v1' })
+  assert.equal(updated.mail.verified,true)
+  assert.equal(updated.config.urgent,'')
+  await api(student, { action: 'enroll', format: updated.enrollment.format, consent: true, suwings: image.toString('base64'), number })
   const evidence = (await api(owner)).enrollment.queue[0].id
   assert.equal(await chunks(),1)
   await checkImage('evidence=' + evidence, image)
