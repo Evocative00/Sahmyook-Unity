@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {eligibility, normalizeCode, parseFare, suggestedFare} from '../app/application-flow.ts'
+import {eligibility, parseFare, suggestedFare} from '../app/application-flow.ts'
 import {interpretReceipt} from '../app/receipt-reader.ts'
 import {areasIn, directionOf, directions, otherDirection} from '../app/taxi-areas.ts'
 
 const dashboard = (changes = {}) => ({
   config: {cap: 20000, requireCode: 1},
-  enrollment: {state: 'none'},
+  mail: {verified: true},
+  enrollment: {state: 'approved'},
   taxi: {verified: false, settlement: null},
   mine: [],
   ...changes,
@@ -25,25 +26,25 @@ test('비정상 금액을 임의로 잘라 계산하지 않는다', () => {
   }
 })
 
-test('붙여 넣은 코드의 공백과 하이픈은 제거하고 앞자리 0은 유지한다', () => {
-  assert.equal(normalizeCode(' ０ａｂｃ－dEf0 1234\n'), '0ABCDEF01234')
+test('학교 메일과 수윙스 재학 확인을 모두 마쳐야 개인 신청과 조별 정산이 가능하다', () => {
+  for (const change of [{mail: {verified: false}}, ...['none', 'pending', 'rejected'].map(state => ({enrollment: {state}}))]) {
+    const result = eligibility(dashboard({taxi: leader, config: {cap: 20000, requireCode: 0}, ...change}))
+    assert.equal(result.approved, false)
+    assert.equal(result.canSelf, false)
+    assert.equal(result.canGroup, false)
+    assert.equal(result.complete, false)
+  }
+  const approved = eligibility(dashboard({taxi: leader}))
+  assert(approved.approved && approved.canSelf && approved.canGroup)
 })
 
-test('학적 승인, 행사 설정, 아직 신청에 쓰지 않은 동행 코드만 개인 신청 코드 입력을 면제한다', () => {
-  assert.equal(eligibility(dashboard({enrollment: {state: 'pending'}})).needCode, true)
-  assert.equal(eligibility(dashboard({enrollment: {state: 'approved'}})).needCode, false)
-  assert.equal(eligibility(dashboard({config: {cap: 20000, requireCode: 0}})).needCode, false)
-  assert.equal(eligibility(dashboard({taxi: {verified: true}})).needCode, false)
-})
-
-test('반려·취소된 개인 신청은 한도를 돌려받지만 기존 현장 코드는 다시 쓸 수 없다', () => {
+test('반려·취소된 개인 신청은 한도를 돌려받아 재학 인증 후 다시 신청할 수 있다', () => {
   for (const state of ['rejected', 'cancelled']) {
     const claim = {state, amount: 20000, verifiedCode: true}
     const result = eligibility(dashboard({taxi: leader, mine: [claim]}))
     assert.equal(result.left, 20000)
     assert.equal(result.canSelf, true)
-    assert.equal(result.needCode, true)
-    assert.equal(eligibility(dashboard({mine: [{...claim, byMail: true}]})).usedCode, false)
+    assert.equal(eligibility(dashboard({mine: [claim], enrollment: {state: 'none'}})).canSelf, false)
   }
 })
 
@@ -58,7 +59,6 @@ test('개인 신청과 조별 정산은 한도를 공유하며 부분 수령액�
   const both = eligibility(dashboard({taxi: leader, mine: [personal, group]}))
   assert.equal(both.left, 0)
   assert.equal(both.canGroup, false)
-  assert.equal(both.usedCode, false)
   assert.equal(both.complete, true)
 })
 

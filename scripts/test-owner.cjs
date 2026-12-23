@@ -59,8 +59,9 @@ async function exercise(configured) {
     }
     await adminPage({}, false)
     assert.equal((await api(consoleView)).admin, false)
-    const issue = { action: 'issue', count: 1 }
-    await api(consoleView, issue, 403)
+    const revoke = { action: 'revoke', code: hex(6).toUpperCase() }
+    await db.prepare('INSERT INTO tickets(code,issued) VALUES(?,?)').bind(revoke.code, Date.now()).run()
+    await api(consoleView, revoke, 403)
     if (!configured) {
       await deniedLogin({}, key, 503)
       assert.equal(outbound, 0)
@@ -87,7 +88,8 @@ async function exercise(configured) {
     assert.equal(initial.mail.open, false)
     assert.deepEqual(initial.reconciliationLog, [])
     assert.equal((await api(session)).admin, false)
-    await api(session, issue, 403)
+    await api(session, revoke, 403)
+    await api(owner, revoke)
     assert.equal((await api(session)).reconciliationLog, undefined)
     await checkProofs(db, request, api, owner, session, initial.config.rev)
 
@@ -97,14 +99,14 @@ async function exercise(configured) {
     // Replay the prior cookie to verify server-side invalidation, even if a browser retains it.
     await adminPage(session, false)
     assert.equal((await api(owner)).admin, false)
-    await api(owner, issue, 403)
+    await api(owner, revoke, 403)
     const again=await request('/owner', {}, {action:'login',key})
     const renewed={...consoleView,cookie:again.headers.get('set-cookie').split(';')[0]}
     assert.notEqual(renewed.cookie,session.cookie)
     assert.equal((await api(renewed)).admin,true)
     await db.prepare('UPDATE owner_sessions SET expires=0').run()
     await adminPage(renewed,false)
-    await api(renewed,issue,403)
+    await api(renewed,revoke,403)
     assert.equal(outbound, 0)
     console.log('독립 서버 · 인증, 출처, 세션 쿠키, 운영자 전용 조회와 로그아웃 후 접근 차단 통과')
   } finally { await mf.dispose() }
@@ -141,15 +143,32 @@ async function checkProofs(db, request, api, owner, session, rev) {
     for (const headers of [consoleView, student]) await (await request(url, headers, null, 403)).json()
     // The browser's img element sends the cookie without the console header.
     const response = await request(url, session)
-    assert.equal(response.headers.get('content-type'), 'image/jpeg')
-    assert(Buffer.from(await response.arrayBuffer()).equals(data))
+    const bytes = Buffer.from(await response.arrayBuffer())
+    if(query.startsWith('evidence=')){
+      assert.equal(response.headers.get('content-type'), 'image/png')
+      assert.equal(bytes.readUInt32BE(16),320)
+      assert.equal(bytes.readUInt32BE(20),224)
+      const rows = require('node:zlib').inflateSync(bytes.subarray(41,41+bytes.readUInt32BE(33)))
+      for(let i=0;i<224;i++)assert(rows.subarray(i*321+1,i*321+321).equals(data.subarray(i*320,i*320+320)))
+    }else{
+      assert.equal(response.headers.get('content-type'), 'image/jpeg')
+      assert(bytes.equals(data))
+    }
   }
-  const image = jpeg(205000), number = '20900001'
-  await api(student, { action: 'enroll', consent: true, image: photo(image), number })
+  const number = '2023987654', image = require('./suwings-fixture.cjs').fixture(number,'unclear')
+  assert.match(current.config.urgent,/학적 증빙 제출/)
+  await api(student, { action: 'enroll', number, consent: true, hint: 'manual', image: 'data:image/jpeg;base64,/9j/2Q==' }, 400)
+  assert.equal(await chunks(),0)
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM enrollments').first('n'),0)
+  const updated = await api({ ...student, 'x-ride-enrollment': 'suwings-v1' })
+  assert.equal(updated.mail.verified,true)
+  assert.equal(updated.config.urgent,'')
+  await api(student, { action: 'enroll', format: updated.enrollment.format, consent: true, suwings: image.toString('base64'), number })
   const evidence = (await api(owner)).enrollment.queue[0].id
-  assert((await chunks()) > 1)
+  assert.equal(await chunks(),1)
   await checkImage('evidence=' + evidence, image)
-  await api(owner, { action: 'enrollApprove', id: evidence, number })
+  await api(owner, { action: 'enrollApprove', id: evidence, number, academicStatus: '휴학' }, 400)
+  await api(owner, { action: 'enrollApprove', id: evidence, number, academicStatus: '재학' })
   assert.equal(await chunks(), 0)
   assert.equal((await api(student)).enrollment.state, 'approved')
 
@@ -174,13 +193,15 @@ async function checkProofs(db, request, api, owner, session, rev) {
   assert.deepEqual((await api(session)).queue, [])
   for (const [n, data] of photos.entries()) await checkImage('proof=' + id + '&n=' + n, data)
   const count = await chunks()
-  const [code] = (await api(owner, { action: 'issue', count: 1 })).codes
-  await api({ 'x-ride-receipt': hex(20) }, { ...bill, code }, 409)
+  await api(owner, { action: 'issue', count: 1 }, 403)
+  const code = hex(6).toUpperCase()
+  await db.prepare('INSERT INTO tickets(code,issued) VALUES(?,?)').bind(code, Date.now()).run()
+  await api({ 'x-ride-receipt': hex(20) }, { ...bill, code }, 403)
   assert.equal(await chunks(), count)
   await api(owner, { action: 'approve', id, rev: row.rev, riskConfirmed: true })
   assert.equal(await chunks(), 0)
   await (await request('/api?proof=' + id, session, null, 404)).json()
-  console.log('D1 전용 · 학적 및 영수증 원본 일치, 권한, 저장 한도 초과 롤백, 중복 및 심사 후 삭제 통과')
+  console.log('D1 전용 · 수윙스 검토 이미지와 영수증 일치, 권한, 저장 한도 초과 롤백, 미인증 신청 차단과 심사 후 삭제 통과')
 }
 
 exercise(false).then(() => exercise(true)).catch(error => { console.error(error); process.exitCode = 1 })

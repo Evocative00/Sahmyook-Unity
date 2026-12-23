@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers'
+import {eligibleClaim} from './eligibility-server'
 import type {FundingRange,FundingSummary} from './data'
 
 // Group the shares per claim before bucketing. A claim can have money in all
@@ -11,7 +12,7 @@ export async function fundingSummary(){
    FROM parts GROUP BY parent
  ), totals AS (
    SELECT
-     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0
+     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND ${eligibleClaim('r')}
        THEN r.amount-COALESCE(s.assigned,0) ELSE 0 END waiting,
      CASE WHEN r.state IN ('offered','authorized','sent','hold') THEN r.amount
           WHEN r.state='ready' THEN COALESCE(s.outstanding,0) ELSE 0 END progress,

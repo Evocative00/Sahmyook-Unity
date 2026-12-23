@@ -117,7 +117,7 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   if(!r.ok)return response('인증을 확인할 수 없습니다. 다시 로그인해 주세요.',401)
   const info=await r.json() as {users?:{localId:string;email?:string;emailVerified?:boolean;disabled?:boolean;tenantId?:string}[]}
   const u=info.users?.[0]
-  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==true)return response('학교 메일함에서 인증 링크를 먼저 열어 주세요.',403)
+  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==true)return response('가입한 이메일의 받은편지함에서 인증 링크를 먼저 열어 주세요.',403)
   const claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
   if(claims.aud!==p.project||claims.iss!=='https://securetoken.google.com/'+p.project||claims.sub!==u.localId||claims.firebase?.sign_in_provider!=='password')
    return response('삼육동행에서 만든 이메일 계정으로 다시 로그인하세요.',403)
@@ -126,7 +126,7 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   const now=Math.floor(Date.now()/1000)
   if(value(claims.email).toLowerCase()!==email||!Number.isInteger(claims.exp)||claims.exp<=now||
     !Number.isInteger(claims.auth_time)||claims.auth_time>now+60||claims.auth_time<now-3600)
-   return response('학교 계정에 다시 로그인해 주세요.',401)
+   return response('사용 중인 계정에 다시 로그인해 주세요.',401)
   school=schoolMail.test(email)
   if(!school&&(email.length>254||!personalMail.test(email))||email.includes('..')||email.includes('.@'))return response('사용할 수 없는 이메일 주소입니다. 다른 주소로 가입해 주세요.',403)
  }catch{return response('Firebase 인증을 확인할 수 없습니다. 잠시 후 다시 시도하세요.',502)}
@@ -144,7 +144,7 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
  // the same student without moving records or rotating the other session.
  const results=await env.DB!.batch([
   q("DELETE FROM student_sessions WHERE expires<=?",now),
-  q("UPDATE OR IGNORE student_mail SET account=? WHERE address=? AND account IS NULL AND "+live,account,address,cfg.rev),
+  q("UPDATE OR IGNORE student_mail SET account=?,school=? WHERE address=? AND account IS NULL AND "+live,account,+school,address,cfg.rev),
   q("INSERT OR IGNORE INTO student_mail(student,address,code,account,school) SELECT ?,?,?,?,? FROM mail_service WHERE id=1 AND enabled=1 AND rev=?",
    'student:'+crypto.randomUUID(),address,'mail:'+crypto.randomUUID().replace(/-/g,''),account,+school,cfg.rev),
   q("INSERT INTO student_sessions(digest,student,expires) SELECT ?,student,? FROM student_mail WHERE address=? AND account=? AND "+live,
@@ -172,6 +172,6 @@ export async function mailAction(b:Payload,admin:boolean){
  const cfg=await config()
  if(b.action!=='mailConfirm')return admin?manage(b,cfg):response('운영자 전용입니다.',403)
  const p=provider(cfg)
- if(!p||!keyReady())return response('학교 메일 로그인을 사용할 수 없습니다. 운영자에게 문의해 주세요.',409)
+ if(!p||!keyReady())return response('이메일 로그인을 사용할 수 없습니다. 운영자에게 문의해 주세요.',409)
  return confirmMail(b,cfg,p)
 }

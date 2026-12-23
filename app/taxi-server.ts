@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers'
+import {eligibleAccounts,eligibleStudent} from './eligibility-server'
 import type {TaxiState,TripSlot,MyTrip,TeamInfo} from './data'
 
 const q=(statement:string,...args:unknown[])=>env.DB!.prepare(statement).bind(...args)
@@ -14,11 +15,7 @@ function koreanMinute(v:string){
 // Both joining and moving use the same admission window in the write statement.
 // Confirmed groups can still meet, mark arrival and settle after admissions close.
 const admitting="state='open' AND COALESCE(opensAt,0)<=? AND MIN(departure,COALESCE(closesAt,departure))>MAX(?,unixepoch()*1000)"
-const approvedMail="SELECT code FROM student_mail WHERE student=? AND EXISTS (SELECT 1 FROM enrollments e WHERE e.student=student_mail.student AND e.state='approved')"
-export async function boundCode(user:string){
- const verified=await q("SELECT code FROM members WHERE student=? AND code IN (SELECT code FROM tickets) UNION ALL "+approvedMail+" LIMIT 1",user,user).first<string>("code")
- return verified||(await q("SELECT t.code FROM tickets t JOIN requests r ON r.code=t.code WHERE r.student=? ORDER BY r.created DESC LIMIT 1",user).first<{code:string}>())?.code
-}
+const verifiedStudent=async(user:string)=>!!await q('SELECT 1 WHERE '+eligibleStudent('?'),user).first()
 export async function taxiState(user:string|null,operator:boolean):Promise<TaxiState>{
  const now=Date.now()
  // Show the first non-full, unconfirmed group in exactly the order used by joinSql.
@@ -36,7 +33,7 @@ export async function taxiState(user:string|null,operator:boolean):Promise<TaxiS
   ORDER BY t.departure,t.destination`,+operator,now).all<TripSlot>()).results
  let verified=false,current:MyTrip|null=null,settlement:TaxiState['settlement']=null
  if(user){
-  verified=Boolean(await boundCode(user))
+  verified=await verifiedStudent(user)
   // Ending a trip clears live assignments. Count only the passengers recorded at departure.
   const frozen=await q("SELECT s.id,s.leader=p.student leader,t.destination,t.departure,s.team,"+
    "(SELECT COUNT(*) FROM taxi_passengers n WHERE n.settlement=s.id) size "+
@@ -69,12 +66,12 @@ export async function taxiState(user:string|null,operator:boolean):Promise<TaxiS
 // Assign the first team with space and reserve its seat in one D1 statement.
 const joinSql="INSERT INTO members(student,code,trip,team,arrived,stamp) "+
  "SELECT ?,k.code,t.id,COALESCE((SELECT n.team FROM members n WHERE n.trip=t.id AND NOT EXISTS(SELECT 1 FROM taxi_settlements s WHERE s.trip=n.trip AND s.team=n.team AND s.confirmed=1) GROUP BY n.team HAVING COUNT(*)<4 ORDER BY n.team LIMIT 1),(SELECT COALESCE(MAX(n.team),0)+1 FROM members n WHERE n.trip=t.id)),0,? "+
- "FROM trips t JOIN (SELECT code FROM tickets UNION ALL "+approvedMail+") k ON k.code=? WHERE t.id=? AND "+admitting+" "+
+ "FROM trips t JOIN ("+eligibleAccounts+") k ON k.student=? WHERE t.id=? AND "+admitting+" "+
  "AND NOT EXISTS (SELECT 1 FROM taxi_passengers WHERE student=?) "+
  "AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=k.code AND r.student<>?) "+
  "AND NOT EXISTS (SELECT 1 FROM members o WHERE o.code=k.code AND o.student<>?) "+
  "ON CONFLICT(student) DO UPDATE SET code=excluded.code,trip=excluded.trip,team=excluded.team,arrived=0,stamp=excluded.stamp "+
- "WHERE (members.code=excluded.code OR members.code LIKE 'mail:%') AND members.trip IS NULL"
+ "WHERE members.trip IS NULL"
 
 // A representative who leaves or moves before departure gives up the role in the same transaction.
 const releaseIfLeft=(user:string,trip:string)=>q("DELETE FROM taxi_settlements WHERE confirmed=0 AND leader=? AND trip=? "+
@@ -83,7 +80,7 @@ const unlocked=" AND NOT EXISTS (SELECT 1 FROM taxi_settlements s WHERE s.trip=m
 
 async function confirmDeparture(b:Record<string,unknown>,user:string|null,operator:boolean){
  const trip=text(b.trip),team=Number(b.team),size=Number(b.size),pending=text(b.settlementId)
- if(!operator&&!user)return result('학생 로그인 또는 비회원 개인 조회키를 확인해 주세요.',401)
+ if(!operator&&!user)return result('학교 계정으로 먼저 로그인해 주세요.',401)
  if(!Number.isSafeInteger(team)||team<1||!Number.isInteger(size)||size<2||size>4||!pending||b.consent!==true)return result('대표자와 실제 탑승 인원을 확인하세요.',400)
  // A fresh settlement number links only the membership snapshot made by this successful update.
  const settlement=id()
@@ -92,14 +89,19 @@ async function confirmDeparture(b:Record<string,unknown>,user:string|null,operat
     "AND EXISTS(SELECT 1 FROM trips t WHERE t.id=taxi_settlements.trip AND t.state<>'ended') "+
     "AND EXISTS(SELECT 1 FROM members m WHERE m.trip=taxi_settlements.trip AND m.team=taxi_settlements.team AND m.student=taxi_settlements.leader AND (?=1 OR (m.student=? AND m.stamp=?))) "+
     "AND (SELECT COUNT(*) FROM members m WHERE m.trip=taxi_settlements.trip AND m.team=taxi_settlements.team)=? "+
-    "AND NOT EXISTS(SELECT 1 FROM members m LEFT JOIN taxi_passengers p ON p.student=m.student WHERE m.trip=taxi_settlements.trip AND m.team=taxi_settlements.team AND (m.arrived<>1 OR p.student IS NOT NULL))",
+    "AND NOT EXISTS(SELECT 1 FROM members m LEFT JOIN taxi_passengers p ON p.student=m.student WHERE m.trip=taxi_settlements.trip AND m.team=taxi_settlements.team AND (m.arrived<>1 OR p.student IS NOT NULL OR NOT "+eligibleStudent('m.student')+"))",
     settlement,pending,trip,team,+operator,user,text(b.stamp),size),
   q("INSERT INTO taxi_passengers(student,settlement) SELECT m.student,s.id FROM taxi_settlements s JOIN members m ON m.trip=s.trip AND m.team=s.team WHERE s.id=? AND s.confirmed=1 AND s.trip=? AND s.team=?",settlement,trip,team)
  ])
- return changes[0].meta.changes?ok():result('대표자만 출발을 확정할 수 있습니다. 모든 조원의 도착 표시와 현재 인원을 확인하세요.')
+ return changes[0].meta.changes?ok():result('대표자만 출발을 확정할 수 있습니다. 모든 조원의 재학 인증과 도착 표시, 현재 인원을 확인하세요.')
 }
 export async function taxiAction(b:Record<string,unknown>,user:string|null,admin:boolean){
  const action=b.action,trip=text(b.trip),now=Date.now()
+ // A member can always leave or give up a pending role. An operator can
+ // confirm on site only if every passenger passes the same eligibility check.
+ if((action==='taxiJoin'||action==='taxiMove'||action==='taxiArrive'||
+   (action==='taxiLead'&&b.leader===true)||(action==='taxiConfirm'&&!(admin&&!user)))&&
+   (!user||!await verifiedStudent(user)))return result('학교 이메일과 수윙스 재학 인증을 먼저 마쳐 주세요.',403)
  if(action==='taxiConfirm')return confirmDeparture(b,user,admin&&!user)
  if(action==='taxiCreate'||action==='taxiState'){
   if(!admin)return result('운영자 전용입니다.',403)
@@ -131,13 +133,11 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   const status=await q("UPDATE trips SET state=? WHERE id=? AND state=? AND state!='ended' AND (?='paused' OR (COALESCE(closesAt,departure)>? AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND contact<>'' AND date<>'')))",target,trip,state,target,now).run()
   return status.meta.changes?ok():result('출발 시각, 행사 날짜와 문의처를 확인하고 새로고침해 주세요.')
  }
- if(!user)return result('학생 로그인 또는 비회원 개인 조회키를 확인해 주세요.',401)
+ if(!user)return result('학교 계정으로 먼저 로그인해 주세요.',401)
  if(action==='taxiJoin'){
   if(b.consent!==true)return result('동행 안내를 확인해 주세요.',400)
-  const code=await boundCode(user)||text(b.code).replace(/[-\s]/g,'').toUpperCase()
-  if(!/^(?:[\dA-F]{12}|mail:[a-f0-9]{32})$/.test(code))return result('현장 코드 12자리를 확인하세요.',400)
   const at=Date.now()
-  const r=await q(joinSql,user,id(),user,code,trip,at,at,user,user,user).run()
+  const r=await q(joinSql,user,id(),user,trip,at,at,user,user,user).run()
   return r.meta.changes?ok():result('학생 확인 상태, 중복 참여 또는 회차 마감 여부를 확인해 주세요.')
  }
  if(action==='taxiLead'){
@@ -145,7 +145,7 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   const stamp=text(b.stamp)
   const r=b.leader
    ?await q("INSERT OR IGNORE INTO taxi_settlements(id,trip,team,leader,confirmed) SELECT ?,m.trip,m.team,m.student,0 "+
-     "FROM members m JOIN trips t ON t.id=m.trip WHERE m.student=? AND m.trip=? AND m.stamp=? AND t.state<>'ended' "+
+     "FROM members m JOIN trips t ON t.id=m.trip WHERE m.student=? AND m.trip=? AND m.stamp=? AND t.state<>'ended' AND "+eligibleStudent('m.student')+" "+
      "AND (SELECT COUNT(*) FROM members n WHERE n.trip=m.trip AND n.team=m.team) BETWEEN 2 AND 4 "+
      "AND NOT EXISTS(SELECT 1 FROM taxi_passengers p WHERE p.student=m.student) "+
      "AND NOT EXISTS(SELECT 1 FROM enrollments e WHERE e.student=m.student AND e.state='alumni')",id(),user,trip,stamp).run()
