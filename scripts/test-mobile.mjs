@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {eligibility, normalizeCode, parseFare, suggestedFare} from '../app/application-flow.ts'
 import {interpretReceipt} from '../app/receipt-reader.ts'
+import {areasIn, directionOf, directions, otherDirection} from '../app/taxi-areas.ts'
 
 const dashboard = (changes = {}) => ({
   config: {cap: 20000, requireCode: 1},
@@ -84,4 +85,18 @@ test('예상 요금, 결제 취소, 금액 없는 증빙 및 여러 금액은 �
   assert.equal(suggestedFare([read('이용 완료\n운임 9,000원\n결제액 8,500원')]), 0)
   assert.equal(suggestedFare([read('영수증 1,100,000원')]), 0)
   assert.equal(suggestedFare([]), 0)
+})
+
+test('groups taxi areas by direction without hiding typed names', () => {
+  const names = directions.flatMap(d => d.areas)
+  assert.equal(new Set(names).size, names.length)
+  assert.ok(names.every(name => name.length <= 20))
+  for (const d of directions) assert.ok(d.areas.every(name => directionOf(name) === d.name))
+  assert.equal(directionOf('서울 동북권'), '서울')
+  assert.equal(directionOf('경기 북부'), '경기·인천')
+  assert.equal(directionOf('강원 춘천'), otherDirection)
+  assert.equal(directionOf(''), '')
+  const used = ['서울 동북권', '노원·도봉·강북', '강원 춘천', '']
+  assert.deepEqual(areasIn('서울', used), [...directions[0].areas, '서울 동북권'])
+  assert.deepEqual(areasIn(otherDirection, used), ['강원 춘천'])
 })
