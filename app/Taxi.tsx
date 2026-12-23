@@ -20,9 +20,11 @@ function Settlement({data}:{data:Dashboard}){
  if(!bill)return null
  const filed=data.mine.some(r=>r.settlement===bill.id&&!['rejected','cancelled'].includes(r.state))
  return <section className="box stack ticket">
-  <div className="row"><h2>{bill.destination}</h2><span className="tag">출발 확정</span></div>
+  <div className="row"><h2>내 택시 동행</h2><span className="tag">{data.taxi.current?'출발 확정':'회차 종료'}</span></div>
   <div className="boarding">
-   <h2><CarTaxiFront/>{bill.leader?'내가 대표 결제자예요':'우리 조의 택시비'}</h2>
+   <div className="row"><h2><CarTaxiFront/>{bill.destination}</h2><b>{bill.team}조</b></div>
+   <p><Clock3 size={18}/>{when(bill.departure)} 출발</p>
+   <p><UsersRound size={18}/>본인 포함 {bill.size}명 · {bill.leader?'대표 결제자':'동승자'}</p>
    <div className="row team"><span>조별 정산 번호</span><strong>{showCode(bill.id)}</strong></div>
   </div>
   {bill.leader?<>{filed?<p className="success"><Check/>우리 조의 택시비 신청을 접수했어요.</p>:<>
@@ -75,27 +77,28 @@ export function Taxi({data,run}:Props){
  const submit=(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault()
   const f=new FormData(e.currentTarget)
-  if(choice)run('taxiJoin',{trip:choice.id,code:f.get('code'),consent:f.has('consent')},'내역에서 일행과 집결 장소를 확인하세요.','me')
+  if(choice)run('taxiJoin',{trip:choice.id,code:f.get('code'),consent:f.has('consent')},'마이페이지에서 일행과 집결 장소를 확인하세요.','me')
  }
  return <div className="stack taxi">
   {current||data.taxi.settlement?<MyTaxi data={data} run={run}/>:<>
    <div className="night"><div><span>현장 확인 · 2~4명</span><h2>같은 역까지<br/>함께 가요</h2></div><img src="/ride-night.svg" alt=""/></div>
    {!verified&&(data.mail.open||data.mail.verified)&&<MailLink data={data}/>}
+   {!data.mail.verified&&!data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">학생 로그인으로 내 택시 동행 확인하기</a>}
    {slots.length?<form className="box stack" onSubmit={submit}>
     <div><h2>어디까지 가세요?</h2><p>도착지와 출발 시각이 같은 학생끼리 한 조가 돼요. 한 번에 한 회차만 신청할 수 있어요.</p></div>
     <Field label="도착지와 출발 시각 (한국 시간)"><select name="trip" required value={choice?.id||''} onChange={e=>select(e.target.value)}>
      <option value="">회차를 선택하세요</option>{slots.map(s=><option key={s.id} value={s.id}>{s.destination} · {when(s.departure)}</option>)}
     </select></Field>
-    {verified?<p className="success"><ShieldCheck/>{data.enrollment.state==='approved'?'학교 메일과 학적 확인을 마쳤어요.':'이 브라우저에서 현장 코드 확인을 마쳤어요.'}</p>:<Field label="현장 코드"><input name="code" required maxLength={20} autoComplete="off" placeholder="예시 1234-ABCD-5678"/><span className="muted">학교 메일과 학적 확인을 마쳤다면 내역에서 개인 조회키를 복원하세요. 그 외에는 행사장에서 본인 학생증을 보여 주고 12자리 코드를 받으세요.</span></Field>}
+    {verified?<p className="success"><ShieldCheck/>{data.enrollment.state==='approved'?'학교 메일과 학적 확인을 마쳤어요.':'현장 코드 확인을 마쳤어요.'}</p>:<Field label="현장 코드"><input name="code" required maxLength={20} autoComplete="off" placeholder="예시 1234-ABCD-5678"/><span className="muted">{!data.mail.verified&&data.mail.apiKey&&<>학적 승인을 받았다면 <a href="#login">학생 로그인</a>으로 신청하세요. </>}비회원도 행사장에서 본인 학생증을 보여 주고 받은 12자리 코드로 신청할 수 있어요.</span></Field>}
     <Note>집결지에서 같은 조인지 확인한 후 함께 탈지 결정하세요. 차량 호출·배차와 교통비 신청은 별개입니다. 택시비는 대표 결제자만 실제 부담한 만큼 신청하세요.</Note>
-    <details><summary>동행을 위한 정보 처리 안내</summary><p>자율 운영진이 학교 메일과 학적 확인 기록 또는 현장 코드, 개인 조회키의 변환값으로 중복 참여를 확인합니다. 같은 조에는 인원, 도착 인원, 대표 선정 여부와 출발 확정 후 정산 번호를 표시합니다. 혼자 대기할 때 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요. 회차가 끝나도 중복 지원 방지를 위해 확정한 조와 대표자 기록은 이의 처리가 끝날 때까지 보관한 뒤 운영자가 삭제합니다. 동의를 거부하면 동행을 신청할 수 없습니다.</p></details>
-    <Agree>동행 안내와 정보 처리에 동의하며 이 브라우저에 개인 조회키를 저장합니다.</Agree>
+    <details><summary>동행을 위한 정보 처리 안내</summary><p>자율 운영진이 학교 메일과 학적 확인 기록 또는 현장 코드, 계정 식별값 또는 비회원 개인 조회키의 변환값으로 중복 참여를 확인합니다. 같은 조에는 인원, 도착 인원, 대표 선정 여부와 출발 확정 후 정산 번호를 표시합니다. 혼자 대기할 때 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요. 회차가 끝나도 중복 지원 방지를 위해 확정한 조와 대표자 기록은 이의 처리가 끝날 때까지 보관한 뒤 운영자가 삭제합니다. 동의를 거부하면 동행을 신청할 수 없습니다.</p></details>
+    <Agree>{data.mail.verified?'동행 안내와 정보 처리에 동의합니다.':'동행 안내와 정보 처리에 동의하며 이 브라우저에 개인 조회키를 저장합니다.'}</Agree>
     <button className="btn main" disabled={!choice}><UsersRound/>동행 신청하기</button>
    </form>:<div className="box stack"><div><h2>지금은 모집 중인 회차가 없어요</h2><p>운영자가 회차를 열면 이곳에서 도착지와 출발 시각을 고를 수 있어요.</p></div>{verified&&<p className="success"><ShieldCheck/>{data.enrollment.state==='approved'?'학적 확인 완료':'현장 코드 확인 완료'}</p>}</div>}
   </>}
   <section className="box stack steps"><h2>안전하게 만나는 방법</h2>
    <div><b>학생 확인을 마쳐 주세요</b><p>사전에 학교 메일과 학적 확인을 마치면 현장 코드 없이 신청할 수 있어요. 그 외에는 안내소에서 학생증을 보여 주고 코드를 받으세요.</p></div>
-   <div><b>조 번호와 표식을 대조해요</b><p>내역에 표시된 집결지에서 운영진과 일행을 확인하세요. 연락처와 집 주소를 나누지 않아도 돼요.</p></div>
+   <div><b>조 번호와 표식을 대조해요</b><p><a href="#me">마이페이지</a>에 표시된 집결지에서 운영진과 일행을 확인하세요. 연락처와 집 주소를 나누지 않아도 돼요.</p></div>
    <div><b>모두 동의하면 출발을 확정해요</b><p>대표 결제자를 정하고 각자 도착을 표시하세요. 탑승 직전 대표자나 운영자가 출발을 확정하면 같은 곳에서 타고 함께 내려요. 불편하면 언제든 탑승을 거절할 수 있어요.</p></div>
    <div><b>택시비는 한 조에 한 번만 신청해요</b><p>대표자가 도착 후 결제한 택시비를 신청하세요. 개인 교통비와 지원 한도를 공유합니다. 지원은 보장되지 않으니 출발 전에 부담할 비용을 정하세요.</p></div>
    <Note>운영 문의　{data.config.contact||'행사 전 공지 예정'}<br/>위급한 상황에는 112에 신고하세요.</Note>

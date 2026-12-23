@@ -15,6 +15,7 @@
     "predev": "npm run setup",
     "dev": "vinext dev --port 5173",
     "check": "tsc --noEmit",
+    "test:accounts": "npm run build && node scripts/test-accounts.cjs",
     "prebuild": "npm run prepare:ocr",
     "build": "vinext build"
   },
@@ -38,6 +39,7 @@
     "@vitejs/plugin-react": "6.0.2",
     "@vitejs/plugin-rsc": "0.5.26",
     "drizzle-kit": "0.31.10",
+    "miniflare": "4.20260515.0",
     "tesseract.js": "6.0.1",
     "tesseract.js-core": "6.1.2",
     "typescript": "5.9.3",

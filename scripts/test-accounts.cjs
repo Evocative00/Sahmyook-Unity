@@ -1,0 +1,213 @@
+const { Miniflare, Response: Resp } = require('miniflare'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+// Test only the compiled worker against in-memory D1 and R2.
+// No customer credentials are read. The outbound handler below intercepts every fetch.
+const root = path.resolve("dist/server"), cfg = require('../dist/server/wrangler.json'), outbox = [];
+const sessions = {}, seconds = () => Math.floor(Date.now() / 1000);
+const addr = uid => (uid === 'duplicate' ? 'u1' : uid) + (uid === 'outsider' ? '@example.test' : '@syuin.ac.kr');
+const makeToken = (uid = 'u1', extra = {}) => 'test.' + Buffer.from(JSON.stringify({ aud: 'demo-school', iss: 'https://securetoken.google.com/demo-school', sub: uid, email: addr(uid), exp: seconds() + 3600, auth_time: seconds(), firebase: { sign_in_provider: 'password' }, ...extra })).toString('base64url') + '.signature';
+let isVerified = true;
+const mf = new Miniflare({ compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
+    d1Databases: ['DB'], r2Buckets: ['BUCKET'], bindings: { TRUST_SITES_AUTH: '1', FIREBASE_PROJECT_ID: 'demo-school', FIREBASE_WEB_KEY: ['AI', 'za', 'f'.repeat(35)].join(''), MAIL_KEY: 'd'.repeat(64), PAYMENT_KEY: 'c'.repeat(64), ADMIN_EMAIL: 'organizer@example.test' },
+    modulesRoot: root, modules: ['index.js', ...fs.readdirSync(root, { recursive: true }).filter(x => x !== 'index.js' && x.endsWith('.js'))].map(file => ({ type: 'ESModule', path: path.join(root, file) })),
+    outboundService: async (r) => {
+        const u = new URL(r.url);
+        if (u.origin === 'https://discord.com') {
+            outbox.push(await r.json());
+            return new Resp(null, { status: 204 });
+        }
+        assert.equal(u.origin, 'https://identitytoolkit.googleapis.com');
+        if (u.pathname.endsWith('/projects'))
+            return Resp.json({ projectId: '123456789', authorizedDomains: ['demo-school.firebaseapp.com'] });
+        if (u.pathname.endsWith('accounts:lookup')) {
+            const { idToken } = await r.json();
+            const uid = JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url')).sub;
+            return Resp.json({ users: [{ localId: uid, email: addr(uid), emailVerified: isVerified }] });
+        }
+        throw Error('unexpected request');
+    } });
+const base = "http://test.local";
+const keys = {};
+const randomKey = () => require('node:crypto').randomBytes(20).toString('hex');
+const identity = id => id === 'organizer' ? { "oai-authenticated-user-id": id, "oai-authenticated-user-email": id + "@example.test", "x-ride-console": "1" } : sessions[id] ? { "x-ride-session": sessions[id] } : id ? { "x-ride-receipt": keys[id] ||= randomKey() } : {};
+const send = async (id, a, b = {}, status = 200) => {
+    const res = await mf.dispatchFetch(base + '/api', { headers: { ...identity(id), "content-type": "application/json", "x-ride": "1" }, ...(a ? { method: "POST", body: JSON.stringify({ ...b, action: a }) } : {}) });
+    const j = await res.json();
+    assert.equal(res.status, status, id + ":" + a + " " + res.status + " " + (j.error || ''));
+    if (res.ok && a === 'mailConfirm')
+        sessions[id] = j.session;
+    return j;
+};
+const admin = 'organizer';
+(async () => {
+    const db = await mf.getD1Database("DB");
+    for (const f of fs.readdirSync("drizzle").filter(x => x.endsWith('.sql')).sort()) {
+        for (const s of fs.readFileSync('drizzle/' + f, 'utf8').split('--> statement-breakpoint'))
+            if (s.trim())
+                await db.prepare(s.trim()).run();
+    }
+    assert((await send(admin)).admin);
+    console.log('Local worker with isolated D1, R2 and mail mock ready');
+    const cfg = { name: '삼육대학교 학생총회', date: '2090-03-13', cap: 30000, contact: 'help@example.test', notice: '', place: '가상 장소', accepting: 1, funding: 1, requireCode: 1, rev: 0, stage: 'event' };
+    const ref = r => ({ id: r.id, rev: r.rev });
+    const fakePhoto = 'data:image/jpeg;base64,' + Buffer.from([255, 216, 52, 67, 255, 217]).toString('base64');
+    const bill = { photos: [fakePhoto], inbound: 2500, outbound: 1500, configRev: 1, consent: true, scan: [{ hash: 'abc1234567891234', flags: ['estimate'] }] };
+    const auth = (uid) => ({ idToken: makeToken(uid), consent: true });
+    const proof = { number: '20300001', image: fakePhoto, consent: true, hint: 'match' };
+    const org = () => send(admin), mine = async () => (await send('stu')).mine;
+    assert((await org()).mail.open);
+    await send(admin, 'save', cfg);
+    await send('stu', 'alertSave', { url: '', consent: true }, 403);
+    await send(admin, 'alertSave', { url: 'https://discord.com/api/webhooks/' + '1'.repeat(18) + '/' + 'x'.repeat(50), consent: true });
+    await send('stu', 'enroll', proof, 403);
+    isVerified = false;
+    await send('stu', 'mailConfirm', auth(), 403);
+    isVerified = true;
+    await send('stu', 'mailConfirm', auth('outsider'), 403);
+    await send('stu', 'mailConfirm', auth());
+    await send('phone', 'mailConfirm', auth());
+    assert.notEqual(sessions.stu, sessions.phone);
+    assert((await send('phone')).mail.verified);
+    assert(!(await send('stranger')).mail.verified);
+    await send('wrong', 'mailConfirm', auth('duplicate'), 409);
+    await send('expired', 'mailConfirm', { idToken: makeToken('u1', { exp: seconds() - 100 }), consent: true }, 401);
+    await send('other', 'mailConfirm', { idToken: makeToken('u1', { aud: 'bad-project' }), consent: true }, 403);
+    await send('stu', 'apply', bill, 409);
+    await send('stu', 'enroll', proof);
+    const id = (await org()).enrollment.queue[0].id;
+    const evidence = async (who) => (await mf.dispatchFetch(base + '/api?evidence=' + id, { headers: identity(who) })).status;
+    assert.equal(await evidence('stu'), 403);
+    assert.equal(await evidence(admin), 200);
+    await send('stu', 'enrollApprove', { id, number: proof.number }, 403);
+    await send(admin, 'enrollApprove', { id, number: '1234567' }, 400);
+    await send(admin, 'enrollApprove', { id, number: proof.number });
+    assert.equal(await evidence(admin), 404);
+    await send('alt', 'mailConfirm', auth('u2'));
+    await send('alt', 'enroll', proof);
+    const id2 = (await org()).enrollment.queue[0].id;
+    await send(admin, 'enrollApprove', { id: id2, number: proof.number }, 409);
+    await send(admin, 'enrollReject', { id: id2, note: '다시 확인하세요' });
+    console.log('Firebase auth, owner evidence access, number duplicate and erasure passed');
+    const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
+    await send(admin, 'taxiCreate', tripForm);
+    const trip = (await org()).taxi.slots[0].id;
+    await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
+    const join = { trip, consent: true };
+    await send('stu', 'taxiJoin', join);
+    await send('alt', 'taxiJoin', join, 400);
+    const tix = (await send(admin, 'issue', { count: 3 })).codes;
+    await send('friend', 'taxiJoin', { ...join, code: tix[0] });
+    const taxi = async (w) => (await send(w)).taxi;
+    const lead = (await taxi('phone')).current, mate = (await taxi('friend')).current;
+    await send('stu', 'taxiLead', { trip, stamp: lead.stamp, leader: true });
+    for (const [w, stamp] of [['stu', lead.stamp], ['friend', mate.stamp]])
+        await send(w, 'taxiArrive', { trip, stamp, arrived: true });
+    const chosen = (await taxi('stu')).current;
+    await send('stu', 'taxiConfirm', { trip, stamp: chosen.stamp, team: chosen.team, size: 2, consent: true, settlementId: chosen.settlementId });
+    await send(admin, 'taxiState', { trip, previous: 'open', state: 'ended' });
+    const settlement = (await taxi('stu')).settlement.id;
+    assert((await taxi('phone')).settlement.leader);
+    assert.equal((await taxi('phone')).settlement.size, 2);
+    assert.equal((await taxi('phone')).settlement.team, lead.team);
+    assert.equal((await taxi('alt')).settlement, null);
+    assert(!(await taxi('friend')).settlement.leader);
+    const taxiReq = { ...bill, settlement, inbound: 0, outbound: 29000 };
+    await send('friend', 'apply', taxiReq, 403);
+    const personal = await send('stu', 'apply', bill);
+    const group = await send('stu', 'apply', taxiReq);
+    await send('stu', 'apply', taxiReq, 409);
+    assert.equal((await mine()).find(x => x.id === group.id).amount, 26000);
+    const q0 = (await org()).queue;
+    assert(q0.find(x => x.id === personal.id).warnings.some(x => x.includes('동일한 사진')));
+    assert(q0[0].warnings.some(x => x.includes('예상')));
+    console.log('Team settlement after closure, no passenger or duplicate, cap, OCR flags and digest comparison passed');
+    await send(admin, 'approve', { id: personal.id, rev: 1 });
+    await send(admin, 'reject', { id: group.id, rev: 1, note: '테스트 종료' });
+    const match = { max: 3000, sender: '동문', cheer: '잘 들어가세요', consent: true, split: true };
+    const hits = await Promise.all([1, 2, 3].map(async (i) => { const w = 'd' + i; let r = await mf.dispatchFetch(base + '/api', { method: 'POST', headers: { ...identity(w), 'content-type': 'application/json', 'x-ride': '1' }, body: JSON.stringify({ ...match, action: 'match' }) }); return { w, status: r.status, ...await r.json() }; }));
+    assert.deepEqual(hits.map(x => x.status).sort(), [200, 200, 409]);
+    const list = hits.filter(x => x.status === 200);
+    const snapshot = await send('phone');
+    assert.equal(snapshot.mine.length, 2);
+    assert.equal(snapshot.mine.find(r => r.id === personal.id).parts.length, 2);
+    assert.equal(snapshot.enrollment.state, 'approved');
+    assert.equal((await send('alt')).mine.length, 0);
+    assert.equal((await send('alt')).giving.length, 0);
+    console.log('Second device restored student claims, incoming contributions, taxi and approval');
+    assert.deepEqual(list.map(x => x.amount).sort(), [1000, 3000]);
+    const parent = async () => (await mine()).find(x => x.id === personal.id);
+    const get = async (id) => (await parent()).parts.find(p => p.id === id);
+    await send(admin, 'cancel', ref(await parent()), 409);
+    const creds = { bank: '은행', holder: '테스트', account: '0000000000', consent: true };
+    for (const x of list) {
+        await send('stu', 'accept', { ...ref(await get(x.id)), ...creds });
+        await send('outsider', 'reveal', ref(await get(x.id)), 403);
+        assert.equal((await send(x.w, 'reveal', ref(await get(x.id)))).account, creds.account);
+        await send(x.w, 'send', ref(await get(x.id)));
+        await send('stu', 'receive', ref(await get(x.id)));
+    }
+    assert.equal((await parent()).state, 'done');
+    assert.equal((await org()).stats.total, 4000);
+    assert(!JSON.stringify(await send('')).includes('잘 들어가세요'));
+    console.log('Parallel shares, account access and consent per share, student total passed');
+    await send('friend', 'apply', { ...bill, code: tix[0] });
+    const another = (await org()).queue.find(x => x.state === 'pending');
+    await send(admin, 'approve', ref(another));
+    let sub = await send('w', 'match', match);
+    const part = async () => (await send('w')).giving[0];
+    await send('friend', 'accept', { ...ref(await part()), ...creds });
+    await send('friend', 'report', { ...ref(await part()), note: '미입금' });
+    await send('w2', 'match', match, 409);
+    await send(admin, 'resolve', { ...ref(await part()), confirm: true, result: 'ready', note: '양측 취소 확인' });
+    assert.equal((await org()).stats.waiting, 1);
+    await send('stu', 'match', match);
+    const signedPart = (await send('phone')).giving[0];
+    assert.equal(signedPart.amount, 3000);
+    await send('friend', 'accept', { ...ref(signedPart), ...creds });
+    const authorized = (await send('phone')).giving[0];
+    assert.equal((await send('phone', 'reveal', ref(authorized))).account, creds.account);
+    await send('alt', 'reveal', ref(authorized), 403);
+    await send('friend', 'receive', ref(authorized));
+    await send(admin, 'closePartial', ref((await send('friend')).mine[0]));
+    await send(admin, 'save', { ...cfg, stage: 'closed', accepting: 0, funding: 0, rev: 1 });
+    await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
+    await send('closedNew', 'mailConfirm', auth('u3'), 403);
+    assert((await send('')).mail.apiKey);
+    await send('desk', 'mailConfirm', auth());
+    const desk = await send('desk');
+    assert.equal(desk.giving[0].state, 'done');
+    assert.equal(desk.mine.length, 2);
+    await send('phone', 'studentLogout');
+    await send('phone', null, {}, 401);
+    assert.equal((await send('desk')).mine.length, 2);
+    await db.prepare("UPDATE student_sessions SET expires=0").run();
+    await send('desk', null, {}, 401);
+    await send('desk', 'mailConfirm', auth());
+    console.log('Sent support, session expiry, logout, independent device and login during closed enrollment passed');
+    // Simulate a previously verified browser-only member without Firebase UID binding.
+    const crypto = require('node:crypto');
+    const prior = 'guest:' + crypto.createHash('sha256').update('ride:v1:' + identity('oldPhone')['x-ride-receipt']).digest('base64');
+    const fingerprintKey = crypto.hkdfSync('sha256', Buffer.from('d'.repeat(64), 'hex'), 'samyook-mail-v1', 'digest', 32);
+    const address = crypto.createHmac('sha256', fingerprintKey).update('address:' + addr('prior')).digest('base64');
+    await db.prepare("INSERT INTO student_mail(student,address,code) VALUES (?,?,?)").bind(prior, address, 'mail:prior').run();
+    await db.prepare("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) VALUES('prior',?,'fake','approved',NULL,'','',1)").bind(prior).run();
+    await db.prepare("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev) VALUES('ABCDABCDEF01',?,'mail:test',1450,0,1450,'rejected',1,1,NULL,1)").bind(prior).run();
+    const old = await send('oldPhone');
+    assert(old.mail.legacyKey);
+    assert(!old.mail.verified && !old.mine.length && old.enrollment.state === 'none' && !old.taxi.verified);
+    const legacyAuth = { idToken: makeToken('prior'), consent: true };
+    await Promise.all([send('tablet', 'mailConfirm', legacyAuth), send('laptop', 'mailConfirm', legacyAuth)]);
+    assert.equal((await send('tablet')).mine[0].amount, 1450);
+    assert.equal((await send('laptop')).enrollment.state, 'approved');
+    assert.equal((await send('oldPhone')).mine.length, 0);
+    assert.equal(await db.prepare("SELECT COUNT(*) n FROM student_mail WHERE student=? AND account IS NOT NULL").bind(prior).first('n'), 1);
+    console.log('Legacy upgrade, two concurrent sign-ins and retired receipt passed');
+    await send(admin, 'archive', { confirm: '마감 후 삭제' });
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM student_sessions").first('n'), 0);
+    await send('desk', null, {}, 401);
+    await send('desk', 'mailConfirm', auth(), 403);
+    assert.equal((await org()).stats.total, 7000);
+    assert.equal((await org()).queue.length, 0);
+    assert(!JSON.stringify(outbox).includes('student@') && !JSON.stringify(outbox).includes('테스트'));
+    assert(outbox.length >= 5);
+    console.log('Dispute, reassignment, partial close, archive, Discord mock passed');
+})().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => mf.dispose());

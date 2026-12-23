@@ -17,7 +17,11 @@ export async function taxiState(user:string|null,operator:boolean):Promise<TaxiS
  let verified=false,current:MyTrip|null=null,settlement:TaxiState['settlement']=null
  if(user){
   verified=Boolean(await boundCode(user))
-  const frozen=await q("SELECT s.id,s.leader=p.student leader,t.destination FROM taxi_passengers p JOIN taxi_settlements s ON s.id=p.settlement JOIN trips t ON t.id=s.trip WHERE p.student=? AND s.confirmed=1",user).first<{id:string;leader:number;destination:string}>()
+  // Ending a trip clears live assignments. Count only the passengers recorded at departure.
+  const frozen=await q("SELECT s.id,s.leader=p.student leader,t.destination,t.departure,s.team,"+
+   "(SELECT COUNT(*) FROM taxi_passengers n WHERE n.settlement=s.id) size "+
+   "FROM taxi_passengers p JOIN taxi_settlements s ON s.id=p.settlement JOIN trips t ON t.id=s.trip "+
+   "WHERE p.student=? AND s.confirmed=1",user).first<{id:string;leader:number;destination:string;departure:number;team:number;size:number}>()
   if(frozen)settlement={...frozen,leader:!!frozen.leader}
   current=await q("SELECT t.id,t.destination,t.departure,t.meeting,t.state,t.sign,m.stamp,m.team,m.arrived,s.id settlementId,s.leader=m.student leader,s.confirmed,"+
    "(SELECT COUNT(*) FROM members n WHERE n.trip=m.trip AND m.team=n.team) size,(SELECT SUM(n.arrived) FROM members n WHERE n.trip=m.trip AND m.team=n.team) present "+
@@ -59,7 +63,7 @@ const unlocked=" AND NOT EXISTS (SELECT 1 FROM taxi_settlements s WHERE s.trip=m
 
 async function confirmDeparture(b:Record<string,unknown>,user:string|null,operator:boolean){
  const trip=text(b.trip),team=Number(b.team),size=Number(b.size),pending=text(b.settlementId)
- if(!operator&&!user)return result('개인 조회키를 확인해 주세요.',401)
+ if(!operator&&!user)return result('학생 로그인 또는 비회원 개인 조회키를 확인해 주세요.',401)
  if(!Number.isSafeInteger(team)||team<1||!Number.isInteger(size)||size<2||size>4||!pending||b.consent!==true)return result('대표자와 실제 탑승 인원을 확인하세요.',400)
  // A fresh settlement number links only the membership snapshot made by this successful update.
  const settlement=id()
@@ -101,7 +105,7 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   const status=await q("UPDATE trips SET state=? WHERE id=? AND state=? AND state!='ended' AND (?='paused' OR (departure>? AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND contact<>'' AND date<>'')))",target,trip,state,target,now).run()
   return status.meta.changes?ok():result('출발 시각, 행사 날짜와 문의처를 확인하고 새로고침해 주세요.')
  }
- if(!user)return result('개인 조회키를 확인해 주세요.',401)
+ if(!user)return result('학생 로그인 또는 비회원 개인 조회키를 확인해 주세요.',401)
  if(action==='taxiJoin'){
   if(b.consent!==true)return result('동행 안내를 확인해 주세요.',400)
   const code=await boundCode(user)||text(b.code).replace(/[-\s]/g,'').toUpperCase()
@@ -136,7 +140,7 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   const stamp=text(b.stamp)
   const r=action==='taxiLeave'?(await env.DB!.batch([q("UPDATE members SET trip=NULL,team=0,arrived=0 WHERE student=? AND trip=? AND stamp=?"+unlocked,user,trip,stamp),releaseIfLeft(user,trip)]))[0]
    :await q("UPDATE members SET arrived=? WHERE student=? AND trip=? AND stamp=? AND EXISTS(SELECT 1 FROM trips WHERE id=? AND state!='ended')"+unlocked,b.arrived===true?1:0,user,trip,stamp,trip).run()
-  return r.meta.changes?ok():result('동행 상태가 바뀌었습니다. 내역을 확인하세요.')
+  return r.meta.changes?ok():result('동행 상태가 바뀌었습니다. 마이페이지에서 확인하세요.')
  }
  return result('지원하지 않는 작업입니다.',400)
 }

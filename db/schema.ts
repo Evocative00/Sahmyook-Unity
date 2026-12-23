@@ -33,8 +33,11 @@ export const mailService=sqliteTable("mail_service",{
  id:integer().primaryKey(), secret:text().notNull(), enabled:integer().notNull(), rev:integer().notNull()
 });
 export const studentMail=sqliteTable("student_mail",{
- student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique()
-});
+ student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique(), account:text()
+},t=>[uniqueIndex('student_account').on(t.account)]);
+export const studentSessions=sqliteTable("student_sessions",{
+ digest:text().primaryKey().notNull(), student:text().notNull(), expires:integer().notNull()
+},t=>[index("session_expiry").on(t.expires),index("session_student").on(t.student)]);
 export const challenges=sqliteTable("mail_challenges",{
  id:text().primaryKey().notNull(), student:text().notNull(), address:text().notNull(), digest:text().notNull(),
  created:integer().notNull(), attempts:integer().notNull(), sent:integer().notNull()

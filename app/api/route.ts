@@ -2,7 +2,7 @@ import {env} from 'cloudflare:workers';
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {mark,parseScan,warnings,enrollmentState,enrollAction} from '../review-server'
-import {mailState,mailAction,mailOpen} from '../mail-server'
+import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {taxiState,taxiAction,boundCode} from '../taxi-server';
 import {phases,defaults, type Config, type RecordView, type State} from '../data';
 
@@ -21,11 +21,20 @@ const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length
 const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage FROM settings WHERE id=1").first<Config>()||defaults;
 async function identity(req:Request){
  const u=await getChatGPTUser(),admin=isOwner(u)
+ const session=req.headers.get('x-ride-session')
+ if(session!==null){
+  const user=await sessionUser(session)
+  check(user,'로그인 시간이 만료되었습니다. 학교 계정으로 다시 로그인해 주세요.',401)
+  return {user,admin,legacyKey:false}
+ }
  const key=req.headers.get('x-ride-receipt')
- if(!key)return {user:null,admin}
+ if(!key)return {user:null,admin,legacyKey:false}
  check(/^[0-9a-f]{40}$/.test(key),'조회키의 형식을 확인해 주세요.')
  const digest=await crypto.subtle.digest('SHA-256',enc.encode('ride:v1:'+key))
- return {user:'guest:'+base(new Uint8Array(digest)),admin}
+ const user='guest:'+base(new Uint8Array(digest))
+ // Pre-upgrade receipts for verified students must never bypass sign-in.
+ if(await sql('SELECT 1 FROM student_mail WHERE student=?',user).first())return {user:null,admin,legacyKey:true}
+ return {user,admin,legacyKey:false}
 }
 const rng=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
 const bytes=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -68,7 +77,7 @@ async function imageResponse(path:string){
 }
 export async function GET(req:Request){
  try{
- const {user,admin}=await identity(req), query=new URL(req.url).searchParams,operator=operatorView(req,admin)
+ const {user,admin,legacyKey}=await identity(req), query=new URL(req.url).searchParams,operator=operatorView(req,admin)
  if(query.has('evidence')){
   check(admin,'열람 권한이 없습니다.',403)
   const image=await sql("SELECT image FROM enrollments WHERE state='pending' AND id=?",query.get('evidence')).first<string>('image')
@@ -106,6 +115,7 @@ export async function GET(req:Request){
  if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
  const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
+ if(legacyKey)mail.legacyKey=true
  return json({config,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
@@ -131,11 +141,13 @@ async function readBody(req:Request){
 export async function POST(req:Request){
  try{
  check(req.headers.get('x-ride')==='1'&&req.headers.get('content-type')?.startsWith('application/json')&&(!req.headers.get('sec-fetch-site')||req.headers.get('sec-fetch-site')==='same-origin'),'이 사이트에서 다시 시도해 주세요.',403);
- const {user,admin}=await identity(req)
  const b=await readBody(req);check(b&&typeof b==='object');const a=str(b.action,24),now=Date.now()
+ if(a==='studentLogout')return endSession(req.headers.get('x-ride-session')||'')
+ if(a==='mailConfirm')return await mailAction(b,false)
+ const {user,admin}=await identity(req)
  if(['save','issue','revoke','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
- if(a.startsWith('mail'))return await mailAction(b,user,admin)
+ if(a.startsWith('mail'))return await mailAction(b,admin)
  if(a.startsWith('enroll')){const r=await enrollAction(b,user,admin);if(r.ok&&a==='enroll')await notify(a);return r}
  if(a==='alertSave'){
   check(admin&&b.consent===true,'운영자 전용입니다.',403)
@@ -232,7 +244,7 @@ export async function POST(req:Request){
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await env.BUCKET!.delete(p.image)
   const safe=" NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
+  const result=await env.DB!.batch([...['parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()

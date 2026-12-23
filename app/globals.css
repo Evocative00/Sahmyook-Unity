@@ -191,3 +191,25 @@ details{padding:8px 0}summary{font-weight:680;line-height:1.55;padding:7px 0}det
 article.box article.box{border-radius:14px;padding:17px;background:#f8fbff}
 article.box article.box .note{background:#eaf3ff}
 @media(max-width:430px){article.box article.box{margin-inline:-8px;padding:14px}.tabs.dual button{font-size:.92rem}.tabs:not(.dual) button{padding-inline:3px;font-size:.84rem}}
+.signin-link{font-size:.95rem;font-weight:700;color:var(--green);margin-left:10px;white-space:nowrap}
+.bar .personal{white-space:nowrap;margin-left:4px}
+.join-account h2,.account-label,.account-summary a{display:flex;align-items:center;gap:7px}
+.account-actions,.account-totals{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.account-summary{color:#fff;background:linear-gradient(115deg,#102b51,#174e88);border-radius:20px;padding:24px 26px 0;box-shadow:0 5px 16px #1239640f}
+.account-label{color:#dbeaff;font-size:.86rem;font-weight:550}
+.account-summary h2{margin-top:6px;color:white;font-size:1.25rem;letter-spacing:-.01em;overflow-wrap:anywhere}
+.account-exit{align-self:flex-start;border:1px solid #ffffff47;border-radius:10px;font-size:.85rem;font-weight:600;padding:8px 12px;color:white;background:#ffffff09;white-space:nowrap}
+.account-exit:hover{background:#ffffff1f}
+.account-totals{padding:22px 0;gap:0}
+.account-totals div+div{padding-left:15%;border-left:1px solid #ffffff30}
+.account-totals span{color:#dbeaff;font-size:.9rem}.account-totals b{display:block;line-height:1.4;font-size:1.45rem;margin-top:4px;font-variant-numeric:tabular-nums}
+.account-totals div+div b{color:#ffdd86}
+.account-summary a{border-top:1px solid #ffffff36;padding:13px 0;font-size:.94rem;font-weight:600;justify-content:space-between;color:white}
+.account-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px;background:#e9eff5;border-radius:15px}
+.account-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:11px;background:transparent;color:#52667f;font-weight:650;min-height:46px;letter-spacing:-.035em;padding:5px}
+.account-tabs button[aria-pressed=true]{background:white;color:#105398;box-shadow:0 2px 7px #152a4d16}
+.account-tabs span{font-size:.78rem;font-weight:700;color:#175796}
+@media(min-width:741px) and (max-width:1080px){.bar .badge{display:none}.bar nav{gap:14px;font-size:.9rem}.bar{gap:7px}.bar .personal{padding-inline:10px}}
+@media(max-width:740px){.bar .personal,.signin-link{margin-left:auto}.bar .signin-link+.personal{margin-left:0}.account-summary{padding:20px 19px 0}.account-totals b{font-size:1.26rem}.account-summary h2{font-size:1.1rem}.account-exit{padding:7px 10px}.account-tabs button{font-size:.89rem;gap:4px}}
+@media(max-width:420px){.bar{gap:6px}.bar .personal{padding:8px;font-size:.86rem}.signin-link{font-size:.86rem}.bar .hamburger{width:33px}.bar .brand{gap:6px;font-size:1.14rem}.bar .brand img{width:28px;height:28px}.account-totals div+div{padding-left:10%}}
+@media(max-width:355px){.bar .personal svg,.account-tabs span{display:none}.account-tabs button{font-size:.8rem}.account-summary{padding-inline:14px}.account-totals b{font-size:1.08rem}.bar .brand{font-size:1.05rem}.bar .brand img{width:24px;height:24px}}

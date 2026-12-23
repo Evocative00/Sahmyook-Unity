@@ -43,6 +43,13 @@
       "when": 1798037074738,
       "tag": "0005_brown_professor_monster",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798041018948,
+      "tag": "0006_student_sessions",
+      "breakpoints": true
     }
   ]
 }

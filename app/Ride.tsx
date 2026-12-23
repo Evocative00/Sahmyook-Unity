@@ -2,6 +2,7 @@
 import {useEffect,useState,useCallback,useRef, type FormEvent, type ReactNode} from 'react';
 import {CarTaxiFront,ChevronRight,Ticket,CalendarDays,MapPin,Wallet,UserRound,Check,Menu,X,RefreshCw,Bus,ShieldCheck,HandCoins,Upload,Heart,Info,Megaphone,Route} from 'lucide-react';
 import {Receipt,readKey,receiptHeaders} from './Receipt'
+import {currentLogin,loginHeaders,rememberLogin,forgetLogin,revokeLogin} from './student-session'
 import {Scan,type ScanReport} from './Scan'
 import {phases,type Phase,empty,states,showCode,won,privacy, type Config,type Dashboard,type RecordView} from './data';
 import {Administration} from './Administration';
@@ -10,7 +11,7 @@ import {Share} from './Share'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
-const nav=[['home','홈'],['verify','학교 메일 인증'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','내역'],['admin','운영 관리']];
+const nav=[['home','홈'],['verify','학교 메일 인증'],['login','학생 로그인'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','마이페이지'],['admin','운영 관리']];
 const active=['offered','authorized','sent','hold'];
 const date=(v:string)=>v?new Date(v+'T00:00:00+09:00').toLocaleDateString('ko-KR',{month:'long',day:'numeric',year:'numeric',weekday:'short',timeZone:'Asia/Seoul'}):'추후 공지';
 export const time=(v:number)=>new Date(v).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'});
@@ -47,7 +48,7 @@ function Home({data}:{data:Dashboard}){
  <section className="start"><h2>어떻게 참여하나요?</h2><div className="columns">
  <a href="#apply" className="box"><Bus/><h3>학생으로 신청하기</h3><p>{c.requireCode?'학적 또는 현장 확인 후, ':''}실제 결제한 교통비와 개인 정보를 가린 영수증을 등록하세요.</p></a>
  <a href="#give" className="box"><HandCoins/><h3>교통비 보태기</h3><p>후원 한도를 정하면 운영자가 확인한 신청 중 가장 오래 기다린 한 건과 연결됩니다.</p></a>
- <a href="#me" className="box"><ShieldCheck/><h3>내역에서 확인하기</h3><p>연결과 송금 상태를 확인하세요. 입금이 되지 않았다면 바로 신고할 수 있어요.</p></a>
+ <a href="#me" className="box"><ShieldCheck/><h3>마이페이지에서 확인하기</h3><p>연결과 송금 상태를 확인하세요. 입금이 되지 않았다면 바로 신고할 수 있어요.</p></a>
  </div></section></>
 }
 function Guide({c}:{c:Config}){
@@ -62,7 +63,7 @@ function Guide({c}:{c:Config}){
  ['교통비를 언제 받을 수 있나요?','운영자 검토 후 후원자가 연결되면 내역에서 송금 정보를 전달할 수 있어요. 후원자 수와 금액에 따라 지원이 보장되지는 않습니다. 선결제가 어려우면 현장 안내 창구에 먼저 문의하세요.'],
  ['송금은 어떻게 하나요?','후원자는 한 번에 한 건씩 참여합니다. 분할 후원은 내역에 표시된 본인 몫만 보내세요. 학생이 동의하면 계좌가 표시됩니다. 외부 은행 앱에서 받는 분과 금액을 확인하고 한 번만 이체하세요. 이 사이트는 돈을 보관하지 않으며 기부금영수증을 발급하지 않습니다.'],
  ['잘못 보내거나 받지 못했다면요?','내역에서 해당 건의 문제 신고를 선택하세요. 양쪽을 확인하기 전까지 추가 배정이 중단됩니다. 이체는 반복하지 마세요. 비밀번호나 인증번호를 요구하는 연락은 운영자에게 알려 주세요.'],
- ['내역은 어디서 다시 볼 수 있나요?','같은 기기와 브라우저에서 내역을 누르세요. 다른 기기에서는 내역에 보관된 개인 조회키를 이용해 복원할 수 있습니다. 시크릿 모드 종료나 브라우저 데이터 삭제 전에 조회키를 별도로 보관하세요. 키는 절대 공유하지 마세요.'],
+ ['내역은 어디서 다시 볼 수 있나요?','학교 이메일로 로그인하면 다른 기기에서도 마이페이지에 교통비 신청, 택시 합승, 후원 내역이 표시돼요. 비회원 내역은 따로 관리합니다. 같은 브라우저에서 로그아웃한 상태로 마이페이지를 열거나 보관한 개인 조회키로 복원하세요. 조회키는 절대 공유하지 마세요.'],
  ['내 정보는 어떻게 관리되나요?',privacy+' 후원자 표시명은 본인이 입력한 정보로, 실명 인증을 거치지 않습니다. 금액과 처리 현황은 합계만 공개합니다.']
  ];
  return <div className="box guide">{qa.map(([title,desc],i)=><details key={title} open={i===0}><summary>{title}</summary><p>{desc}</p></details>)}<Note>운영 문의　{c.contact||'행사 전 공지 예정'}</Note></div>
@@ -114,7 +115,7 @@ function Apply({data:d,run}:Screen){
  {pics.length>0&&<div className="pair">{pics.map((p,i)=><div key={i} className="preview"><img src={p} alt={'영수증 '+(i+1)}/><button type="button" onClick={()=>setPics(pics.filter((_,n)=>n!==i))}>삭제</button></div>)}</div>}
  <Scan photos={pics} amount={sum} onChange={(list,pending)=>{setScan(list);setReading(pending)}}/>
  <details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
- <Agree>개인정보 수집·이용과 이 브라우저에 개인 조회키를 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree>
+ <Agree>{d.mail.verified?'개인정보 수집·이용과 계정에 신청 기록을 저장하는 데 동의합니다.':'개인정보 수집·이용과 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'} 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree>
  {message&&<p role="alert" className="error">{message}</p>}
  <button disabled={processing||reading} className="btn main">교통비 신청 제출</button></form>
 }
@@ -132,7 +133,7 @@ function Give({data:d,run}:Screen){
  <Field label="학생에게 보내는 응원 (선택)"><input name="cheer" maxLength={100} placeholder="오늘도 고생했어요. 조심히 들어가요!"/><span className="muted">100자 이내로 작성하세요. 연결된 학생의 내역에 전달됩니다. 연락처·계좌·링크는 적지 마세요.</span></Field>
  <Note>연결 후 내역에서 진행 상태를 확인하세요. 학생이 동의하면 안내된 계좌로 은행 앱에서 한 번만 이체해 주세요. 받는 분 통장에 표시할 이름은 위와 같이 맞춰 주세요.</Note>
  <details><summary>개인정보 처리 안내</summary><p>{privacy}</p></details>
- <Agree>내역 관리를 위한 개인정보 처리 및 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.</Agree>
+ <Agree>{d.mail.verified?'개인정보 처리와 학생 계정에 후원 내역을 저장하는 데 동의합니다. 비회원으로 후원하려면 먼저 로그아웃하세요.':'비회원 후원 내역 관리를 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
  <Agree>연결된 학생 한 명에게 입금 확인을 위해 처리 종료 시까지 표시명을 제공하는 데 동의합니다. 동의하지 않으면 연결할 수 없습니다.</Agree>
  <button className="btn main">후원 연결 요청</button></form>
 }
@@ -186,57 +187,140 @@ function Payment({r,run}:{r:RecordView,run:Run}){
  return <div className="bank"><span>받는 분　{pay.bank} · {pay.holder}</span><b>{pay.account}</b><button className="link" onClick={()=>setPay(undefined)}>계좌 숨기기</button></div>
 }
 function History({data:d,run}:Screen){
- const hasData=!!(d.mine.length||d.giving.length||d.taxi.verified||d.mail.verified)
- return <><MyTaxi data={d} run={run}/>
- {d.mail.verified&&d.enrollment.state!=='approved'&&<MailLink data={d}/>}
- {d.taxi.verified&&!d.taxi.current&&!d.taxi.settlement&&<section className="box stack"><p className="success"><ShieldCheck/>{d.enrollment.state==='approved'?'메일과 학적 확인 완료':'현장 코드 확인 완료'}</p><p>참여 중인 택시 동행이 없습니다.</p><a className="btn soft" href="#taxi">택시 동행 보기</a></section>}
- {!hasData&&<Result>이 브라우저에 신청하거나 후원한 내역이 없어요.</Result>}
- {([d.mine,d.giving]).map((rows,index)=>rows.length>0?<section className="stack" key={index}><h2>{index===0?'내 교통비 신청':'내 후원'}</h2>{rows.map(r=><Card key={r.id+r.rev} r={r} run={run} student={index===0}/>)}</section>:null)}
- <Receipt hasData={hasData}/></>
+ const signed=d.mail.verified,trip=d.taxi.current,settled=d.taxi.settlement
+ const hasData=!!(d.mine.length||d.giving.length||d.taxi.verified||trip||settled)
+ const initial=d.giving.some(r=>active.includes(r.state))?'sponsor':trip?'taxi':d.mine.length?'apply':settled?'taxi':d.giving.length?'sponsor':'apply'
+ const [tab,choose]=useState(initial)
+ const claims=d.mine.filter(r=>!['cancelled','rejected'].includes(r.state))
+ const received=claims.reduce((n,r)=>n+(r.received||0),0)
+ const total=claims.reduce((n,r)=>n+r.amount,0)
+ const incoming=d.mine.flatMap(r=>r.parts?.length?r.parts:active.includes(r.state)||r.state==='done'?[r]:[])
+ const verified=d.enrollment.state==='approved'
+ const label=({approved:'재학 확인 완료',pending:'학적 검토 중',rejected:'증빙 보완 필요',none:'학적 증빙 필요'})[d.enrollment.state]
+ const list=(rows:RecordView[],student:boolean)=>rows.map(r=><Card key={r.id+r.rev} r={r} run={run} student={student}/>)
+ if(!signed)return <div className="stack">
+  {d.mail.apiKey&&<section className="box stack join-account">
+   <h2><UserRound size={20}/> 학생 계정</h2>
+   <p>{d.mail.legacyKey?'이전에 학교 메일로 인증한 내역은 같은 계정으로 로그인해 주세요.':'학교 계정으로 로그인하면 다른 기기에서도 신청과 합승, 후원 내역을 볼 수 있어요.'}</p>
+   <div className="account-actions"><a className="btn main" href="#login">학생 로그인</a>{d.mail.open&&<a className="btn soft" href="#verify">처음 가입하기</a>}</div>
+  </section>}
+  <h2>비회원 참여 내역</h2>
+  {!hasData?<section className="box stack"><p>이 브라우저에 비회원 내역이 없어요. 후원은 가입 없이 참여할 수 있습니다.</p><a href="#give" className="btn soft">후원하기</a></section>:
+   <><MyTaxi data={d} run={run}/>
+   {d.taxi.verified&&!trip&&!settled&&<section className="box stack"><p className="success"><ShieldCheck/>현장 코드 확인 완료</p><a className="btn soft" href="#taxi">택시 동행 보기</a></section>}
+   {d.mine.length>0&&<section className="stack"><h2>내 교통비 신청</h2>{list(d.mine,true)}</section>}
+   {d.giving.length>0&&<section className="stack"><h2>내 후원</h2>{list(d.giving,false)}</section>}</>}
+  <Receipt hasData={hasData}/>
+ </div>
+ return <div className="stack account-page">
+  <section className="account-summary">
+   <div className="row"><div><span className="account-label"><ShieldCheck size={17}/>학교 메일 인증 완료</span><h2>{currentLogin()?.masked||'학생 계정'}</h2></div>
+   <button className="account-exit" type="button" onClick={()=>run('studentLogout')}>로그아웃</button></div>
+   <div className="account-totals"><div><span>신청액</span><b>{won(total)}</b></div><div><span>수령 확인</span><b>{won(received)}</b></div></div>
+   <a href="#verify">{label}{!verified&&d.enrollment.state!=='pending'?' · 증빙 제출하기':''}<ChevronRight size={16}/></a>
+  </section>
+  <div className="account-tabs" role="group" aria-label="내역 선택">
+   {([['apply','교통비 신청',d.mine.length],['taxi','택시 합승',trip||settled?1:0],['sponsor','후원 내역',incoming.length+d.giving.length]] as const).map(([id,title,n])=>
+    <button key={id} type="button" aria-pressed={tab===id} onClick={()=>choose(id)}>{title}{n>0&&<span aria-hidden="true">{n}</span>}</button>)}
+  </div>
+  {tab==='apply'&&<section className="stack">
+   <div className="row"><h2>내 교통비 신청</h2>{!!d.config.accepting&&d.mine.length>0&&<a className="link" href="#apply">추가 신청</a>}</div>
+   {d.mine.length?list(d.mine,true):<Result link={d.config.accepting?'apply':'home'} label={d.config.accepting?'교통비 신청하기':'행사 안내 보기'}>아직 신청한 교통비가 없어요.</Result>}
+  </section>}
+  {tab==='taxi'&&(trip||settled?<MyTaxi data={d} run={run}/>:<Result link="taxi" label="택시 동행 찾기">참여 중이거나 출발이 확정된 택시가 없어요.</Result>)}
+  {tab==='sponsor'&&<>
+   <section className="stack"><h2>내게 연결된 후원</h2>{incoming.length?list(incoming,true):<p className="box">아직 연결된 후원이 없어요. 승인된 신청에 후원자가 연결되면 여기에 표시됩니다.</p>}</section>
+   <section className="stack"><h2>내가 보낸 후원</h2>{d.giving.length?list(d.giving,false):<Result link="give" label="후원하기">이 계정으로 참여한 후원이 없어요.</Result>}</section>
+  </>}
+  <p className="small">로그인은 이 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 사용 후 로그아웃하세요. 비회원으로 참여한 내역은 로그아웃한 뒤 해당 브라우저나 개인 조회키로 확인할 수 있어요.</p>
+ </div>
 }
 export default function Ride({consolePage=false,logout}:{consolePage?:boolean,logout?:string}){
  const [d,set]=useState(empty), [page,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
- const lock=useRef(false),counter=useRef(0);
+ const lock=useRef(false),counter=useRef(0)
+ const resetAccount=useCallback((message:string,expired:boolean)=>{
+  ++counter.current
+  forgetLogin()
+  set(empty);setLoading(false);toggle(false);fail('');notify(message)
+  const target=expired?'login':'me'
+  view(target)
+  jump(target)
+ },[])
  const sync=useCallback(async()=>{
- const i=++counter.current;
- try{const res=await fetch('/api',{cache:'no-store',headers:consolePage?{'x-ride-console':'1'}:receiptHeaders(readKey())});if(!res.ok)throw Error();const j=await res.json() as Dashboard;if(i===counter.current){set(j);setLoading(false)}}
- catch{if(i===counter.current)fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')}
- },[consolePage])
+  const i=++counter.current
+  const login=consolePage?null:currentLogin()
+  try{
+   const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
+   const res=await fetch('/api',{cache:'no-store',headers})
+   if(i!==counter.current)return
+   if(login&&res.status===401){resetAccount('로그인이 만료되었습니다. 다시 로그인해 주세요.',true);return}
+   if(!res.ok)throw Error()
+   const j=await res.json() as Dashboard
+   if(i!==counter.current)return
+   if(login&&!j.mail.verified){resetAccount('학생 계정을 다시 확인해 주세요.',true);return}
+   set(j);setLoading(false)
+  }catch{if(i===counter.current)fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')}
+ },[consolePage,resetAccount])
  useEffect(()=>{
- const go=()=>{if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}view(consolePage?'admin':location.hash.slice(1)||'home');toggle(false);fail('');window.scrollTo(0,0);sync()}
- const resume=()=>{if(!document.hidden&&!lock.current)sync()}
- document.addEventListener('visibilitychange',resume)
- const changed=(event:StorageEvent)=>{if(!consolePage&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
- go();window.addEventListener('hashchange',go);window.addEventListener('storage',changed)
- const timer=setInterval(()=>{if((consolePage||!document.hidden)&&!lock.current)sync()},consolePage?5000:20000)
- return ()=>{clearInterval(timer);window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);document.removeEventListener('visibilitychange',resume)}
+  const go=()=>{if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}view(consolePage?'admin':location.hash.slice(1)||'home');toggle(false);fail('');window.scrollTo(0,0);sync()}
+  const resume=()=>{if(!document.hidden&&!lock.current)sync()}
+  const restored=(e:PageTransitionEvent)=>{if(e.persisted&&!consolePage)location.reload()}
+  document.addEventListener('visibilitychange',resume)
+  const changed=(event:StorageEvent)=>{if(!consolePage&&!currentLogin()&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
+  go();window.addEventListener('hashchange',go);window.addEventListener('storage',changed);window.addEventListener('pageshow',restored)
+  const timer=setInterval(()=>{if((consolePage||!document.hidden)&&!lock.current)sync()},consolePage?5000:20000)
+  return ()=>{clearInterval(timer);window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored);document.removeEventListener('visibilitychange',resume)}
  },[sync,consolePage])
+ useEffect(()=>{
+  if(!d.mail.verified||consolePage)return
+  const login=currentLogin()
+  const timer=setTimeout(()=>{resetAccount('로그인 시간이 만료되었습니다. 다시 로그인해 주세요.',true);sync()},Math.max(0,(login?.expiresAt||0)-Date.now()))
+  return()=>clearTimeout(timer)
+ },[d.mail.verified,consolePage,resetAccount,sync])
  useEffect(()=>{if(notice){const timer=setTimeout(()=>notify(''),5000);return()=>clearTimeout(timer)}},[notice])
  const run:Run=async(action,values={},message='저장했습니다.',go)=>{
  if(lock.current)return;lock.current=true;setBusy(true);fail('');notify('')
  try{
- let key=''
- if(!consolePage){
-   try{key=readKey(action==='apply'||action==='match'||action==='taxiJoin'||action==='mailConfirm')}catch(e){fail((e as Error).message);return}
- }
- const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...receiptHeaders(key)},body:JSON.stringify({...values,action})})
- const j=await res.json() as {error?:string;codes?:string[];id?:string}
- if(!res.ok){fail(j.error||'요청을 처리하지 못했습니다.');await sync();return}
- await sync();notify(message);if(go)jump(go);return j
+  const login=consolePage?null:currentLogin()
+  if(action==='studentLogout'){
+   resetAccount('로그아웃했습니다.',false)
+   await sync()
+   if(login)try{const res=await revokeLogin(login);if(!res.ok)throw Error()}catch{
+     fail('이 탭에서 로그아웃했습니다. 서버에 연결할 수 없어 세션 종료를 확인하지 못했습니다.')
+   }
+   return
+  }
+  let headers:Record<string,string>={}
+  if(!consolePage&&action!=='mailConfirm'){
+   if(d.mail.verified&&!login){resetAccount('다시 로그인해 주세요.',true);await sync();return}
+   try{headers=login?loginHeaders(login):receiptHeaders(readKey(['apply','match','taxiJoin'].includes(action),d.mail.legacyKey))}
+   catch(e){fail((e as Error).message);return}
+  }
+  const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
+  const j=await res.json() as {error?:string;codes?:string[];id?:string;session?:string;expiresAt?:number;masked?:string}
+  if(!res.ok){fail(j.error||'요청을 처리하지 못했습니다.');await sync();return}
+  if(action==='mailConfirm'){
+   if(!j.session||!j.expiresAt||!j.masked)throw Error()
+   const issued={session:j.session,expiresAt:j.expiresAt,masked:j.masked}
+   try{rememberLogin(issued)}catch(e){await revokeLogin(issued).catch(()=>{});fail((e as Error).message);return}
+   ++counter.current;set(empty);setLoading(true)
+  }
+  await sync();notify(message);if(go)jump(go);return j
  }catch{fail('통신이 원활하지 않습니다. 다시 진행하기 전에 내역을 확인해 주세요.')}
  finally{lock.current=false;setBusy(false)}
  }
  const props={data:d,run},title=nav.find(([id])=>page===id)?.[1]||'홈'
  return <>
  <header><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
- <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&(k!=='admin'||d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
- <a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>내역{(d.taxi.current||[...d.mine,...d.giving].some(r=>(active.includes(r.state)||r.parts?.some(p=>active.includes(p.state)))))&&<i/>}</a>
+ <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
+ {!consolePage&&!d.mail.verified&&d.mail.apiKey&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
+ <a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>마이페이지{(d.taxi.current||[...d.mine,...d.giving].some(r=>(active.includes(r.state)||r.parts?.some(p=>active.includes(p.state)))))&&<i/>}</a>
  <button className="hamburger" aria-label="메뉴" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button></div></header>
  <main className="wrap">
  {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
  {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" onClick={()=>sync()}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
- <div className="row heading"><h1>{page==='me'?'내 참여 내역':title}</h1><button className="refresh" onClick={()=>{fail('');sync()}}><RefreshCw/>새로고침</button></div>
- <fieldset disabled={busy}>{page==='verify'?<Verify {...props}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):page==='apply'?<Apply {...props}/>:page==='give'?<Give {...props}/>:page==='taxi'?<Taxi {...props}/>:<History {...props}/>}</fieldset>
+ <div className="row heading"><h1>{title}</h1><button className="refresh" onClick={()=>{fail('');sync()}}><RefreshCw/>새로고침</button></div>
+ <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):page==='apply'?<Apply {...props}/>:page==='give'?<Give {...props}/>:page==='taxi'?<Taxi {...props}/>:<History {...props}/>}</fieldset>
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
  <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{d.admin&&<a href="/admin">운영 관리</a>}{consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
