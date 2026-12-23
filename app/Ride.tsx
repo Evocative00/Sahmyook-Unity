@@ -1,6 +1,8 @@
 'use client';
 import {useEffect,useState,useCallback,useRef, type FormEvent, type ReactNode} from 'react';
 import {CarTaxiFront,ChevronRight,Ticket,CalendarDays,MapPin,Wallet,UserRound,Check,Menu,X,RefreshCw,Bus,ShieldCheck,HandCoins,Upload,Heart,Info,Megaphone,Route} from 'lucide-react';
+import {FundingBoard} from './FundingBoard'
+import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
 import {OfferClock, ServerOffset} from './OfferClock'
 import {Receipt,readKey,receiptHeaders} from './Receipt'
@@ -24,6 +26,7 @@ export function Note({children}:{children:ReactNode}){return <div className="not
 function Result({children,link='home',label='홈으로'}:{children:ReactNode,link?:string,label?:string}){return <div className="box blank"><Route size={36}/><p>{children}</p><a className="btn soft" href={'#'+link}>{label}</a></div>}
 function Home({data}:{data:Dashboard}){
  const c=data.config,t=data.stats,stage=c.stage as Phase
+ const activeTrips=data.taxi.slots.filter(s=>s.state==='open'&&(s.opensAt||0)<=data.serverNow&&(s.closesAt||s.departure)>data.serverNow).length
  const [headline,second]=({pre:['오는 길부터','집에 닿을 때까지'],event:['총회에 오는 길','교통비를 나눠요'],return:['같은 방향이라면','함께 돌아가요'],settle:['학생들의 귀갓길에','힘을 보태 주세요'],closed:['함께해 주셔서','감사합니다']} as const)[stage]
  return <>
  <section className="hero">
@@ -37,15 +40,16 @@ function Home({data}:{data:Dashboard}){
  </div></section>
  <MailLink data={data}/>
  <div className="quick">
- <a href="#taxi"><span className="taxi-icon"><CarTaxiFront/></span><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><p className="small">{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':data.taxi.slots.length?'모집 중인 회차 '+data.taxi.slots.length+'개':'같은 역까지 2~4명이 함께 가요'}</p></div><ChevronRight/></a>
+ <a href="#taxi"><span className="taxi-icon"><CarTaxiFront/></span><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><p className="small">{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'권역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</p></div><ChevronRight/></a>
  <Share appKey={c.kakao}/>
  </div>
  <section className="event box"><div className="row"><h2>{c.name}</h2><div className="badges"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
  <div className="announcement"><Megaphone size={20}/><div>{c.notice||(c.accepting?(c.requireCode?'메일과 학적 확인을 마치거나 현장 코드로 신청하세요.':'로그인 없이 교통비와 영수증을 등록하세요. 개인 조회키는 내역에서 보관할 수 있어요.'):c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</div></div>
  <div className="meta">{[[CalendarDays,'총회 날짜',date(c.date)],[MapPin,'장소',c.place||'추후 공지'],[Wallet,'1인 지원 한도',c.cap?won(c.cap):'추후 공지']].map(([Icon,key,value]:any)=><div className="fact" key={key}><i><Icon/></i><div><span>{key}</span><b>{value}</b></div></div>)}</div>
  </section>
- <section className="stats"><div className="row"><h2>교통비 지원 현황</h2><span className="small">학생 수령 확인 기준</span></div>
- <div className="counts"><div>후원 가능<b>{t.waiting}건</b></div><div>연결 진행 중<b>{t.progress}건</b></div><div>수령 완료<b>{t.done}건</b></div><div>전달된 교통비<b>{won(t.total)}</b></div></div>
+ <section className="stats"><div className="row"><h2>교통비 지원 현황</h2><a href="#give" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
+ <div className="counts"><div>후원 가능<b>{t.waiting}건</b></div><div>연결 진행 중<b>{t.progress}건</b></div><div>수령 확인<b>{t.done}건</b></div><div>전달된 교통비<b>{won(t.total)}</b></div></div>
+ <p className="small" style={{marginTop:12}}>학생이 실제로 받았다고 확인한 금액만 집계해요. 분할 후원 한 건이 여러 상태에 표시될 수 있어요.</p>
  </section>
  <section className="start"><h2>어떻게 참여하나요?</h2><div className="columns">
  <a href="#apply" className="box"><Bus/><h3>학생으로 신청하기</h3><p>{c.requireCode?'학적 또는 현장 확인 후, ':''}실제 결제한 교통비와 개인 정보를 가린 영수증을 등록하세요.</p></a>
@@ -58,7 +62,7 @@ function Guide({c}:{c:Config}){
  ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 지불한 버스·지하철·철도·택시 비용을 편도 또는 왕복으로 합산합니다. 개인 신청은 1인 1건입니다. 출발을 확정한 조 대표자만 공동 택시비 1건을 따로 신청할 수 있습니다. 개인·대표 합산 '+(c.cap?'한도는 '+won(c.cap)+'입니다.':'한도는 행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외합니다. 함께 탄 택시는 대표 결제자만 본인이 부담한 만큼 신청합니다.'],
  ['학교 이메일로 미리 인증할 수 있나요?','@syuin.ac.kr 주소로 삼육동행 전용 계정을 만들고, 받은 메일의 확인 링크를 연 뒤 원래 화면으로 돌아오세요. 학교명·학번·학기와 재학 상태가 보이는 증빙을 제출하고 운영자 승인을 받으면 됩니다. 학교 비밀번호는 사용하지 마세요.'],
  c.requireCode?['현장 코드는 어디서 받나요?','행사장에서 운영자에게 학생증을 보여 주고 일회용 코드를 받으세요. 학생증 사진이나 학번은 제출하지 않습니다. 코드 분실이나 반려 후 재신청은 운영자에게 문의하세요.']:['신청할 때 로그인이 필요한가요?','일반 교통비는 로그인이나 현장 코드 없이 신청할 수 있어요. 택시 동행에는 메일과 학적 확인 또는 현장 코드가 필요합니다. 신청 내역은 이 브라우저에 자동 저장되는 개인 조회키로 확인합니다. 학생증 사진과 학번은 제출하지 마세요.'],
- ['택시 동행은 어떻게 참여하나요?','학교 메일과 학적을 확인하거나 현장에서 학생증을 보여 주고 코드를 받으세요. 택시 동행에서 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
+ ['택시 동행은 어떻게 참여하나요?','권역이나 역 이름으로 찾고 한국 시간 기준 모집 일정을 확인하세요. 학교 메일과 학적을 확인하거나 현장에서 학생증을 보여 주고 코드를 받으세요. 택시 동행에서 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
  ['여러 명이 함께 후원할 수 있나요?','분할 후원을 선택하면 남은 교통비 중 입력한 한도까지 한 건에 배정됩니다. 학생은 후원자마다 계좌 제공에 동의하고 실제 입금된 금액을 각각 확인합니다. 미입금 신고가 접수된 신청은 해결될 때까지 새 후원을 연결하지 않습니다.'],
  ['학생이 언제까지 동의해야 하나요?','새 연결은 '+c.responseMinutes+'분 안에 동의해 주세요. 내역에 표시된 마감 시각을 기준으로 미동의 금액만 다시 후원 대기로 돌아갑니다. 기존 신청 순서는 유지되며 후원자는 다시 연결을 요청할 수 있어요. 계좌를 제공한 건은 자동으로 해제되지 않습니다.'],
  ['후원 알림은 어디서 받나요?','참여 후 상단 종 아이콘을 누르면 신청 검토 결과와 후원 진행 상황을 볼 수 있어요. 마감 전 5분 안에 접속하면 동의 임박 알림이 표시됩니다. 브라우저 알림을 직접 켜면 해당 탭을 열어 둔 동안 새 소식을 알려 드려요.'],
@@ -354,10 +358,11 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  <a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>마이페이지{(d.taxi.current||[...d.mine,...d.giving].some(r=>(active.includes(r.state)||r.parts?.some(p=>active.includes(p.state)))))&&<i/>}</a>
  <button className="hamburger" aria-label="메뉴" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button></div></header>
  <main className="wrap">
+ {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
  {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" onClick={()=>sync()}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  <div className="row heading"><h1>{title}</h1><button className="refresh" onClick={()=>{fail('');sync()}}><RefreshCw/>새로고침</button></div>
- <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):page==='apply'?<Apply {...props}/>:page==='give'?<Give {...props}/>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus}/></ServerOffset.Provider>}</fieldset>
+ <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):page==='apply'?<Apply {...props}/>:page==='give'?<div className="stack"><FundingBoard data={d}/><Give {...props}/></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus}/></ServerOffset.Provider>}</fieldset>
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
  <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{d.admin&&<a href="/admin">운영 관리</a>}{consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
