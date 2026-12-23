@@ -237,6 +237,55 @@ const admin = 'organizer';
         console.log('Regional schedules, admission windows, next team seats, privacy and departure after intake closed passed');
     }
     await checkTaxiSchedule();
+    async function checkAlumniLeader() {
+        const queued = async () => (await org()).enrollment.queue.find(r => r.state === 'pending');
+        const status = async who => (await send(who)).enrollment.state;
+        const current = async who => (await send(who)).taxi.current;
+        const people = ['lead', 'mate', 'late'], numbers = { lead: '20140001', mate: '20140002', late: '20140003' };
+        for (const [i, who] of people.entries()) await send(who, 'mailConfirm', { ...auth('u' + (20 + i)), kind: 'alumni' });
+        const submit = (who, n) => send(who, 'enroll', { number: numbers[who], image: jpeg(n), consent: true, hint: 'match', kind: 'alumni' });
+        const approve = async (who, code = 200) => send(admin, 'enrollApprove', { id: (await queued()).id, number: numbers[who] }, code);
+        await send(admin, 'taxiCreate', { ...tripForm, destination: '별내역' });
+        const trip = (await org()).taxi.slots.find(t => t.destination === '별내역').id;
+        await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
+        const { codes } = await send(admin, 'issue', { count: 3 });
+        for (const [i, who] of people.entries()) await send(who, 'taxiJoin', { trip, consent: true, code: codes[i] });
+        // Someone approved as alumni after joining cannot take the role and strand the team.
+        await submit('late', 71);
+        await approve('late');
+        await send('late', 'taxiLead', { trip, stamp: (await current('late')).stamp, leader: true }, 409);
+        await send('late', 'taxiLeave', { trip, stamp: (await current('late')).stamp });
+        // A representative keeps student status until the shared fare is handled.
+        await send('lead', 'taxiLead', { trip, stamp: (await current('lead')).stamp, leader: true });
+        await submit('lead', 72);
+        const held = await approve('lead', 409);
+        assert.match(held.error, /대표/);
+        assert((await queued()).image !== null);
+        for (const who of ['lead', 'mate']) await send(who, 'taxiArrive', { trip, stamp: (await current(who)).stamp, arrived: true });
+        const group = await current('lead');
+        await send('lead', 'taxiConfirm', { trip, stamp: group.stamp, team: group.team, size: 2, consent: true, settlementId: group.settlementId });
+        await send(admin, 'taxiState', { trip, previous: 'open', state: 'ended' });
+        await approve('lead', 409);
+        const settlement = (await send('lead')).taxi.settlement.id;
+        const fare = n => ({ ...bill, photos: [jpeg(n)], settlement, inbound: 0, outbound: 9000 });
+        const first = await send('lead', 'apply', fare(73));
+        await approve('lead', 409);
+        await send(admin, 'reject', { id: first.id, rev: 1, note: '영수증 재확인' });
+        await approve('lead', 409);
+        const second = await send('lead', 'apply', fare(74));
+        const entry = (await org()).queue.find(r => r.id === second.id);
+        await send(admin, 'approve', { ...ref(entry), riskConfirmed: true });
+        await approve('lead');
+        assert.equal(await status('lead'), 'alumni');
+        // A passenger who is not the representative is not held.
+        await submit('mate', 75);
+        await approve('mate');
+        assert.equal(await status('mate'), 'alumni');
+        await send('lead', 'apply', { ...bill, photos: [jpeg(76)] }, 403);
+        await send('lead', 'cancel', ref((await org()).queue.find(r => r.id === second.id)));
+        console.log('Alumni approval waits for the taxi representative to settle the shared fare');
+    }
+    await checkAlumniLeader();
     await send(admin, 'taxiCreate', tripForm);
     const trip = (await org()).taxi.slots[0].id;
     await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });

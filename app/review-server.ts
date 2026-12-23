@@ -55,12 +55,19 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   if(row.state==='pending')return json('먼저 검토를 완료하세요.')
  }else{
   if(!['enrollApprove','enrollReject'].includes(str(b.action)))return json('작업을 확인하세요.')
-  const approve=b.action==='enrollApprove',note=approve?'':str(b.note)
+  const approve=b.action==='enrollApprove',graduating=approve&&row.kind==='alumni',note=approve?'':str(b.note)
   if(approve&&row.numberKey!==await fingerprint(str(b.number),row.kind))return json('제출한 번호와 다릅니다. 증빙을 확인하세요.')
   if(!approve&&(!note||note.length>120))return json('보완 요청 사유를 작성하세요.')
+  // Only the representative can claim a team's fare, and alumni cannot apply. Wait until that claim passes review.
+  const fareOpen="EXISTS(SELECT 1 FROM taxi_settlements s WHERE s.leader=enrollments.student AND (s.confirmed=0 OR NOT EXISTS("+
+   "SELECT 1 FROM requests r WHERE r.settlement=s.id AND r.student=s.leader AND r.state NOT IN ('pending','rejected','cancelled'))))"
   try{
-   const r=await q("UPDATE enrollments SET state=?,updated=?,note=? WHERE id=? AND state='pending' AND kind=?",approve?row.kind==='alumni'?'alumni':'approved':'rejected',now,note,id,row.kind).run()
-   if(!r.meta.changes)return json('다른 화면에서 검토했습니다.',409)
+   const r=await q("UPDATE enrollments SET state=?,updated=?,note=? WHERE id=? AND state='pending' AND kind=? AND (?=0 OR NOT "+fareOpen+")",approve?graduating?'alumni':'approved':'rejected',now,note,id,row.kind,+graduating).run()
+   if(!r.meta.changes){
+    if(graduating&&await q("SELECT 1 FROM enrollments WHERE id=? AND state='pending' AND "+fareOpen,id).first())
+     return json('택시 조 대표를 맡고 있어 아직 동문으로 승인할 수 없습니다. 대표를 해제하거나 공동 택시비 신청 검토를 마친 뒤 승인해 주세요.',409)
+    return json('다른 화면에서 검토했습니다.',409)
+   }
   }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 번호입니다. 중복 여부를 확인하세요.',409);throw e}
  }
  await deleteProofs([row.image],q("UPDATE enrollments SET image=NULL WHERE id=? AND state<>'pending'",id))
