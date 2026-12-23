@@ -126,7 +126,7 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
       </button>
       {!n.read&&<button disabled={saving} className="inbox-read" aria-label={showCode(n.ref)+' '+label(n,states.get(n.ref))+' 읽음 처리'} onClick={()=>void read([n])}>읽음 처리</button>}
      </li>)}</ul></>:<div className="inbox-empty"><Bell size={28}/><h3>아직 알림이 없어요</h3>
-      <p>{data.mail.verified?'학생 계정의 신청과 후원 진행 상황을 여기서 확인할 수 있어요.':'비회원 후원 알림은 현재 브라우저의 조회키로 확인해요. 학생 계정 내역은 로그인 후 확인해 주세요.'}</p></div>}
+      <p>{data.mail.verified?'내 계정의 신청과 후원 진행 상황을 여기서 확인할 수 있어요.':'비회원 후원 알림은 현재 브라우저의 조회키로 확인해요. 회원 내역은 로그인 후 확인해 주세요.'}</p></div>}
    </div>
   </dialog>
  </>

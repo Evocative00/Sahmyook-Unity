@@ -107,7 +107,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock}:Props&{group:boolean;
   </div>
   {codeRequired&&<div className="fare-gate">
    {!d.mail.verified&&d.mail.apiKey?<div className="fare-login">
-    <a href="#login">학생 로그인<ChevronRight size={16}/></a>{d.mail.open&&<a href="#verify">처음 가입하기</a>}
+    <a href="#login">로그인<ChevronRight size={16}/></a>{d.mail.open&&<a href="#verify">회원가입</a>}
    </div>:d.mail.verified&&<a className="fare-login" href="#verify">{d.enrollment.state==='pending'?'학적 검토 중 · 진행 상황 보기':'학적 증빙 확인하기'}<ChevronRight size={16}/></a>}
    <p>{d.mail.apiKey?'학적 승인을 받으면 코드를 생략할 수 있어요. 현장 코드로도 신청할 수 있습니다.':'현장에서 받은 코드를 입력해 주세요.'}</p>
    <Field label="현장 일회용 코드"><input name="code" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={20} required

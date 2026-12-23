@@ -87,11 +87,11 @@ export function DonateForm({data:d,run}:{data:Dashboard,run:Run}){
 
   <div className="donate-notice">
    <Info size={18} aria-hidden="true"/>
-   <p><b>자동 이체되지 않아요.</b> 학생이 {d.config.responseMinutes}분 안에 동의하지 않으면 연결이 풀려요. 동의 후에는 자동 해제되지 않아요. 마이페이지에서 확인 후 위 표시명으로 본인 몫만 한 번 송금하세요.</p>
+   <p><b>자동 이체되지 않아요.</b> 학생이 {d.config.responseMinutes}분 안에 동의하지 않으면 연결이 풀려요. 동의 후에는 자동 해제되지 않아요. 내역에서 확인 후 위 표시명으로 본인 몫만 한 번 송금하세요.</p>
   </div>
   <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>
-  <Agree>{d.mail.verified?'개인정보 처리와 학생 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
-  <Agree>입금 확인을 위해 처리 종료 시까지 연결된 학생 한 명에게 표시명을 제공하는 데 동의합니다. 거부하면 연결할 수 없습니다.</Agree>
+  <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
+  <Agree>입금 확인을 위해 처리 종료 시까지 연결된 학생 한 명에게 표시명{d.enrollment.state==='alumni'&&'과 동문 인증 여부'}{d.enrollment.state==='alumni'?'를':'을'} 제공하는 데 동의합니다. 거부하면 연결할 수 없습니다.</Agree>
   <button type="submit" className="btn main">
    {valid&&<span>최대 {won(max)}</span>}후원 연결 요청
   </button>

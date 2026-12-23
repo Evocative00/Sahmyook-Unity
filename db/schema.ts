@@ -40,7 +40,9 @@ export const mailService=sqliteTable("mail_service",{
  id:integer().primaryKey(), secret:text().notNull(), enabled:integer().notNull(), rev:integer().notNull()
 });
 export const studentMail=sqliteTable("student_mail",{
- student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique(), account:text()
+ student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique(), account:text(),
+ // 1: verified @syuin.ac.kr address. 0: personal address of an alumni account.
+ school:integer().notNull().default(1)
 },t=>[uniqueIndex('student_account').on(t.account)]);
 export const studentSessions=sqliteTable("student_sessions",{
  digest:text().primaryKey().notNull(), student:text().notNull(), expires:integer().notNull()
@@ -54,8 +56,11 @@ export const taxiSettlements=sqliteTable("taxi_settlements",{
 },t=>[uniqueIndex('trip_team').on(t.trip,t.team)])
 export const taxiPassengers=sqliteTable("taxi_passengers",{student:text().primaryKey().notNull(),settlement:text().notNull()})
 export const enrollments=sqliteTable("enrollments",{
- id:text().primaryKey().notNull(),student:text().notNull().unique(),numberKey:text().notNull(),state:text().notNull(),image:text(),note:text().notNull(),hint:text().notNull(),updated:integer().notNull()
-},t=>[uniqueIndex("one_enrollment").on(t.numberKey).where(sql`state='approved'`)])
+ id:text().primaryKey().notNull(),student:text().notNull().unique(),numberKey:text().notNull(),state:text().notNull(),image:text(),note:text().notNull(),hint:text().notNull(),updated:integer().notNull(),kind:text().notNull().default('student')
+},t=>[uniqueIndex("one_enrollment").on(t.numberKey).where(sql`state='approved'`),
+ // Alumni use their own state, so checks for an approved student never match them.
+ uniqueIndex('one_alumni').on(t.numberKey).where(sql`state='alumni'`),
+ index('alumni_queue').on(t.kind).where(sql`state='pending'`)])
 export const parts=sqliteTable("parts",{
  expiresAt:integer(),id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
  state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
