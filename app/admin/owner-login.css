@@ -1,0 +1,17 @@
+.owner-login{display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:clamp(22px,6vh,68px) 4%}
+.owner-login-panel{width:min(100%,440px);min-width:0}
+.owner-login-panel .brand{width:fit-content;margin:0 auto 24px;color:var(--navy)}
+.owner-login-panel section{padding:clamp(21px,6vw,36px);border-radius:22px;background:white;border:1px solid var(--line);box-shadow:0 12px 34px #1025470c}
+.owner-login-heading,.owner-login-back{display:flex;align-items:center;gap:9px}
+.owner-login-heading{color:var(--green);margin-bottom:10px}
+.owner-login-heading h1{color:var(--navy);font-size:clamp(1.4rem,5vw,1.7rem)}
+.owner-login-panel p{font-size:.95rem}
+.owner-login-panel .owner-login-expired{padding:10px 13px;border-radius:11px;background:var(--mint);color:var(--green);margin-top:16px}
+.owner-login-panel form{margin:24px 0 18px}
+.owner-login-panel label{display:block;margin-bottom:7px;font-weight:700}
+.owner-login-panel input{font-size:max(1rem,16px)}
+.owner-login-panel #owner-error{color:var(--red);font-size:.9rem;margin-top:8px}
+.owner-login-panel .btn{width:100%;margin-top:12px}
+.owner-login-panel #owner-help{font-size:.875rem;border-top:1px solid var(--line);padding-top:16px}
+.owner-login-back{margin:12px auto 0;min-height:44px;width:fit-content;color:var(--muted);font-size:.925rem;font-weight:650}
+.owner-login-back:hover{color:var(--green);text-decoration:underline;text-underline-offset:4px}

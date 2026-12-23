@@ -45,7 +45,8 @@ async function config():Promise<Config>{
  if(!webKey.test(key)||!keyReady()||Date.now()<retryAt)return empty
  const project=await resolveProject(key,value(env.FIREBASE_PROJECT_ID)).catch(()=>'')
  if(!project){retryAt=Date.now()+30000;return empty}
- await q("INSERT OR IGNORE INTO mail_service(id,secret,enabled,rev) VALUES (1,?,1,1)",'firebase-v1:'+project+':'+key).run()
+ // A new independent deployment must stay closed until the owner opens registration.
+ await q("INSERT OR IGNORE INTO mail_service(id,secret,enabled,rev) VALUES (1,?,?,1)",'firebase-v1:'+project+':'+key,env.FREE_PROOFS==='1'?0:1).run()
  return await saved()||empty
 }
 export async function mailOpen(){

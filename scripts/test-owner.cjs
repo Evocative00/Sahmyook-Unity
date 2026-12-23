@@ -1,0 +1,186 @@
+// Standalone Worker only. Random fixtures, in-memory D1, no Sites proxy, R2 or network.
+const assert = require('node:assert/strict')
+const { createHash, randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { Miniflare } = require('miniflare')
+
+const root = path.resolve(__dirname, '..')
+const dist = path.join(root, 'dist/server')
+const cfg = require(path.join(dist, 'wrangler.json'))
+const files = fs.readdirSync(dist, { recursive: true }).filter(f => f !== 'index.js' && f.endsWith('.js'))
+const hex = (n = 32) => randomBytes(n).toString('hex')
+const digest = (value, format = 'hex') => createHash('sha256').update(value).digest(format)
+const origin = 'https://owner.test'
+const consoleView = { 'x-ride-console': '1' }
+
+async function exercise(configured) {
+  const key = hex()
+  let outbound = 0
+  const mf = new Miniflare({
+    compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
+    modulesRoot: dist,
+    modules: ['index.js', ...files].map(file => ({ type: 'ESModule', path: path.join(dist, file) })),
+    d1Databases: ['DB'], d1Persist: false,
+    bindings: {
+      FREE_PROOFS: '1', MAIL_KEY: hex(), PAYMENT_KEY: hex(),
+      ...(configured ? { OWNER_KEY_HASH: digest(key) } : {}),
+    },
+    outboundService: () => { outbound++; throw Error('Unexpected outbound request') },
+  })
+  async function request(url, headers = {}, body, status = 200) {
+    const res = await mf.dispatchFetch(origin + url, {
+      headers: { ...(body ? { origin, 'content-type': 'application/json', 'x-ride': '1' } : {}), ...headers },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    })
+    assert.equal(res.status, status, url + ' ' + (body?.action || 'GET') + ' ' + res.status)
+    assert.match(res.headers.get('cache-control') || '', /no-store/)
+    return res
+  }
+  const api = async (...args) => (await request('/api', ...args)).json()
+  async function adminPage(headers, signedIn) {
+    const html = await (await request('/admin', headers)).text()
+    assert.equal(html.includes('data-owner-login="true"'), !signedIn)
+    assert.equal(html.includes('data-owner-console="true"'), signedIn)
+    assert(!html.includes(key) && !html.includes(digest(key)))
+  }
+  async function deniedLogin(headers, value, status) {
+    const res = await request('/owner', headers, { action: 'login', key: value }, status)
+    assert.equal(res.headers.get('set-cookie'), null)
+    assert((await res.json()).error)
+  }
+  try {
+    const db = await mf.getD1Database('DB')
+    const migrations = path.join(root, 'drizzle')
+    for (const file of fs.readdirSync(migrations).filter(f => f.endsWith('.sql')).sort()) {
+      for (const sql of fs.readFileSync(path.join(migrations, file), 'utf8').split('--> statement-breakpoint')) {
+        if (sql.trim()) await db.prepare(sql.trim()).run()
+      }
+    }
+    await adminPage({}, false)
+    assert.equal((await api(consoleView)).admin, false)
+    const issue = { action: 'issue', count: 1 }
+    await api(consoleView, issue, 403)
+    if (!configured) {
+      await deniedLogin({}, key, 503)
+      assert.equal(outbound, 0)
+      console.log('독립 서버 · 운영자 키 미설정 시 로그인과 운영 작업 차단')
+      return
+    }
+    await deniedLogin({ origin: 'https://other.test' }, key, 403)
+    await deniedLogin({}, hex(), 401)
+
+    const login = await request('/owner', {}, { action: 'login', key })
+    assert.equal((await login.json()).ok, true)
+    const cookie = login.headers.get('set-cookie') || ''
+    for (const pattern of [/^__Host-syu-owner=[^;]+;/, /;\s*Secure\b/i, /;\s*HttpOnly\b/i,
+      /;\s*SameSite=Strict\b/i, /;\s*Path=\/(?:;|$)/i, /;\s*Max-Age=[1-9]\d*/i]) {
+      assert(pattern.test(cookie), 'Missing cookie attribute ' + pattern)
+    }
+    assert(!/;\s*Domain=/i.test(cookie) && !cookie.includes(key))
+    const session = { cookie: cookie.split(';')[0] }
+    const owner = { ...session, ...consoleView }
+    await adminPage(session, true)
+    const initial = await api(owner)
+    assert.equal(initial.admin, true)
+    assert.equal(initial.config.accepting + initial.config.funding, 0)
+    assert.equal(initial.mail.open, false)
+    assert.deepEqual(initial.reconciliationLog, [])
+    assert.equal((await api(session)).admin, false)
+    await api(session, issue, 403)
+    assert.equal((await api(session)).reconciliationLog, undefined)
+    await checkProofs(db, request, api, owner, session, initial.config.rev)
+
+    const logout = await request('/owner', session, { action: 'logout' })
+    assert.equal((await logout.json()).ok, true)
+    assert.match(logout.headers.get('set-cookie') || '', /;\s*Max-Age=0\b/i)
+    // Replay the prior cookie to verify server-side invalidation, even if a browser retains it.
+    await adminPage(session, false)
+    assert.equal((await api(owner)).admin, false)
+    await api(owner, issue, 403)
+    const again=await request('/owner', {}, {action:'login',key})
+    const renewed={...consoleView,cookie:again.headers.get('set-cookie').split(';')[0]}
+    assert.notEqual(renewed.cookie,session.cookie)
+    assert.equal((await api(renewed)).admin,true)
+    await db.prepare('UPDATE owner_sessions SET expires=0').run()
+    await adminPage(renewed,false)
+    await api(renewed,issue,403)
+    assert.equal(outbound, 0)
+    console.log('독립 서버 · 인증, 출처, 세션 쿠키, 운영자 전용 조회와 로그아웃 후 접근 차단 통과')
+  } finally { await mf.dispose() }
+}
+
+async function checkProofs(db, request, api, owner, session, rev) {
+  // Seed just one verified, short-lived school session. Firebase itself is covered in test-accounts.
+  const token = hex()
+  const student = { 'x-ride-session': token }
+  await db.batch([
+    db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
+      .bind(['firebase-v1:demo-school:AI', 'za', 'f'.repeat(35)].join('')),
+    db.prepare("INSERT INTO student_mail(student,address,code,account) VALUES('student:demo','demo','mail:demo','demo')"),
+    db.prepare("INSERT INTO student_sessions(digest,student,expires) VALUES(?,'student:demo',?)")
+      .bind(digest('student-session:' + token, 'base64'), Date.now() + 600000),
+  ])
+  await api(owner, {
+    action: 'save', name: '독립 서버 연습', date: '2090-03-13', place: '강당', contact: '모의 문의처',
+    cap: 8000, requireCode: 1, accepting: 1, funding: 0, stage: 'event', rev,
+  })
+  const current = await api(student)
+  assert.equal(current.mail.verified, true)
+  assert.equal(current.admin, false)
+  const chunks = () => db.prepare('SELECT COUNT(*) n FROM proof_chunks').first('n')
+  const jpeg = size => {
+    const buf = randomBytes(size)
+    buf.writeUInt16BE(0xffd8)
+    buf.writeUInt16BE(0xffd9, size - 2)
+    return buf
+  }
+  const photo = data => 'data:image/jpeg;base64,' + data.toString('base64')
+  async function checkImage(query, data) {
+    const url = '/api?' + query
+    for (const headers of [consoleView, student]) await (await request(url, headers, null, 403)).json()
+    // The browser's img element sends the cookie without the console header.
+    const response = await request(url, session)
+    assert.equal(response.headers.get('content-type'), 'image/jpeg')
+    assert(Buffer.from(await response.arrayBuffer()).equals(data))
+  }
+  const image = jpeg(205000), number = '20900001'
+  await api(student, { action: 'enroll', consent: true, image: photo(image), number })
+  const evidence = (await api(owner)).enrollment.queue[0].id
+  assert((await chunks()) > 1)
+  await checkImage('evidence=' + evidence, image)
+  await api(owner, { action: 'enrollApprove', id: evidence, number })
+  assert.equal(await chunks(), 0)
+  assert.equal((await api(student)).enrollment.state, 'approved')
+
+  const photos = [jpeg(192 * 1024 + 1), jpeg(8192)]
+  const bill = {
+    action: 'apply', configRev: current.config.rev, consent: true,
+    inbound: 2000, outbound: 3500, photos: photos.map(photo),
+  }
+  // Simulate 200 KiB remaining without allocating 256 MiB. The second file crosses the quota.
+  await db.prepare("INSERT INTO proof_chunks(path,seq,bytes,content) VALUES('fixture',0,?,X'00')")
+    .bind(256 * 1024 * 1024 - 200 * 1024).run()
+  await api(student, bill, 503)
+  assert.equal(await chunks(), 1)
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM requests').first('n'), 0)
+  await db.prepare("DELETE FROM proof_chunks WHERE path='fixture'").run()
+
+  const { id } = await api(student, bill)
+  const row = (await api(owner)).queue[0]
+  assert.equal(row.id, id)
+  assert.equal(row.proof, 2)
+  assert.equal(row.byMail, true)
+  assert.deepEqual((await api(session)).queue, [])
+  for (const [n, data] of photos.entries()) await checkImage('proof=' + id + '&n=' + n, data)
+  const count = await chunks()
+  const [code] = (await api(owner, { action: 'issue', count: 1 })).codes
+  await api({ 'x-ride-receipt': hex(20) }, { ...bill, code }, 409)
+  assert.equal(await chunks(), count)
+  await api(owner, { action: 'approve', id, rev: row.rev, riskConfirmed: true })
+  assert.equal(await chunks(), 0)
+  await (await request('/api?proof=' + id, session, null, 404)).json()
+  console.log('D1 전용 · 학적 및 영수증 원본 일치, 권한, 저장 한도 초과 롤백, 중복 및 심사 후 삭제 통과')
+}
+
+exercise(false).then(() => exercise(true)).catch(error => { console.error(error); process.exitCode = 1 })

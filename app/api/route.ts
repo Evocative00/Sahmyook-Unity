@@ -1,7 +1,9 @@
 import {env} from 'cloudflare:workers';
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
+import {standalone,ownerSession} from '../owner-server'
 import {mark,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
+import {ProofUpload,ProofStorageError,deleteProofs,readProof} from '../proof-store'
 import {disputeQuery,disputeAction,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {taxiState,taxiAction,boundCode} from '../taxi-server';
@@ -26,7 +28,12 @@ function integer(v:unknown,min=0,max=1000000){check(typeof v==='number'&&Number.
 const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length?db.prepare(q).bind(...values):db.prepare(q)};
 const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId FROM settings WHERE id=1").first<Config>()||defaults;
 async function identity(req:Request){
- const u=await getChatGPTUser(),admin=isOwner(u)
+ // An owner using a participant tab should still act as a participant.
+ // An inline evidence image cannot attach the console header.
+ const params=new URL(req.url).searchParams
+ const consoleRequest=req.headers.get('x-ride-console')==='1'||
+  (req.method==='GET'&&(params.has('proof')||params.has('evidence')))
+ const admin=standalone()?consoleRequest&&await ownerSession(req.headers):isOwner(await getChatGPTUser())
  const session=req.headers.get('x-ride-session')
  if(session!==null){
   const user=await sessionUser(session)
@@ -66,6 +73,7 @@ async function unlock(aad:string,text:string) {
  return JSON.parse(new TextDecoder().decode(raw))
 }
 function error(e:unknown){
+ if(e instanceof ProofStorageError)return json({error:e.message},503)
  if(e instanceof Alert)return json({error:e.message},e.status);
  if(e instanceof Error && /UNIQUE constraint/i.test(e.message))return json({error:'이미 접수된 신청 또는 진행 중인 연결이 있습니다. 내역을 확인해 주세요.'},409);
  return json({error:'처리하지 못했습니다. 새로고침하여 진행 상태를 먼저 확인해 주세요.'},500)
@@ -75,14 +83,13 @@ const paths=(r:Entry):string[]=>r.proof?JSON.parse(r.proof):[];
 const review=(r:Entry)=>({...basic(r),verifiedCode:!r.code.startsWith('direct:'),byMail:r.code.startsWith('mail:'),inbound:r.inbound,outbound:r.outbound,note:r.note||'',proof:paths(r).length});
 async function cleanup(r:Entry){
  if(!r.proof)return;
- await env.BUCKET!.delete(paths(r));
- await sql('UPDATE requests SET proof=NULL WHERE id=? AND proof=?',r.id,r.proof).run()
+ await deleteProofs(paths(r),sql('UPDATE requests SET proof=NULL WHERE id=? AND proof=?',r.id,r.proof))
 }
 
 const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold')"
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
- const img=await env.BUCKET!.get(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
+ const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
  return new Response(img.body,{headers:{...headers,'Content-Type':'image/jpeg','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}})
 }
 export async function GET(req:Request){
@@ -253,24 +260,24 @@ export async function POST(req:Request){
   const used=Number(await sql(usedSql,user).first<number>('used'))
   const amount=Math.min(cfg.cap-used,inbound+outbound)
   check(amount>0,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
-  const id=rng(),files:string[]=[],marks:Awaited<ReturnType<typeof mark>>[]=[]
+  const id=rng(),upload=new ProofUpload('proof',id),marks:Awaited<ReturnType<typeof mark>>[]=[]
   try{
    for(const photo of b.photos){
     check(typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')&&photo.length<2_200_000,'JPEG 증빙 크기를 확인하세요.')
     const buf=bytes(photo.slice(23))
     check(buf[0]===255&&buf[1]===216&&buf[buf.length-2]===255&&buf[buf.length-1]===217,'사진을 다시 선택하세요.')
-    const fingerprint=await mark(buf,b.scan?.[files.length])
+    const fingerprint=await mark(buf,b.scan?.[marks.length])
     check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)
     marks.push(fingerprint)
-    const path='proof/'+crypto.randomUUID()+'.jpg';await env.BUCKET!.put(path,buf);files.push(path)
+    await upload.add(buf)
    }
    const gate=settlement?"EXISTS(SELECT 1 FROM taxi_settlements WHERE id=? AND leader=? AND confirmed=1)":
     "(requireCode=0 OR (?=1 AND EXISTS(SELECT 1 FROM enrollments WHERE student=? AND state='approved')) OR (EXISTS(SELECT 1 FROM tickets WHERE code=?) AND NOT EXISTS (SELECT 1 FROM members WHERE code=? AND student<>?)))"
    const args=settlement?[settlement,user]:[+byMail,user,code,code,user]
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
-   const res=await sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate+" AND NOT EXISTS("+sameProof+")",id,user,code,inbound,outbound,amount,now,now,JSON.stringify(files),settlement,JSON.stringify(marks),cfg.rev,user,used,...args,...digests).run()
+   const res=await upload.commit(sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate+" AND NOT EXISTS("+sameProof+")",id,user,code,inbound,outbound,amount,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),cfg.rev,user,used,...args,...digests))
    if(!res.meta.changes)throw new Alert(await sql(sameProof,...digests).first()?duplicate:stale,409)
-  }catch(e){if(files.length)await env.BUCKET!.delete(files);throw e}
+  }catch(e){await upload.cancel();throw e}
   await notify(a);return json({id})
  }else if(a==='match'){
   check(cfg.funding,'후원 연결이 닫혀 있습니다.')
@@ -319,7 +326,7 @@ export async function POST(req:Request){
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'학적 검토를 먼저 완료해 주세요.')
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
-  for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await env.BUCKET!.delete(p.image)
+  for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await deleteProofs([p.image])
   const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
   const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)

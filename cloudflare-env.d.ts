@@ -1,6 +1,13 @@
+interface ImportMetaEnv {
+  readonly VITE_SITE_URL?: string;
+}
+
 declare namespace Cloudflare {
   interface Env {
     TRUST_SITES_AUTH?: string;
+    FREE_PROOFS?: string;
+    OWNER_KEY_HASH?: string;
+    OWNER_LOGIN_LIMIT?: RateLimit;
     ADMIN_EMAIL?: string;
     PAYMENT_KEY?: string;
     MAIL_KEY?: string;

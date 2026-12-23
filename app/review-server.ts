@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import type {Evidence,EnrollmentState} from './data'
 import {mailState} from './mail-server'
+import {ProofUpload,deleteProofs} from './proof-store'
 const q=(s:string,...args:unknown[])=>env.DB!.prepare(s).bind(...args)
 const str=(x:unknown)=>typeof x==='string'?x.trim():''
 const json=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:error?status:200,headers:{'Cache-Control':'no-store'}})
@@ -30,15 +31,15 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   if(!numberKey||b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('학번과 증빙 사진, 동의 여부를 확인하세요.')
   const bytes=Uint8Array.from(atob(photo.slice(23)),c=>c.charCodeAt(0))
   if(bytes[0]!==255||bytes[1]!==216||bytes.at(-1)!==217||bytes.at(-2)!==255)return json('증빙 사진 형식을 확인하세요.')
-  const id=random(),path='enrollment/'+crypto.randomUUID()+'.jpg'
-  await env.BUCKET!.put(path,bytes)
+  const id=random(),upload=new ProofUpload('enrollment',id)
+  const path=await upload.add(bytes)
   const hint=['status','match'].includes(str(b.hint))?str(b.hint):'manual'
   try{
-   // Opening can change during the R2 upload. Re-check at the database write.
-   const r=await q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) SELECT ?,?,?,'pending',?,'',?,? FROM student_mail WHERE student=? AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
-    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state='pending',image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated WHERE enrollments.state='rejected' AND enrollments.image IS NULL",id,user,numberKey,path,hint,now,user).run()
-   if(!r.meta.changes){await env.BUCKET!.delete(path);return json('접수가 닫혔거나 이미 제출한 증빙입니다. 새로고침해 주세요.',409)}
-  }catch(e){await env.BUCKET!.delete(path);throw e}
+   // Re-check the opening at the database write.
+   const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) SELECT ?,?,?,'pending',?,'',?,? FROM student_mail WHERE student=? AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
+    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state='pending',image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated WHERE enrollments.state='rejected' AND enrollments.image IS NULL",id,user,numberKey,path,hint,now,user))
+   if(!r.meta.changes){await upload.cancel();return json('접수가 닫혔거나 이미 제출한 증빙입니다. 새로고침해 주세요.',409)}
+  }catch(e){await upload.cancel();throw e}
   return json()
  }
  if(!admin)return json('운영자 전용입니다.',403)
@@ -57,8 +58,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
    if(!r.meta.changes)return json('다른 화면에서 검토했습니다.',409)
   }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 학번입니다. 중복 여부를 확인하세요.',409);throw e}
  }
- await env.BUCKET!.delete(row.image)
- await q("UPDATE enrollments SET image=NULL WHERE id=? AND state<>'pending'",id).run()
+ await deleteProofs([row.image],q("UPDATE enrollments SET image=NULL WHERE id=? AND state<>'pending'",id))
  return json()
 }
 
