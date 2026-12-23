@@ -50,7 +50,7 @@
 
 ## main 자동 배포
 
-기존 `samyook-donghaeng` Worker에서 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)를 연결합니다. GitHub 앱은 `Evocative00/Sahmyook-Unity`에만 설치합니다. PR 병합 외에 `main` 직접 푸시도 배포를 시작하므로 브랜치 보호를 유지합니다. 미리보기와 다른 브랜치 배포는 끕니다.
+기존 `samyook-donghaeng` Worker에 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)를 연결했습니다. GitHub 앱은 `Evocative00/Sahmyook-Unity`에만 설치했습니다. PR 병합 외에 `main` 직접 푸시도 배포를 시작하므로 브랜치 보호를 유지합니다. 미리보기와 다른 브랜치 배포는 꺼 둡니다.
 
 | 항목 | 설정 |
 | --- | --- |
@@ -62,9 +62,14 @@
 
 빌드에서 잠금 파일로 의존성을 설치하고 배포 안전장치와 `npm run test:rehearsal`을 실행합니다. 테스트한 결과물을 그대로 사용합니다. 저장소 루트의 `wrangler.json`은 로컬 전용입니다. 빌드 환경이나 GitHub에는 운영자 키, 결제·메일 키, Firebase 설정 파일을 넣지 않습니다. 배포 토큰으로 기존 Worker의 설정과 버전을 조회하고 업로드·전환합니다.
 
+**권한 관리** 이 서비스의 빌드 토큰은 해당 Cloudflare 계정의 Workers Scripts 편집 권한만 사용하도록 설정했습니다. 이 권한으로 계정 내 다른 Worker도 수정할 수 있습니다. 배포 코드와 의존성 변경은 병합 전에 검토하세요. 토큰 교체 시 빌드를 일시 중지하고 새 토큰의 기본 권한을 축소한 다음 다시 활성화합니다. 운영 D1에 직접 쿼리를 실행할 권한은 부여하지 않습니다.
+
+### 배포 확인과 복구
+
 1. 현재 버전의 DB 연결과 필수 비밀 설정, 로그인 제한을 확인합니다. 현재 운영 상태가 달라졌거나 더 새 커밋이 있으면 중단합니다.
 2. 새 버전을 업로드한 뒤 설정을 재확인하고 트래픽을 전환합니다. 홈페이지, 새 JS·CSS 및 증빙 접근 차단을 확인합니다. 점검이 반복 실패하고 방금 배포한 버전이 유지된 경우에만 이전 버전으로 복구를 시도합니다.
-3. 실패 시 Cloudflare의 **Builds** 로그와 **Deployments**에서 활성 버전을 확인합니다. 필요한 경우 진행 중인 빌드를 취소하고 자동 배포를 중지한 뒤, 직전 정상 버전으로 되돌립니다. 원인을 수정하거나 변경을 되돌린 PR을 병합합니다. Worker 복구는 DB의 데이터를 되돌리지 않습니다.
+3. 병합 후 Cloudflare의 **Deployments**에서 빌드 로그를 확인하고, 트래픽 100%를 받는 활성 버전의 메시지 `main <커밋 SHA>`를 GitHub 병합 커밋과 대조합니다. 빌드 성공 후에도 학생 인증과 운영자 화면은 따로 확인합니다.
+4. 장애가 계속되면 **Settings → Builds → Production → Disable builds**를 켜고 저장한 뒤 진행 중인 빌드를 취소합니다. **Deployments**에서 직전 정상 버전으로 되돌리고 사이트를 점검합니다. 원인을 수정하거나 변경을 되돌린 PR을 준비하고, 병합 전에 자동 빌드를 다시 켭니다. Worker 복구는 DB의 데이터를 되돌리지 않습니다.
 
 **DB 변경** 자동 배포는 D1 마이그레이션을 실행하지 않습니다. `db/schema.ts` 또는 `drizzle/*.sql` 변경 시 멈춥니다. 운영 담당자가 백업과 구버전 호환성을 확인하고 별도로 마이그레이션을 적용·검증한 뒤 다음 명령의 출력으로 `deploy/guards.mjs`의 스키마 검증값을 갱신합니다. 검증값은 검토한 파일을 식별하며 운영 DB의 실제 스키마를 조회하지 않습니다.
 
