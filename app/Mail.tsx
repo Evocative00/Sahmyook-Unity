@@ -4,10 +4,18 @@ import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide
 import {Agree,Field,Note,type Run} from './Ride'
 import type {Dashboard,MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
+import {publicSiteUrl} from './site.mjs'
 import './login.css'
 
 type Props={data:Dashboard;run:Run}
 type Mode='signup'|'login'|'reset'
+// Only the published site uses the production Firebase authorized domain.
+// Firebase's hosted handler can send users back here even if custom action
+// URLs are unavailable. No code, address, or session is part of this URL.
+function mailReturn(mode:'verifyEmail'|'resetPassword'){
+ return location.origin===new URL(publicSiteUrl).origin
+  ?new URL('auth/email?return='+mode,publicSiteUrl).href:undefined
+}
 export function MailLink({data:d}:{data:Dashboard}){
  const {verified,open}=d.mail
  const state=d.enrollment.state
@@ -80,8 +88,8 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   try{await task()}catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  async function send(idToken:string){
-  await firebase(apiKey,'sendOobCode',{requestType:'VERIFY_EMAIL',idToken})
-  say('인증 메일을 보냈습니다. 스팸함도 확인해 주세요.');count(60)
+  await firebase(apiKey,'sendOobCode',{requestType:'VERIFY_EMAIL',idToken,continueUrl:mailReturn('verifyEmail')})
+  say('삼육동행 인증 메일을 보냈어요.');count(60)
  }
  async function complete(idToken:string,address:string){
   const fresh=mode==='signup'
@@ -105,8 +113,8 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   if(strange||!schoolMail.test(address)&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
   handle(async()=>{
    if(mode==='reset'){
-    await firebase(apiKey,'sendOobCode',{requestType:'PASSWORD_RESET',email:address})
-    show('login');say('가입한 주소라면 재설정 메일이 도착합니다. 메일의 링크에서 새 비밀번호를 정한 뒤 이 브라우저로 돌아와 로그인하세요.');return
+    await firebase(apiKey,'sendOobCode',{requestType:'PASSWORD_RESET',email:address,continueUrl:mailReturn('resetPassword')})
+    show('login');say('가입한 주소라면 noreply@sudonghaeng.kr에서 메일이 도착해요. 메일의 링크를 열어 삼육동행 비밀번호를 새로 정한 뒤 로그인하세요. 메일이 보이지 않으면 정크 메일함도 확인해 주세요.');return
    }
    const field=form.elements.namedItem('password') as HTMLInputElement
    const password=field.value
@@ -132,13 +140,11 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
  </div>
  return <fieldset disabled={busy} className="stack">
   {token?<><h2>메일의 인증 링크를 열어 주세요</h2>
-   <p>{address}로 받은 가장 최근 메일의 링크를 열어 인증하세요. 완료 후 이 화면으로 돌아오세요. 창을 닫았다면 다시 로그인하면 됩니다.</p>
-   {schoolMail.test(address)&&<>
-   <Note>오류가 뜨면 메일의 링크를 우클릭하거나 길게 눌러 주소를 복사하세요. 아래 화면에 붙여넣고 ‘링크 확인’ → ‘학교 이메일 확인하기’를 누르세요. 링크는 공유하지 마세요.</Note>
-   <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">인증 링크 직접 붙여넣기</a>
-   <p className="small">메일이 없으면 Outlook의 정크 메일함도 확인하세요. 직접 요청한 삼육동행 메일은 ‘정크 메일 아님’으로 표시하세요. 링크가 만료됐다면 아래에서 새 메일을 받으세요.</p>
-   </>}
+   <p>{address}로 받은 가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>
+   <Note>메일이 보이지 않으면 정크 메일함에서 noreply@sudonghaeng.kr을 찾아보세요.</Note>
    <button className="btn main" onClick={()=>handle(()=>complete(token,address))}>메일 확인 후 계속하기</button>
+   <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
+   <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. 교통비를 신청하려면 수윙스 재학 인증도 필요해요.</p>
    <div className="row"><button className="link" onClick={()=>show('login')}>다시 로그인</button><button className="link" disabled={seconds>0} onClick={()=>handle(()=>send(token))}>인증 메일 다시 받기{seconds?' ('+seconds+'초)':''}</button></div>
   </>:<><form className="stack" method="post" onSubmit={submit}>
    <h2>{mode==='signup'?'회원가입':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
@@ -179,7 +185,10 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
   <section className="box stack verify">
    <div className="mail-emblem"><MailCheck/></div>
    {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login} apiKey={d.mail.apiKey} open={d.mail.open} login={login} run={run}/>:<><h2>지금은 로그인과 회원가입을 이용할 수 없어요</h2><p>운영자가 계정 서비스를 준비하고 있어요.</p></>}
-   {d.mail.apiKey&&<details><summary>학교 이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary><p>최신 메일의 링크 주소를 복사해 <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으세요. 만료된 경우 새 메일을 요청하세요.</p></details>}
+   {d.mail.apiKey&&<details><summary>이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary>
+    <p>직접 요청한 최신 메일의 링크를 길게 누르거나 우클릭해 주소를 복사하세요. <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으면 기존 Firebase 링크도 확인할 수 있어요.</p>
+    <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
+   </details>}
   </section>
   <GuestEntry/>
   <section className="box guide">
