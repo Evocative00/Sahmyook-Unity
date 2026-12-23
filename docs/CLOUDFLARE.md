@@ -25,7 +25,8 @@
 - 붙여넣은 주소는 브라우저 안에서 검사합니다. 삼육동행 링크와 연결된 프로젝트의 기존 Firebase 링크, Outlook Safe Links로 한 번 감싼 링크를 처리합니다. 메일 미리보기만으로 인증이 끝나지 않도록 **이메일 인증하기**를 눌렀을 때만 인증을 적용합니다. 로그인 시 서버가 Firebase 계정의 이메일 확인 상태를 다시 검사합니다.
 - `npm run test:rehearsal`은 실제 메일을 보내지 않고 모의 코드로 이메일 인증과 비밀번호 재설정을 검사합니다. 실제 수신 테스트는 두 메일을 구분해 발신 주소, 제목과 본문에 표시되는 서비스 이름, 링크의 도메인, 다른 기기에서의 로그인을 확인합니다.
 - Worker 배포 후 [삼육동행 메일 링크 확인 화면](https://sudonghaeng.kr/auth/email)을 먼저 점검합니다. Firebase Authentication의 [이메일 작업 주소 설정](https://firebase.google.com/docs/auth/custom-email-handler)에 `https://sudonghaeng.kr/auth/email`을 지정해야 새 메일의 링크가 바뀝니다. 이 주소는 다른 이메일 작업에도 적용되므로 변경 전에 이메일 인증과 비밀번호 재설정을 모두 확인하세요. 기존에 발송한 메일의 링크는 바뀌지 않습니다.
-- Firebase에서 `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`를 반환하면 기본 작업 주소를 유지합니다. 운영 도메인에서 요청한 메일은 Firebase 기본 화면에서도 **계속**을 누르면 삼육동행으로 돌아올 수 있도록 [복귀 주소](https://firebase.google.com/docs/auth/web/passing-state-in-email-actions)를 지정합니다. Firebase의 승인된 도메인에 `sudonghaeng.kr`을 등록해 두세요. 복귀 주소는 안내만 표시합니다. 서버는 로그인 시 계정의 실제 인증 상태를 다시 조회합니다.
+- Firebase에서 `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`를 반환하면 기본 작업 주소를 유지합니다. 학교 Outlook에서 수신을 확인한 방식대로 가입 인증과 비밀번호 재설정 요청에 `continueUrl`을 넣지 않습니다. 이전 메일의 복귀 주소와 직접 링크 확인 화면은 계속 지원합니다. 서버는 로그인 시 계정의 실제 인증 상태를 다시 조회합니다.
+- 재설정 요청이 접수돼도 Firebase는 가입 여부를 공개하지 않습니다. 접수 안내에 표시된 주소를 확인하고 정크 메일함도 살펴보세요. 이메일 전달 여부는 Firebase의 요청 성공 기록만으로 판단할 수 없습니다.
 - 기본 언어는 한국어, 가입 인증과 비밀번호 재설정의 발신자 이름은 삼육동행으로 맞춥니다. 기본 양식의 `%APP_NAME%`은 [Google 인증 플랫폼의 브랜드 이름](https://firebase.google.com/docs/auth/faq-and-troubleshooting)을 사용합니다. 설정 변경 후에는 새로 받은 이메일로 확인하세요. 링크 설정을 변경할 수 없거나 API 키가 계속 비어 있으면 Firebase 지원팀에 문의합니다. 실제 링크는 첨부하지 않습니다.
 
 ## 운영자 로그인 관리

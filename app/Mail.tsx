@@ -4,18 +4,10 @@ import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide
 import {Agree,Field,Note,type Run} from './Ride'
 import type {Dashboard,MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
-import {publicSiteUrl} from './site.mjs'
 import './login.css'
 
 type Props={data:Dashboard;run:Run}
 type Mode='signup'|'login'|'reset'
-// Only the published site uses the production Firebase authorized domain.
-// Firebase's hosted handler can send users back here even if custom action
-// URLs are unavailable. No code, address, or session is part of this URL.
-function mailReturn(mode:'verifyEmail'|'resetPassword'){
- return location.origin===new URL(publicSiteUrl).origin
-  ?new URL('auth/email?return='+mode,publicSiteUrl).href:undefined
-}
 export function MailLink({data:d}:{data:Dashboard}){
  const {verified,open}=d.mail
  const state=d.enrollment.state
@@ -88,8 +80,8 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   try{await task()}catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  async function send(idToken:string){
-  await firebase(apiKey,'sendOobCode',{requestType:'VERIFY_EMAIL',idToken,continueUrl:mailReturn('verifyEmail')})
-  say('삼육동행 인증 메일을 보냈어요.');count(60)
+  await firebase(apiKey,'sendOobCode',{requestType:'VERIFY_EMAIL',idToken})
+  say('인증 메일 요청을 접수했어요.');count(60)
  }
  async function complete(idToken:string,address:string){
   const fresh=mode==='signup'
@@ -113,8 +105,11 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   if(strange||!schoolMail.test(address)&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
   handle(async()=>{
    if(mode==='reset'){
-    await firebase(apiKey,'sendOobCode',{requestType:'PASSWORD_RESET',email:address,continueUrl:mailReturn('resetPassword')})
-    show('login');say('가입한 주소라면 noreply@sudonghaeng.kr에서 메일이 도착해요. 메일의 링크를 열어 삼육동행 비밀번호를 새로 정한 뒤 로그인하세요. 메일이 보이지 않으면 정크 메일함도 확인해 주세요.');return
+    if(seconds>0)return
+    await firebase(apiKey,'sendOobCode',{requestType:'PASSWORD_RESET',email:address})
+    count(60)
+    say('재설정 요청을 접수했어요. '+address+'로 가입했다면 받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 새 비밀번호를 정한 뒤 로그인해 주세요.')
+    return
    }
    const field=form.elements.namedItem('password') as HTMLInputElement
    const password=field.value
@@ -139,7 +134,7 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   <a className="btn main" href="#login">로그인하기</a>
  </div>
  return <fieldset disabled={busy} className="stack">
-  {token?<><h2>메일의 인증 링크를 열어 주세요</h2>
+  {token?<><h2>이메일 인증</h2>
    <p>{address}로 받은 가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>
    <Note>메일이 보이지 않으면 정크 메일함에서 noreply@sudonghaeng.kr을 찾아보세요.</Note>
    <button className="btn main" onClick={()=>handle(()=>complete(token,address))}>메일 확인 후 계속하기</button>
@@ -157,12 +152,14 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
    {mode!=='reset'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
    <Agree key={mode+kind}>Google Firebase의 계정 및 이메일 인증 처리에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
-   <button type="submit" className="btn main"><Mail/>{mode==='signup'?'가입하고 인증 메일 받기':mode==='login'?'로그인하기':'재설정 메일 요청'}</button>
+   {mode==='reset'&&<Note>보낸 사람은 삼육동행(noreply@sudonghaeng.kr)이에요. 메일이 보이지 않으면 정크 메일함도 확인하세요.</Note>}
+   <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail/>{mode==='signup'?'가입하고 인증 메일 받기':mode==='login'?'로그인하기':seconds?'재요청까지 '+seconds+'초':'재설정 메일 요청'}</button>
+   {mode==='reset'&&message&&<p role="status" className="success">{message}</p>}
    {mode!=='signup'&&<button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>}
   </form>
   {mode==='login'&&<div className="join-row"><span>계정이 없으신가요?</span><a className="btn soft" href="#verify">회원가입</a></div>}
   {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
-  {busy&&<p role="status">처리 중입니다…</p>}{error&&<p role="alert" className="error">{error}</p>}{message&&<p role="status" className="success">{message}</p>}
+  {busy&&<p role="status">처리 중입니다…</p>}{error&&<p role="alert" className="error">{error}</p>}{mode!=='reset'&&message&&<p role="status" className="success">{message}</p>}
  </fieldset>
 }
 function GuestEntry(){
