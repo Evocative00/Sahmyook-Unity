@@ -15,7 +15,8 @@ export default {
       const response = new Response(res.body, res)
       const headers = response.headers
       headers.set('X-Frame-Options', 'DENY')
-      headers.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+      if(!headers.has('Content-Security-Policy'))
+        headers.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
       headers.set('Referrer-Policy', 'no-referrer')
       headers.set('X-Content-Type-Options', 'nosniff')
       headers.set('Cache-Control', 'private, no-store')

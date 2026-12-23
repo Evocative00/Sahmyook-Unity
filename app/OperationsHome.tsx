@@ -49,7 +49,7 @@ export function OperationsHome({data, go}:Props){
       </div>
       <h2>{config.name}</h2>
       <div className="op-channels">
-        <button type="button" onClick={()=>go('mail')}>메일 인증 <b data-open={data.mail.open}>{data.mail.open?'열림':'닫힘'}</b></button>
+        <button type="button" onClick={()=>go('mail')}>사전 인증 <b data-open={data.mail.open}>{data.mail.open?'열림':'닫힘'}</b></button>
         <button type="button" onClick={()=>go('settings')}>학생 신청 <b data-open={!!config.accepting}>{config.accepting?'열림':'닫힘'}</b></button>
         <button type="button" onClick={()=>go('settings')}>후원 연결 <b data-open={!!config.funding}>{config.funding?'열림':'닫힘'}</b></button>
         <button type="button" onClick={()=>go('taxi')}><CarTaxiFront size={17} aria-hidden="true"/>택시 모집 <b data-open={!!activeTrips}>{activeTrips}회차</b></button>
