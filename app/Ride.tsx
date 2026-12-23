@@ -4,6 +4,7 @@ import {CarTaxiFront,ChevronRight,Ticket,CalendarDays,MapPin,Wallet,UserRound,Ch
 import {FundingBoard} from './FundingBoard'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
+import {ReportForm,MyDisputes} from './Dispute'
 import {OfferClock, ServerOffset} from './OfferClock'
 import {Receipt,readKey,receiptHeaders} from './Receipt'
 import {currentLogin,loginHeaders,rememberLogin,forgetLogin,revokeLogin} from './student-session'
@@ -70,7 +71,8 @@ function Guide({c}:{c:Config}){
  ['영수증에 무엇을 남겨야 하나요?','날짜, 이용 시간대, 교통수단, 실제 결제액만 남기고 이름·상세 주소·카드 번호와 다른 거래는 가려 주세요. 증빙은 운영자만 검토합니다. 현장 인증 사진은 받지 않습니다.'],
  ['교통비를 언제 받을 수 있나요?','운영자 검토 후 후원자가 연결되면 내역에서 송금 정보를 전달할 수 있어요. 후원자 수와 금액에 따라 지원이 보장되지는 않습니다. 선결제가 어려우면 현장 안내 창구에 먼저 문의하세요.'],
  ['송금은 어떻게 하나요?','후원자는 한 번에 한 건씩 참여합니다. 분할 후원은 내역에 표시된 본인 몫만 보내세요. 학생이 동의하면 계좌가 표시됩니다. 외부 은행 앱에서 받는 분과 금액을 확인하고 한 번만 이체하세요. 이 사이트는 돈을 보관하지 않으며 기부금영수증을 발급하지 않습니다.'],
- ['잘못 보내거나 받지 못했다면요?','내역에서 해당 건의 문제 신고를 선택하세요. 양쪽을 확인하기 전까지 추가 배정이 중단됩니다. 이체는 반복하지 마세요. 비밀번호나 인증번호를 요구하는 연락은 운영자에게 알려 주세요.'],
+ ['잘못 보내거나 받지 못했다면요?','마이페이지에서 해당 후원의 송금·수령 문제 신고를 눌러 주세요. 송금을 멈추고 학생과 후원자가 각자 은행 앱에서 확인한 결과를 답하면 운영자가 검토합니다. 송금액이 다르거나 중복 입금 등 문제가 남아 있으면 아직 문제가 있어요를 선택하세요.'],
+ ['이미 접수된 영수증이라고 나와요.','같은 사진은 개인 교통비와 조별 택시비에 한 번만 사용할 수 있습니다. 마이페이지의 신청 내역과 중복 첨부 여부를 확인하세요. 본인이 신청하지 않았다면 사진을 다시 편집해 올리지 말고 운영 문의처로 연락해 주세요.'],
  ['내역은 어디서 다시 볼 수 있나요?','학교 이메일로 로그인하면 다른 기기에서도 마이페이지에 교통비 신청, 택시 합승, 후원 내역이 표시돼요. 비회원 내역은 따로 관리합니다. 같은 브라우저에서 로그아웃한 상태로 마이페이지를 열거나 보관한 개인 조회키로 복원하세요. 조회키는 절대 공유하지 마세요.'],
  ['내 정보는 어떻게 관리되나요?',privacy+' 후원자 표시명은 본인이 입력한 정보로, 실명 인증을 거치지 않습니다. 금액과 처리 현황은 합계만 공개합니다.']
  ];
@@ -118,9 +120,14 @@ function Apply({data:d,run}:Screen){
  <span className="upload"><Upload/>{processing?'처리 중…':'사진 선택'}<input type="file" multiple={!group} accept="image/jpeg,image/png,image/webp" disabled={processing} onChange={async e=>{
  const f=Array.from(e.target.files||[]);e.target.value='';if(!f.length)return
  if(f.length+pics.length>(group?1:2)){msg(group?'대표 영수증은 한 장만 등록하세요.':'사진은 2장까지 등록할 수 있어요.');return}
- process(true);msg('');try{setPics([...pics,...await Promise.all(f.map(photo))])}catch(err){msg((err as Error).message)}finally{process(false)}
+ process(true);msg('');try{
+  const next=[...pics,...await Promise.all(f.map(photo))]
+  if(new Set(next).size!==next.length){msg('같은 영수증 사진은 한 번만 첨부해 주세요.');return}
+  setPics(next)
+ }catch(err){msg((err as Error).message)}finally{process(false)}
  }}/></span></Field>
  {pics.length>0&&<div className="pair">{pics.map((p,i)=><div key={i} className="preview"><img src={p} alt={'영수증 '+(i+1)}/><button type="button" onClick={()=>setPics(pics.filter((_,n)=>n!==i))}>삭제</button></div>)}</div>}
+ <p className="small">같은 사진은 한 번만 접수됩니다. 함께 탄 택시비는 조 대표만 신청하고, 개인 영수증과 중복되지 않게 해 주세요.</p>
  <Scan photos={pics} amount={sum} onChange={(list,pending)=>{setScan(list);setReading(pending)}}/>
  <details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
  <Agree>{d.mail.verified?'개인정보 수집·이용과 계정에 신청 기록을 저장하는 데 동의합니다.':'개인정보 수집·이용과 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'} 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree>
@@ -153,7 +160,7 @@ export function RecordHead({r}:{r:RecordView}){
  {r.inbound!==undefined&&<div className="muted">오는 길 {won(r.inbound)} · 귀갓길 {won(r.outbound||0)}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
 }
 function Card({r,run,student}:{r:RecordView,run:Run,student:boolean}){
- const [report,setReport]=useState(false)
+ const openDisputes=()=>{const el=document.getElementById('my-disputes');el?.focus({preventScroll:true});el?.scrollIntoView({block:'start'})}
  const act=(action:string,options={},msg='처리했습니다.')=>run(action,{id:r.id,rev:r.rev,...options},msg);
  const press=(a:string,label:string,confirm:string,soft=false)=><button className={'btn '+(soft?'soft':'main')} onClick={()=>{if(window.confirm(confirm))act(a)}}>{label}</button>
  const s=r.state;
@@ -167,7 +174,7 @@ function Card({r,run,student}:{r:RecordView,run:Run,student:boolean}){
  {r.parts.map(p=><Card key={p.id} r={p} run={run} student={student}/>)}</>}
  {s==='partial'&&<p>추가 후원을 종료하고 실제 수령한 금액만 집계했습니다.</p>}
  {s==='offered'&&<OfferClock expiresAt={r.expiresAt||0}>
- {student?<form className="stack" onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);act('accept',{bank:f.get('bank'),holder:f.get('holder'),account:f.get('account'),consent:true},'송금 정보를 전달했습니다.')}}>
+ {r.paused?<Note>같은 신청에 확인할 문제가 있어 계좌 전달을 잠시 멈췄어요. 송금하지 마세요. 동의 기한이 지나면 이 연결은 해제됩니다.</Note>:student?<form className="stack" onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);act('accept',{bank:f.get('bank'),holder:f.get('holder'),account:f.get('account'),consent:true},'송금 정보를 전달했습니다.')}}>
  <Note>후원자 표시명　{r.sender}<br/>후원자가 직접 적은 별명으로 신원이 확인되지 않았습니다. 계좌 정보가 상대방에게 보이므로 동의 여부를 신중히 선택해 주세요.</Note>
  <div className="pair"><Field label="은행"><input name="bank" maxLength={24} required/></Field><Field label="예금주"><input required name="holder" maxLength={32}/></Field></div>
  <Field label="본인 계좌번호"><input name="account" inputMode="numeric" required autoComplete="off" pattern="[0-9]{7,20}" placeholder="숫자만 입력"/></Field>
@@ -177,16 +184,17 @@ function Card({r,run,student}:{r:RecordView,run:Run,student:boolean}){
  </OfferClock>}
  {(s==='authorized'||s==='sent')&&<p className="small">계좌가 제공돼 자동 해제되지 않는 건이에요. 송금이나 수령에 문제가 있으면 아래에서 신고해 주세요.</p>}
  {s==='authorized'&&!student&&<>
+ {r.paused?<Note>추가 확인 중이라 계좌 조회를 잠시 중지했습니다. 이체를 멈추고 이미 이체가 끝난 경우에만 송금 사실을 알려 주세요.</Note>:<>
  <Payment r={r} run={run}/>
- <Note>은행 앱에서 예금주와 금액을 확인하고 한 번만 보내세요. 송금 목적 외 사용이나 보관은 금지됩니다. 이미 이체했다면 다시 송금하지 마세요.</Note>
+ <Note>은행 앱에서 예금주와 금액을 확인하고 한 번만 보내세요. 송금 목적 외 사용이나 보관은 금지됩니다. 이미 이체했다면 다시 송금하지 마세요.</Note></>}
  {press('send','보냈어요','은행 앱에서 이체를 완료했나요? 이 버튼은 송금 사실만 알립니다.')}</>}
- {(s==='sent'||s==='authorized'||s==='hold')&&student&&<>
- <Note>입금자 표시명　{r.sender}<br/>{s==='hold'?'운영자가 확인 중입니다. ':s==='authorized'?'후원자가 아직 송금을 알리지 않았습니다. ':'후원자가 송금을 알렸습니다. '}은행 앱에서 전액 입금을 직접 확인한 다음에만 완료해 주세요.</Note>
+ {(s==='sent'||s==='authorized')&&student&&<>
+ <Note>입금자 표시명　{r.sender}<br/>{s==='authorized'?'후원자가 아직 송금을 알리지 않았습니다. ':'후원자가 송금을 알렸습니다. '}은행 앱에서 전액 입금을 직접 확인한 다음에만 완료해 주세요.</Note>
  {press('receive','전액 받았어요',won(r.amount)+' 입금을 확인했나요? 수령을 확정하면 지원이 종료됩니다.')}</>}
  {s==='sent'&&!student&&<p>학생이 실제 입금을 확인하는 중입니다. 추가 송금하지 마세요.</p>}
- {s==='hold'&&!student&&<p>운영자 확인이 끝날 때까지 추가 이체하지 마세요.</p>}
+ {s==='hold'&&<><Note>이 연결은 신고가 접수돼 보류 중입니다. 다시 송금하지 말고 거래 내역을 확인한 뒤 답변해 주세요.</Note><button className="btn soft" type="button" onClick={openDisputes}>신고 확인 및 답변</button></>}
  {(s==='pending'||s==='ready'&&!r.parts?.length)&&press('cancel','신청 취소',r.verifiedCode&&!r.byMail&&!r.settlement?'사용한 코드는 다시 쓸 수 없습니다. 취소할까요?':'이 신청을 취소할까요?',true)}
- {(s==='sent'||s==='authorized')&&(!report?<button className="link" onClick={()=>setReport(true)}>미입금·금액 오류 신고</button>:<form className="stack" onSubmit={e=>{e.preventDefault();act('report',{note:new FormData(e.currentTarget).get('note')})}}><Field label="확인이 필요한 내용 (운영진과 신청 학생에게 표시)"><input name="note" required maxLength={160} placeholder="계좌 등 개인정보는 적지 마세요"/></Field><button className="btn soft">신고하고 추가 배정 중지</button></form>)}
+ {(s==='sent'||s==='authorized')&&<ReportForm r={r} run={run}/>}
  {s==='done'&&<p className="success"><Check/>학생이 수령을 확인했습니다.</p>}
  {s==='rejected'&&<p>{r.verifiedCode&&!r.byMail&&!r.settlement?'문의처에 연락해 새 코드를 받은 뒤 다시 신청할 수 있습니다.':'반려 사유를 확인하고 접수 기간 안에 다시 신청해 주세요.'}</p>}
  </article>
@@ -207,7 +215,8 @@ function History({data:d,run,focus}:Screen&{focus?:RideNotice}){
   if(!focus)return
   choose(target)
   const timer=setTimeout(()=>{
-   const card=document.getElementById('record-'+focus.ref)
+   const dispute=['reported','reviewing','answered','resolved'].includes(focus.kind)?document.getElementById('my-disputes'):null
+   const card=dispute||document.getElementById('record-'+focus.ref)
    card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'})
   },80)
   return()=>clearTimeout(timer)
@@ -222,6 +231,7 @@ function History({data:d,run,focus}:Screen&{focus?:RideNotice}){
  const missing=focus&&![...d.mine,...d.giving,...incoming].some(r=>r.id===focus.ref)
  const ended=missing&&<Note>{showCode(focus.ref)} · {won(focus.amount)} 연결은 종료됐어요. {focus.role==='donor'?<>이 건으로는 송금하지 마세요. <a className="link" href="#give">다시 후원하기</a></>:'교통비 신청에서 현재 잔액을 확인하세요.'}</Note>
  if(!signed)return <div className="stack">
+  <MyDisputes data={d} run={run}/>
   {d.mail.apiKey&&<section className="box stack join-account">
    <h2><UserRound size={20}/> 학생 계정</h2>
    <p>{d.mail.legacyKey?'이전에 학교 메일로 인증한 내역은 같은 계정으로 로그인해 주세요.':'학교 계정으로 로그인하면 다른 기기에서도 신청과 합승, 후원 내역을 볼 수 있어요.'}</p>
@@ -244,6 +254,7 @@ function History({data:d,run,focus}:Screen&{focus?:RideNotice}){
    <div className="account-totals"><div><span>신청액</span><b>{won(total)}</b></div><div><span>수령 확인</span><b>{won(received)}</b></div></div>
    <a href="#verify">{label}{!verified&&d.enrollment.state!=='pending'?' · 증빙 제출하기':''}<ChevronRight size={16}/></a>
   </section>
+  <MyDisputes data={d} run={run}/>
   <div className="account-tabs" role="group" aria-label="내역 선택">
    {([['apply','교통비 신청',d.mine.length],['taxi','택시 합승',trip||settled?1:0],['sponsor','후원 내역',incoming.length+d.giving.length]] as const).map(([id,title,n])=>
     <button key={id} type="button" aria-pressed={tab===id} onClick={()=>choose(id)}>{title}{n>0&&<span aria-hidden="true">{n}</span>}</button>)}

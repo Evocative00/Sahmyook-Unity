@@ -1,7 +1,8 @@
 import {env} from 'cloudflare:workers';
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
-import {mark,parseScan,warnings,enrollmentState,enrollAction} from '../review-server'
+import {mark,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
+import {disputeQuery,disputeAction,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {taxiState,taxiAction,boundCode} from '../taxi-server';
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
@@ -9,11 +10,14 @@ import {fundingSummary} from '../funding-summary'
 import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
 
 export const dynamic='force-dynamic';
-type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null}
+type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number}
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
 class Alert extends Error {constructor(message:string,readonly status=400){super(message)}}
 function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asserts v {if(!v)throw new Alert(msg,code)}
+// The duplicate check belongs to the INSERT, not a prior read. Concurrent applications cannot both pass.
+const sameProof="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.scan IS NOT NULL AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.digest') IN (?,?)"
+const duplicate="이미 접수된 영수증입니다. 내 신청을 먼저 확인하세요. 잘못 차단됐다면 운영 문의처로 알려 주세요."
 const stale="다른 작업으로 상태가 바뀌었습니다. 새로고침 후 확인해 주세요.";
 function str(v:unknown,max=100,required=true) {
  check(typeof v==='string' && v.trim().length<=max && (!required||v.trim()) && !/[\u0000-\u001f]/.test(v));return v.trim()
@@ -96,18 +100,22 @@ export async function GET(req:Request){
  const serverNow=Date.now(),config=await settings()
  const {stats,fundingBoard}=await fundingSummary()
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
+ let disputes:Record<string,unknown>[]|undefined
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
   const queries=operator?[
-   sql("SELECT id,code,inbound,outbound,amount,state,created,changed,proof,note,rev,settlement,scan,received,expiresAt FROM requests WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id"),
+   sql("SELECT id,code,inbound,outbound,amount,state,created,changed,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id"),
    sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
+   disputeQuery(true,user),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
-   sql("SELECT p.*,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR r.student=? ORDER BY p.changed DESC",user,user)
+   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR r.student=? ORDER BY p.changed DESC",user,user),
+   disputeQuery(false,user)
   ]
-  const [claims,shares,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
+  const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
+  disputes=cases.results
   const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
   const latest=new Map<string,Reconciliation>()
   if(operator){
@@ -120,15 +128,18 @@ export async function GET(req:Request){
   }
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
-   const v={...basic(p),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined}:{})}
+   const v={...basic(p),paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined}:{})}
    if(!operator&&p.donor===user)giving.push(v)
    const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
   }
-  const scans=operator?rows.filter(r=>r.scan&&!['rejected','cancelled'].includes(r.state)).map(r=>({id:r.id,marks:parseScan(r.scan)})):[]
+  const assess=receiptIndex(operator?rows:[])
   for(const r of rows){
    const children=grouped.get(r.id)||[]
    const info={...review(r),parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
-   if(operator)queue.push({...info,reconciliation:latest.get(r.id),warnings:r.state==='pending'?warnings(r.id,parseScan(r.scan),scans):undefined})
+   if(operator){
+    const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
+    queue.push({...info,reconciliation:latest.get(r.id),warnings:risk,risk,riskCheckedAt:r.riskCheckedAt||undefined})
+   }
    else if(r.student===user)mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
   }
@@ -139,7 +150,7 @@ export async function GET(req:Request){
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config,serverNow,fundingBoard,inbox:notices,matchOps,reconciliationLog,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ return json({config,serverNow,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
 
@@ -182,6 +193,7 @@ export async function POST(req:Request){
   return json({ok:true})
  }
  await settleDeadlines()
+ if(['startDispute','answerDispute','finishDispute'].includes(a))return await disputeAction(b,user,admin)
  if(a==='readNotices'){
   check(user,'개인 내역을 먼저 불러오세요.',401)
   check(Array.isArray(b.ids)&&b.ids.length>0&&b.ids.length<=40&&b.ids.every((id:unknown)=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)),'알림을 다시 선택해 주세요.')
@@ -236,20 +248,23 @@ export async function POST(req:Request){
   const used=Number(await sql(usedSql,user).first<number>('used'))
   const amount=Math.min(cfg.cap-used,inbound+outbound)
   check(amount>0,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
-  const id=rng(),files:string[]=[],marks=[]
+  const id=rng(),files:string[]=[],marks:Awaited<ReturnType<typeof mark>>[]=[]
   try{
    for(const photo of b.photos){
     check(typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')&&photo.length<2_200_000,'JPEG 증빙 크기를 확인하세요.')
     const buf=bytes(photo.slice(23))
     check(buf[0]===255&&buf[1]===216&&buf[buf.length-2]===255&&buf[buf.length-1]===217,'사진을 다시 선택하세요.')
-    marks.push(await mark(buf,b.scan?.[files.length]))
+    const fingerprint=await mark(buf,b.scan?.[files.length])
+    check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)
+    marks.push(fingerprint)
     const path='proof/'+crypto.randomUUID()+'.jpg';await env.BUCKET!.put(path,buf);files.push(path)
    }
    const gate=settlement?"EXISTS(SELECT 1 FROM taxi_settlements WHERE id=? AND leader=? AND confirmed=1)":
     "(requireCode=0 OR (?=1 AND EXISTS(SELECT 1 FROM enrollments WHERE student=? AND state='approved')) OR (EXISTS(SELECT 1 FROM tickets WHERE code=?) AND NOT EXISTS (SELECT 1 FROM members WHERE code=? AND student<>?)))"
    const args=settlement?[settlement,user]:[+byMail,user,code,code,user]
-   const res=await sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate,id,user,code,inbound,outbound,amount,now,now,JSON.stringify(files),settlement,JSON.stringify(marks),cfg.rev,user,used,...args).run()
-   check(res.meta.changes,stale,409)
+   const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
+   const res=await sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate+" AND NOT EXISTS("+sameProof+")",id,user,code,inbound,outbound,amount,now,now,JSON.stringify(files),settlement,JSON.stringify(marks),cfg.rev,user,used,...args,...digests).run()
+   if(!res.meta.changes)throw new Alert(await sql(sameProof,...digests).first()?duplicate:stale,409)
   }catch(e){if(files.length)await env.BUCKET!.delete(files);throw e}
   await notify(a);return json({id})
  }else if(a==='match'){
@@ -294,12 +309,13 @@ export async function POST(req:Request){
   requireAdmin(); check(!cfg.accepting&&!cfg.funding&&b.confirm==='마감 후 삭제','두 접수를 모두 닫고 확인 문구를 입력하세요.')
   check(!await mailOpen(),'먼저 학교 메일 사전 인증을 닫아 주세요.')
   check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
+  check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'학적 검토를 먼저 완료해 주세요.')
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await env.BUCKET!.delete(p.image)
-  const safe=" NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['reconciliation_log','match_events','parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
+  const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
+  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
@@ -307,13 +323,20 @@ export async function POST(req:Request){
   const student=!!user&&r.student===user,donor=!!user&&r.donor===user
   check(admin||student||donor,'요청 권한이 없습니다.',403)
   const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
+  let riskAt:number|null=null
   let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
   switch(a){
    case 'closePartial':
     requireAdmin();at('ready');check(!part&&r.received&&r.received>0&&r.received<r.amount,'수령 금액을 확인하세요.');next='partial';break
    case 'approve':case 'reject':
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
-    if(a==='reject')note=str(b.note,160);break;
+    if(a==='reject')note=str(b.note,160)
+    else {
+     const warnings=await approvalRisk(id)
+     check(!warnings.length||b.riskConfirmed===true,'추가 확인 항목과 증빙 원본을 먼저 대조하세요.',409)
+     if(warnings.length)riskAt=Date.now()
+    }
+    break;
    case 'cancel':
     check(student||admin);at('pending','ready','offered');next='cancelled';owner=null;email=null;break;
    case 'release':
@@ -325,31 +348,38 @@ export async function POST(req:Request){
     email=null;next='authorized';break}
    case 'reveal':
     check(donor&&r.payment,'송금 정보를 볼 수 없습니다.',403);at('authorized')
+    if(part)check(!await sql("SELECT 1 FROM parts WHERE parent=? AND state='hold'",r.parent).first(),'문제 확인 중에는 계좌를 열 수 없습니다. 송금을 멈춰 주세요.',409)
     return json(await unlock(r.id+':'+user,r.payment))
    case 'send':check(donor);at('authorized');next='sent';payment=null;break;
-   case 'receive':check(student);at('sent','authorized','hold');next='done';payment=null;break;
+   case 'receive':check(student);at('sent','authorized');next='done';payment=null;break;
    case 'report':
-    check(student||donor||admin);at('authorized','sent');note=str(b.note,160);next='hold';payment=null;break;
-   case 'resolve':
-    requireAdmin();at('hold');check(b.confirm===true);
-    check(['cancelled','ready'].includes(b.result));next=b.result;note=str(b.note,160);owner=null;email=null;payment=null;break;
+    check(student||donor||admin,'신고 권한이 없습니다.',403);at('authorized','sent')
+    check(validReport(b),'신고 유형과 확인 항목을 선택하고 연락처·계좌·링크 없이 2~160자로 작성하세요.')
+    next='hold';payment=null;break;
+   case 'resolve':throw new Alert('신고 관리에서 양측의 답변을 확인하고 처리하세요.',409)
    case 'cleanup':requireAdmin();check(r.state!=='pending');await cleanup(r);return json({ok:true})
    default:throw new Alert('처리할 수 없는 작업입니다.')
   }
   const sender=owner&&['authorized','sent','hold'].includes(next)?r.sender||null:null
 
   const changed=Date.now(),notices=changeNotices(a,r,changed)
+  if(a==='report')notices.push(recordDispute(b,r,student?'student':donor?'donor':'operator',changed))
   if(part){
-   check(['accept','reveal','release','send','receive','report','resolve'].includes(a),'분할 후원 상태를 확인해 주세요.')
+   check(['accept','reveal','release','send','receive','report'].includes(a),'분할 후원 상태를 확인해 주세요.')
+   const guardConsent=a==='accept'?" AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold')":""
    const change=owner?
-    sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?'+guardDeadline,next,changed,note,payment,sender,id,r.rev,r.state,changed):
+    sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?'+guardDeadline+guardConsent,next,changed,note,payment,sender,id,r.rev,r.state,changed):
     sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
    // Keep the parent summary and the per-donor transition in one transaction.
-   const paid="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='done'),0)"
-   const result=await env.DB!.batch([change,...notices,sql("UPDATE requests SET received="+paid+",state=CASE WHEN amount="+paid+" THEN 'done' ELSE 'ready' END,changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()>0",changed,r.parent)])
+   const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
    check(result[0].meta.changes,stale,409)
   }else{
-   const change=sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)"+guardDeadline,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,id,r.rev,r.state,next,changed)
+   const guardApproval=a==='approve'?` AND NOT EXISTS (
+    SELECT 1 FROM requests old JOIN json_each(old.scan) f JOIN json_each(requests.scan) n
+    WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected','pending')
+     AND json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')
+   )`:''
+   const change=sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)"+guardDeadline+guardApproval,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,id,r.rev,r.state,next,changed)
    const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)
    if(r.proof)await cleanup(r)

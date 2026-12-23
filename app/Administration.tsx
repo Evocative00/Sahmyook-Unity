@@ -7,6 +7,8 @@ import {Alerts,matchStatus} from './Alerts'
 import './operations.css'
 import {OperationsHome} from './OperationsHome'
 import {Settlement} from './Settlement'
+import {ReportForm} from './Dispute'
+import {DisputeDesk} from './DisputeDesk'
 import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
 import {siteUrl,phases,states,won,showCode,type Dashboard,type Config,type RecordView} from './data';
@@ -86,28 +88,36 @@ function MatchTime({r,now}:{r:RecordView;now:number}){
    {late&&<p>{r.state==='authorized'?'후원자의 실제 송금 여부':'학생의 실제 수령 여부'}를 확인하세요. 추가 송금이나 자동 재배정은 진행하지 않습니다.</p>}</>}
  </div>
 }
-function Review({r,run,now}:{r:RecordView,run:Run,now:number}){
+function Review({r,run,now,desk}:{r:RecordView,run:Run,now:number,desk:(id:string)=>void}){
+ const [riskConfirmed,confirmRisk]=useState(false)
  const [note,setNote]=useState('')
- const action=(action:string,label:string,extra={},danger=false)=><button className={'btn '+(danger?'soft':'main')} onClick={()=>{if(confirm(label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')}}>{label}</button>
+ const action=(action:string,label:string,extra={},danger=false)=><button disabled={action==='approve'&&!!r.risk?.length&&!riskConfirmed} className={'btn '+(danger?'soft':'main')} onClick={()=>{if(confirm(label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')}}>{label}</button>
  const s=r.state;
  return <article className="box stack"><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'메일·학적 승인':r.verifiedCode?'현장 코드 확인':'학생 확인 없이 신청'}</p>}
  <MatchTime r={r} now={now}/>
- {s==='pending'&&<div className="reason"><strong>영수증 판독 참고</strong>{r.warnings?.length?r.warnings.map(t=><p className="error" key={t}>{t}</p>):<p>자동 표시된 항목이 없습니다. 결제 완료 여부와 금액을 직접 확인하세요.</p>}</div>}
+ {s==='pending'&&<div className={'proof-check'+(r.risk?.length?' flagged':'')}>
+  <strong>{r.risk?.length?'추가 확인이 필요한 신청':'영수증 검토'}</strong>
+  {r.risk?.length?<><ul>{r.risk.map(t=><li key={t}>{t}</li>)}</ul>
+   <p className="small">비슷한 양식도 표시될 수 있습니다. 실제 결제 시각·금액과 이동 구간을 비교해 주세요.</p>
+   </>:<p className="small">자동으로 표시된 항목이 없습니다. 결제 완료 여부와 금액을 직접 확인하세요.</p>}
+ </div>}
+ {!!r.riskCheckedAt&&<span className="small">추가 확인 후 승인 · {mark(r.riskCheckedAt)}</span>}
  {!!r.parts?.length&&<>
  <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>{s==='ready'&&<span>미배정 {won(r.remaining||0)}</span>}</div>
- {r.parts.map(p=><Review key={p.id+p.rev} r={p} run={run} now={now}/>)}
+ {r.parts.map(p=><Review key={p.id+p.rev} r={p} run={run} now={now} desk={desk}/>)}
  {s==='ready'&&r.parts.every(p=>p.state==='done')&&action('closePartial','추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
  <div className="proofs">{Array.from({length:r.proof||0},(_,i)=><a href={'/api?proof='+r.id+'&n='+i} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={'/api?proof='+r.id+'&n='+i} loading="lazy"/></a>)}</div><p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
- {['pending','hold','authorized','sent'].includes(s)&&<Field label={s==='pending'?'반려할 경우 사유 입력':'확인 내용 입력'}><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
- {s==='pending'&&<div className="pair">{action('approve','승인')}{action('reject','반려',{},true)}</div>}
+ {s==='pending'&&<Field label="반려할 경우 사유 입력"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
+ {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.</span></label>}
+ {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
- {['authorized','sent'].includes(s)&&action('report','분쟁으로 전환',{},true)}
- {s==='hold'&&<><Note>학생에게 입금된 경우 학생이 내역에서 수령을 확인해야 합니다. 양쪽에 미송금 및 향후 이체 중단을 확인한 뒤에만 재배정 또는 취소하세요.</Note>
- <div className="pair">{action('resolve','미송금 확인 후 재배정',{result:'ready',confirm:true})}{!r.parent&&action('resolve','미송금 확인 후 취소',{result:'cancelled',confirm:true},true)}</div></>}
+ {['authorized','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
+ {s==='hold'&&<><Note>신고가 접수되어 이 연결은 보류 중입니다. 양측 답변과 처리 결과를 신고 관리에서 확인하세요.</Note>
+ <button className="btn soft" type="button" onClick={()=>desk(r.id)}>신고 관리 열기</button></>}
  </article>
 }
 export function Administration({data:d,run}:{data:Dashboard;run:Run}){
@@ -115,8 +125,10 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  const [reviewPage,paginate]=useState(1)
  const pending=d.queue.filter(r=>r.state==='pending').length
  const checks=totals(d.queue.map(ledger))
+ const cases=d.disputes?.filter(c=>!c.closed).length||0
+ const flagged=d.queue.filter(r=>r.risk?.length).length
  const tabs:[string,string,number?][]=[
-  ['overview','운영 현황'],['review','신청 관리',pending],['settle','정산 관리',checks.unchecked],
+  ['overview','운영 현황'],['review','신청 관리',pending],['disputes','신고 관리',cases],['settle','정산 관리',checks.unchecked],
   ['mail','학생 인증',d.enrollment.queue?.filter(e=>e.state==='pending').length],['taxi','택시 동행'],
   ['codes','현장 코드'],['settings','행사 설정'],['end','마감 관리']
  ]
@@ -128,6 +140,7 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  const rows=d.queue.filter(r=>{
   if(!matchesId(r,query))return false
   if(filter==='soon'||filter==='late')return (r.parts?.length?r.parts:[r]).some(p=>matchStatus(p,d.serverNow)[filter])
+  if(filter==='risk')return !!r.risk?.length
   if(filter==='ready')return ledger(r).waiting>0
   return !filter||r.state===filter||r.parts?.some(p=>p.state===filter)
  })
@@ -135,6 +148,7 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  return <><Alerts data={d} run={run}/>
  <div className="tabs op-tabs">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
  {tab==='overview'&&<OperationsHome data={d} go={go}/>}
+ {tab==='disputes'&&<DisputeDesk key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  {tab==='settle'&&<Settlement key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  <div className="op-narrow">
  {tab==='settings'&&<Settings key={d.config.rev} cfg={d.config} run={run}/>}
@@ -142,18 +156,19 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  {tab==='codes'&&<TicketList data={d} run={run}/>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
  {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={choose}/>
- <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="risk">추가 확인 {flagged}건</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
  <input type="search" aria-label="신청 번호 검색" placeholder="신청·연결·택시 정산 번호 검색" value={query} onChange={e=>{setQuery(e.target.value);paginate(1)}}/>
  {!rows.length&&<div className="box">해당하는 신청이 없습니다.</div>}
- {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev} r={r} run={run} now={d.serverNow}/>)}
+ {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev+JSON.stringify(r.risk)} r={r} run={run} now={d.serverNow} desk={id=>go('disputes','ref:'+id)}/>)}
  {pages>1&&<div className="row"><button className="btn soft" type="button" disabled={current===1} onClick={()=>paginate(current-1)}>이전</button><span>{current} / {pages} 페이지</span><button className="btn soft" type="button" disabled={current===pages} onClick={()=>paginate(current+1)}>다음</button></div>}</section>}
  {tab==='end'&&<section className="box stack"><h2>마감 후 개인정보 삭제</h2><p>누적 수령 확인 {d.stats.done}건 · 총 {won(d.stats.total)}</p>
  <div className="total"><span>미대조 {checks.unchecked}건 · {won(checks.uncheckedAmount)}{checks.mismatch>0?' · 금액 불일치 '+checks.mismatch+'건':''}</span>
  <button className="link" type="button" onClick={()=>go('settle')}>정산 확인 및 엑셀 다운로드</button></div>
- <p>삭제하면 신청별 정산과 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
+ {!!cases&&<button type="button" className="btn soft" onClick={()=>go('disputes','open')}>미종결 신고 {cases}건 확인</button>}
+ <p>삭제하면 신고·답변·처리 이력과 신청별 정산 및 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
  <Note>학생 인증과 양쪽 접수를 닫고 학적 검토를 모두 마친 뒤 택시 동행 회차를 모두 종료한 다음, 모든 진행 건과 이의 신청을 처리한 뒤 사용하세요. 개인 조회키 연결, 메일 인증 기록, 코드, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
  <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>
- <button className="btn danger soft" disabled={!!(d.config.accepting||d.config.funding)}>개인별 정보 삭제</button></form></section>}
+ <button className="btn danger soft" disabled={!!(d.config.accepting||d.config.funding||cases)}>개인별 정보 삭제</button></form></section>}
  </div></>
 }

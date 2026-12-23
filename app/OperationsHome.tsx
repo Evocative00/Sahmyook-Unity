@@ -27,7 +27,7 @@ export function OperationsHome({data, go}:Props){
   const actions = [
     {label:'학적 검토', count:enrollment.queue?.filter(e=>e.state==='pending').length||0, icon:GraduationCap, tab:'mail'},
     {label:'영수증 검토', count:queue.filter(r=>r.state==='pending').length, icon:ReceiptText, tab:'review', filter:'pending'},
-    {label:'입금 문제 신고', count:matches.filter(p=>p.state==='hold').length, icon:AlertCircle, tab:'review', filter:'hold', tone:'danger'},
+    {label:'입금 문제 신고', count:matches.filter(p=>p.state==='hold').length, icon:AlertCircle, tab:'disputes', filter:'open', tone:'danger'},
     {label:'동의 만료 5분 이내', count:matches.filter(p=>matchStatus(p,serverNow).soon).length, icon:Timer, tab:'review', filter:'soon', tone:'warn'},
     {label:'송금·수령 30분 경과', count:matches.filter(p=>matchStatus(p,serverNow).late).length, icon:Clock3, tab:'review', filter:'late', tone:'warn'},
     {label:'정산 미대조', count:summary.unchecked, icon:ClipboardCheck, tab:'settle', filter:'unchecked'},
@@ -68,7 +68,11 @@ export function OperationsHome({data, go}:Props){
           </button>
         )}
       </div>
-      <p className="small">신고와 대기 시간은 후원 연결별로 집계합니다. 숫자를 누르면 해당 목록이 열립니다.</p>
+      <div className="row op-checks">
+        <button type="button" className="link" onClick={()=>go('review','risk')}>영수증 추가 확인 {queue.filter(r=>r.risk?.length).length}건</button>
+        <button type="button" className="link" onClick={()=>go('disputes','ready')}>종결 검토 가능 {data.disputes?.filter(c=>c.state==='review'&&c.studentAnswer===c.donorAnswer&&['none','paid'].includes(c.studentAnswer)).length||0}건</button>
+      </div>
+      <p className="small">신고와 대기 시간은 연결별로 집계합니다. 영수증 추가 확인 건은 검토 대기 수에 포함됩니다.</p>
     </section>
 
     <section className="box op-funds">

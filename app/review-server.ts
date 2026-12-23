@@ -66,7 +66,8 @@ type ImageMark={digest:string;hash:string;checks:string[]}
 export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flags?:string[]}):Promise<ImageMark>{
  const digest=hex(await crypto.subtle.digest('SHA-256',buf))
  const hash=/^[a-f0-9]{16}$/.test(str(entry?.hash))?str(entry?.hash):''
- const checks=entry&&Array.isArray(entry.flags)?Object.entries(flags).filter(([k])=>entry.flags?.includes(k)).map(([,desc])=>desc):[flags.unreadable]
+ const checks:string[]=entry&&Array.isArray(entry.flags)?Object.entries(flags).filter(([k])=>entry.flags?.includes(k)).map(([,desc])=>desc):[flags.unreadable]
+ if(!hash&&!checks.includes(flags.unreadable))checks.push(flags.unreadable)
  return {digest,hash,checks}
 }
 export function parseScan(scan?:string|null):ImageMark[]{return scan?JSON.parse(scan):[]}
@@ -77,18 +78,56 @@ function similar(a:string,b:string){
  for(let i=0;i<16;i++){differences+=bits[parseInt(a[i],16)^parseInt(b[i],16)];if(differences>3)return false}
  return true
 }
-export function warnings(id:string,marks:ImageMark[],others:{id:string;marks:ImageMark[]}[]){
- const out=new Set<string>()
- if(!marks.length)out.add('기존 신청 · 직접 검토')
- for(const [i,m] of marks.entries()){
-  for(const c of m.checks)out.add(c)
-  if(marks.slice(0,i).some(other=>other.digest===m.digest))out.add('동일한 사진 반복')
-  for(const row of others){
-   if(row.id===id)continue
-   if(row.marks.some(s=>s.digest===m.digest))out.add('동일한 사진 · '+row.id)
-   else if(row.marks.some(s=>similar(s.hash,m.hash)))out.add('비슷한 사진 · '+row.id)
-   if(out.size>=8)break
+// Four 16-bit bands provide candidates for distance <= 3: at least one band must agree.
+// Only the server digest is authoritative. Browser OCR and perceptual hashes are hints.
+type Candidate={id:string;mark:ImageMark}
+export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
+ const byKey=new Map<string,Candidate[]>()
+ const keys=(m:ImageMark)=>['file:'+m.digest,...(m.hash?[0,4,8,12].map(i=>i+':'+m.hash.slice(i,i+4)):[])]
+ for(const row of rows){
+  if(!row.scan||row.state==='cancelled'||row.state==='rejected')continue
+  for(const mark of parseScan(row.scan)){
+   for(const key of keys(mark)){
+    const list=byKey.get(key)||[]
+    list.push({id:row.id,mark});byKey.set(key,list)
+   }
   }
  }
- return [...out]
+ return (id:string,scan?:string|null,overlap?:number)=>{
+  const marks=parseScan(scan)
+  const out=new Set<string>()
+  if(!marks.length)out.add('기존 신청 · 직접 검토')
+  if(overlap)out.add('합승 참여자의 개인 귀갓길 비용과 조별 택시비 중복 여부 확인')
+  for(const [i,m] of marks.entries()){
+   for(const c of m.checks)out.add(c)
+   for(const other of marks.slice(0,i)){
+    if(other.digest===m.digest)out.add('동일한 사진 반복')
+    else if(similar(other.hash,m.hash))out.add('비슷한 사진 두 장')
+   }
+   for(const key of keys(m)){
+    for(const row of byKey.get(key)||[]){
+     if(out.size>=9)break
+     if(row.id===id)continue
+     if(row.mark.digest===m.digest)out.add('동일한 사진 · '+row.id)
+     else if(similar(row.mark.hash,m.hash))out.add('비슷한 사진 · '+row.id)
+    }
+   }
+  }
+  return [...out]
+ }
+}
+
+// Both a personal return trip and a group receipt can be legitimate. Flag, never auto-deny.
+export const taxiOverlap=`CASE WHEN r.outbound>0 THEN EXISTS(
+ SELECT 1 FROM taxi_passengers tp JOIN requests x ON x.settlement=tp.settlement
+ WHERE r.settlement IS NULL AND tp.student=r.student AND x.state NOT IN ('rejected','cancelled')
+ UNION ALL
+ SELECT 1 FROM taxi_passengers tp JOIN requests x ON x.student=tp.student
+ WHERE tp.settlement=r.settlement AND x.settlement IS NULL AND x.outbound>0 AND x.state NOT IN ('rejected','cancelled')
+ ) ELSE 0 END`
+
+export async function approvalRisk(id:string){
+ const rows=(await q("SELECT id,scan,state,CASE WHEN id=? THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE state NOT IN ('rejected','cancelled') AND student NOT LIKE 'archived:%'",id).all<{id:string;scan:string|null;state:string;overlap:number}>()).results
+ const item=rows.find(r=>r.id===id)
+ return receiptIndex(rows)(id,item?.scan,item?.overlap)
 }
