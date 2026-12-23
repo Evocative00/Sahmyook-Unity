@@ -2,10 +2,11 @@
 
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {ScanLine} from 'lucide-react'
+import {suggestedFare} from './application-flow'
 import {interpretReceipt,readText,receiptHash,reportsFor,type Reading} from './receipt-reader'
 
 export type ScanReport={hash:string;flags:string[]}
-type Props={photos:string[];amount:number;onChange:(reports:ScanReport[],busy:boolean)=>void}
+type Props={photos:string[];amount:number;onChange:(reports:ScanReport[],busy:boolean,suggestion:number)=>void}
 
 const messages:Record<string,string>={
   unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인하세요.',
@@ -53,7 +54,7 @@ export function Scan({photos,amount,onChange}:Props){
 
   const count=Number(!!first)+Number(!!second)
   const busy=count>0&&(running||readings.length!==count)
-  useEffect(()=>{callback.current(busy?[]:reports,busy)},[reports,busy])
+  useEffect(()=>{callback.current(busy?[]:reports,busy,busy?0:suggestedFare(readings))},[reports,busy,readings])
   if(!count)return null
   const notes=[...new Set(reports.flatMap(r=>r.flags))]
   return <div className="note" role="status" aria-live="polite">

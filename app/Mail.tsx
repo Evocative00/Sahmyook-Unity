@@ -81,7 +81,8 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=e.currentTarget
-  const address=email.trim().toLowerCase()
+  const user=email.trim().toLowerCase()
+  const address=user.includes('@')?user:user+'@syuin.ac.kr'
   if(mode==='signup'&&!open)return fail('신규 사전 인증이 닫혔습니다. 기존 회원만 로그인할 수 있어요.')
   if(!/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/.test(address)||address.includes('..')||address.includes('.@'))return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다.')
   handle(async()=>{
@@ -118,7 +119,10 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
     <a className={'btn '+(mode==='login'?'main':'soft')} aria-current={mode==='login'?'page':undefined} href="#login" onClick={()=>show('login')}>이미 가입했어요</a>
    </div>}
    {!open&&mode==='login'&&<p>신규 사전 인증은 닫혀 있습니다. 기존 회원은 로그인해 마이페이지를 이용할 수 있어요.</p>}
-   <Field label="삼육대 학생 이메일"><input name="email" type="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={76} placeholder="아이디@syuin.ac.kr" onChange={e=>setEmail(e.target.value)}/></Field>
+   <Field label="삼육대 학생 이메일">
+    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={76} placeholder="아이디 또는 학교 이메일" aria-label="삼육대 학생 이메일" aria-describedby="mail-address-hint" onChange={e=>setEmail(e.target.value)}/>
+    <span id="mail-address-hint" className="muted">{email.trim()&&!email.includes('@')?'사용할 주소 · '+email.trim().toLowerCase()+'@syuin.ac.kr':'아이디만 입력하면 @syuin.ac.kr이 붙어요.'}</span>
+   </Field>
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
    {mode!=='reset'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
    <Agree>Google Firebase의 계정 및 이메일 인증 처리에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
