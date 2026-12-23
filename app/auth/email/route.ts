@@ -125,7 +125,7 @@ label{display:block;font-size:14px;font-weight:700}input{display:block;width:100
    const info=await firebase('resetPassword')
    if(info.requestType!=='VERIFY_EMAIL'||!String(info.email||'').toLowerCase().endsWith('@syuin.ac.kr')){invalid();return}
    await firebase('update')
-   show('학교 이메일 확인 완료','가입하던 화면에서 ‘메일 확인 후 계속하기’를 누르세요. 그 화면을 닫았다면 아래에서 로그인하세요. 재학 확인은 학적 증빙 제출 후 진행됩니다.')
+   show('학교 이메일 확인 완료','가입하던 화면에서 ‘메일 확인 후 계속하기’를 누르세요. 그 화면을 닫았다면 아래에서 로그인하세요. 교통비를 지원받으려면 로그인 후 수윙스 학적정보조회 화면을 제출해 주세요.')
   }catch(err){
    if(['INVALID_OOB_CODE','EXPIRED_OOB_CODE','USER_NOT_FOUND'].includes(err.message))invalid()
    else show('인증을 마치지 못했어요','잠시 후 다시 시도하세요. 이미 인증을 마쳤다면 아래에서 로그인하세요.','다시 확인하기')

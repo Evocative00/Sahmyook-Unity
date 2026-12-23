@@ -27,7 +27,7 @@ export function Receipt({hasData}:{hasData:boolean}){
  async function restore(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setErr('')
   const value=String(new FormData(e.currentTarget).get('receipt')).replace(/[-\s]/g,'').toLowerCase()
-  if(!valid.test(value))return setErr('개인 조회키 40자리를 입력해 주세요. 현장 코드와 신청 번호로는 조회할 수 없습니다.')
+  if(!valid.test(value))return setErr('개인 조회키 40자리를 입력해 주세요. 신청 번호로는 조회할 수 없습니다.')
   try{
    const response=await fetch('/api',{cache:'no-store',headers:receiptHeaders(value)})
    if(!response.ok)throw Error('조회하지 못했어요. 잠시 후 다시 확인해 주세요.')
@@ -50,7 +50,7 @@ export function Receipt({hasData}:{hasData:boolean}){
   </>}
   <details open={!hasData}><summary>보관한 조회키로 내역 불러오기</summary>
    <form onSubmit={restore} className="stack">
-    <p>비회원으로 후원하거나 현장 코드로 참여할 때 보관한 조회키를 입력하세요. 학교 이메일로 인증한 내역은 학생 로그인으로 확인하세요.</p>
+    <p>비회원으로 참여할 때 보관한 조회키를 입력하세요. 학교 이메일로 인증한 내역은 학생 로그인으로 확인하세요.</p>
     <input type="password" autoComplete="off" name="receipt" aria-label="개인 조회키" required maxLength={60} placeholder="개인 조회키 40자리"/>
     {err&&<p role="alert" className="error">{err}</p>}
     <button className="btn soft">내역 복원</button>

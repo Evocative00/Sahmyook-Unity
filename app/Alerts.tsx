@@ -29,7 +29,7 @@ function activeEvents(d:Dashboard){
   if(!c.closed&&(c.studentAt||c.donorAt))events.set('answers:'+c.id+':'+c.studentAt+':'+c.donorAt,'신고 답변 도착')
  }
  for(const row of d.enrollment.queue||[]){
-  if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,'학적 검토 요청')
+  if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,'학생 인증 검토 요청')
  }
  for(const g of d.taxi.groups){
   if(g.confirmed)events.set('taxi:'+g.trip+':'+g.team,'택시 출발 확정')
@@ -98,7 +98,7 @@ export function Alerts({data,run}:{data:Dashboard;run:Run}){
    <summary>운영 알림 설정　<span className="small" style={{display:'inline'}}>화면 알림 켜짐{desktop?' · 브라우저 켜짐':''}{data.alerts?' · Discord 연결됨':''}</span></summary>
    <div className="box stack" style={{marginTop:8}}>
     <h3>운영자 화면 알림</h3>
-    <p className="small">이 화면에서 교통비 신청, 학적 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 새 후원 연결과 학생 동의 만료 5분 전, 미동의 자동 해제, 송금·수령 확인 30분 경과도 화면과 브라우저에서 알립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
+    <p className="small">이 화면에서 교통비 신청, 학생 인증 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 새 후원 연결과 학생 동의 만료 5분 전, 미동의 자동 해제, 송금·수령 확인 30분 경과도 화면과 브라우저에서 알립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
     <button type="button" className="btn soft" aria-pressed={desktop} onClick={toggle}><Bell/>{desktop?'브라우저 알림 끄기':'이 탭에서 브라우저 알림 켜기'}</button>
     {info&&<span className="small" role="status">{info}</span>}
     <div className="row"><h3>Discord 알림 선택 설정</h3><span className={'tag '+(data.alerts?'':'off')}>{data.alerts?'연결됨':'미연결'}</span></div>
@@ -107,7 +107,7 @@ export function Alerts({data,run}:{data:Dashboard;run:Run}){
       <input name="webhook" type="password" autoComplete="new-password" required maxLength={512} placeholder="https://discord.com/api/webhooks/…"/>
      </label>
      <span className="small">운영진만 보는 채널을 사용하세요. 저장한 주소는 다시 표시하지 않습니다.</span>
-     <label className="agree"><input type="checkbox" name="consent" required/><span>저장 이후 교통비 신청, 학적 검토 요청, 입금 문제 신고, 택시 출발 확정 사실이 이 Discord 채널에 자동 전송되는 데 동의합니다. 개인 정보와 증빙 사진은 보내지 않습니다.</span></label>
+     <label className="agree"><input type="checkbox" name="consent" required/><span>저장 이후 교통비 신청, 학생 인증 검토 요청, 입금 문제 신고, 택시 출발 확정 사실이 이 Discord 채널에 자동 전송되는 데 동의합니다. 개인 정보와 증빙 사진은 보내지 않습니다.</span></label>
      {error&&<span className="error" role="alert">{error}</span>}
      <button className="btn main">{data.alerts?'웹후크 교체':'Discord 알림 연결'}</button>
     </form>

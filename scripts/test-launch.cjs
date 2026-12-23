@@ -58,7 +58,9 @@ async function verify(trusted, payment){
     assert.equal(admin.paymentReady,false)
     await api(owner,{...config,action:'save'},503)
     assert.equal((await api(owner)).config.funding,0)
-    await api(owner,{...config,action:'save',funding:0})
+    await api(owner,{...config,action:'save',funding:0,requireCode:0})
+    assert.equal((await api(guest)).config.requireCode,1)
+    assert.equal(await db.prepare('SELECT requireCode FROM settings WHERE id=1').first('requireCode'),1)
     // Simulate a configuration losing its binding while already open.
     await db.prepare('UPDATE settings SET funding=1 WHERE id=1').run()
     await api(guest,{action:'match',consent:true,max:5000,sender:'연습',configRev:1},503)

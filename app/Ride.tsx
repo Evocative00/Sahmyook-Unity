@@ -20,7 +20,7 @@ import {Share} from './Share'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
-const nav=[['home','홈'],['verify','학교 메일 인증'],['login','학생 로그인'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','마이페이지'],['admin','운영 관리']];
+const nav=[['home','홈'],['verify','학생 사전 인증'],['login','학생 로그인'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','마이페이지'],['admin','운영 관리']];
 const shortcuts=[['home','홈',House],['apply','교통비 신청',Ticket],['taxi','택시 동행',CarTaxiFront],['give','후원하기',Heart],['me','내역',UserRound]] as const
 function MobileNav({page,active,onSelect}:{page:string;active:boolean;onSelect:()=>void}){
  return <nav className="mobile-nav" aria-label="빠른 이동">
@@ -63,7 +63,7 @@ function Home({data}:{data:Dashboard}){
  <Share appKey={c.kakao}/>
  </div>
  <section className="event box"><div className="row"><h2>{c.name}</h2><div className="badges"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
- <div className="announcement"><Megaphone size={20}/><div>{c.notice||(c.accepting?(c.requireCode?'메일과 학적 확인을 마치거나 현장 코드로 신청하세요.':'로그인 없이 교통비와 영수증을 등록하세요. 개인 조회키는 내역에서 보관할 수 있어요.'):c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</div></div>
+ <div className="announcement"><Megaphone size={20}/><div>{c.notice||(c.accepting?'학교 메일과 수윙스로 재학 인증을 마치고 교통비를 신청하세요.':c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</div></div>
  <div className="meta">{[[CalendarDays,'총회 날짜',formatDate(c.date)],[MapPin,'장소',c.place||'추후 공지'],[Wallet,'1인 지원 한도',c.cap?won(c.cap):'추후 공지']].map(([Icon,key,value]:any)=><div className="fact" key={key}><i><Icon/></i><div><span>{key}</span><b>{value}</b></div></div>)}</div>
  </section>
  <section className="stats"><div className="row"><h2>교통비 지원 현황</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
@@ -71,7 +71,7 @@ function Home({data}:{data:Dashboard}){
  <p className="small" style={{marginTop:12}}>학생이 실제로 받았다고 확인한 금액만 집계해요. 분할 후원 한 건이 여러 상태에 표시될 수 있어요.</p>
  </section>
  <section className="start"><h2>어떻게 참여하나요?</h2><div className="columns">
- <a href="#apply" className="box"><Bus/><h3>학생으로 신청하기</h3><p>{c.requireCode?'학적 또는 현장 확인 후, ':''}실제 결제한 교통비와 개인 정보를 가린 영수증을 등록하세요.</p></a>
+ <a href="#apply" className="box"><Bus/><h3>학생으로 신청하기</h3><p>재학 인증 후 실제 결제한 교통비와 개인 정보를 가린 영수증을 등록하세요.</p></a>
  <a href="#give" className="box"><HandCoins/><h3>교통비 보태기</h3><p>후원 한도를 정하면 운영자가 확인한 신청 중 가장 오래 기다린 한 건과 연결됩니다.</p></a>
  <a href="#me" className="box"><ShieldCheck/><h3>마이페이지에서 확인하기</h3><p>연결과 송금 상태를 확인하세요. 입금이 되지 않았다면 바로 신고할 수 있어요.</p></a>
  </div></section></>
@@ -79,9 +79,9 @@ function Home({data}:{data:Dashboard}){
 function Guide({c}:{c:Config}){
  const qa=[
  ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 지불한 버스·지하철·철도·택시 비용을 편도 또는 왕복으로 합산합니다. 개인 신청은 1인 1건입니다. 출발을 확정한 조 대표자만 공동 택시비 1건을 따로 신청할 수 있습니다. 개인·대표 합산 '+(c.cap?'한도는 '+won(c.cap)+'입니다.':'한도는 행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외합니다. 함께 탄 택시는 대표 결제자만 본인이 부담한 만큼 신청합니다.'],
- ['학교 이메일로 미리 인증할 수 있나요?','@syuin.ac.kr 주소로 삼육동행 전용 계정을 만들고, 받은 메일의 확인 링크를 연 뒤 원래 화면으로 돌아오세요. 학교명·학번·학기와 재학 상태가 보이는 증빙을 제출하고 운영자 승인을 받으면 됩니다. 학교 비밀번호는 사용하지 마세요.'],
- c.requireCode?['현장 코드는 어디서 받나요?','행사장에서 운영자에게 학생증을 보여 주고 일회용 코드를 받으세요. 학생증 사진이나 학번은 제출하지 않습니다. 코드 분실이나 반려 후 재신청은 운영자에게 문의하세요.']:['신청할 때 로그인이 필요한가요?','일반 교통비는 로그인이나 현장 코드 없이 신청할 수 있어요. 택시 동행에는 메일과 학적 확인 또는 현장 코드가 필요합니다. 신청 내역은 이 브라우저에 자동 저장되는 개인 조회키로 확인합니다. 학생증 사진과 학번은 제출하지 마세요.'],
- ['택시 동행은 어떻게 참여하나요?','권역이나 역 이름으로 찾고 한국 시간 기준 모집 일정을 확인하세요. 학교 메일과 학적을 확인하거나 현장에서 학생증을 보여 주고 코드를 받으세요. 택시 동행에서 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
+ ['재학 인증은 어떻게 하나요?','@syuin.ac.kr 학교 메일로 가입하고 인증 링크를 연 뒤 삼육동행으로 돌아오세요. 휴대폰이나 PC에서 수윙스(SU-WINGs) 학적정보조회 → 학적기본 화면을 캡처하세요. 학번 10자리와 학적상태 두 칸이 잘 보이는지 확인해 제출하세요. 학적상태가 정확히 ‘재학’이면 자동 승인됩니다. 학적변동상태는 사용하지 않아요. 글자를 읽기 어려울 때만 운영자가 검토해요.'],
+ ['후원하는 사람도 인증해야 하나요?','후원은 가입이나 재학 인증 없이 참여할 수 있어요. 비회원 후원 내역은 이 브라우저에 저장된 개인 조회키로 확인하세요. 교통비를 지원받으려면 재학 인증이 필요해요.'],
+ ['택시 동행은 어떻게 참여하나요?','재학 인증 후 권역이나 역 이름으로 검색하고 한국 시간 기준 모집 일정을 확인하세요. 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
  ['여러 명이 함께 후원할 수 있나요?','분할 후원을 선택하면 남은 교통비 중 입력한 한도까지 한 건에 배정됩니다. 학생은 후원자마다 계좌 제공에 동의하고 실제 입금된 금액을 각각 확인합니다. 미입금 신고가 접수된 신청은 해결될 때까지 새 후원을 연결하지 않습니다.'],
  ['학생이 언제까지 동의해야 하나요?','새 연결은 '+c.responseMinutes+'분 안에 동의해 주세요. 내역에 표시된 마감 시각을 기준으로 미동의 금액만 다시 후원 대기로 돌아갑니다. 기존 신청 순서는 유지되며 후원자는 다시 연결을 요청할 수 있어요. 계좌를 제공한 건은 자동으로 해제되지 않습니다.'],
  ['후원 알림은 어디서 받나요?','참여 후 상단 종 아이콘을 누르면 신청 검토 결과와 후원 진행 상황을 볼 수 있어요. 마감 전 5분 안에 접속하면 동의 임박 알림이 표시됩니다. 브라우저 알림을 직접 켜면 해당 탭을 열어 둔 동안 새 소식을 알려 드려요.'],
@@ -114,7 +114,7 @@ export function RecordHead({r}:{r:RecordView}){
  {r.parent&&<p className="small">신청 {showCode(r.parent)} · 전체 {won(r.fullAmount||r.amount)} 중 이번 후원 {won(r.amount)}</p>}
  {r.inbound!==undefined&&<div className="muted">오는 길 {won(r.inbound)} · 귀갓길 {won(r.outbound||0)}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
 }
-function Card({r,run,student}:{r:RecordView,run:Run,student:boolean}){
+function Card({r,run,student,approved}:{r:RecordView,run:Run,student:boolean,approved:boolean}){
  const openDisputes=()=>{const el=document.getElementById('my-disputes');el?.focus({preventScroll:true});el?.scrollIntoView({block:'start'})}
  const act=(action:string,options={},msg='처리했습니다.')=>run(action,{id:r.id,rev:r.rev,...options},msg);
  const press=(a:string,label:string,confirm:string,soft=false)=><button className={'btn '+(soft?'soft':'main')} onClick={()=>{if(window.confirm(confirm))act(a)}}>{label}</button>
@@ -126,10 +126,10 @@ function Card({r,run,student}:{r:RecordView,run:Run,student:boolean}){
  {!!r.parts?.length&&<>
  <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>{s==='ready'&&<span>{r.parts.some(p=>p.state==='hold')?'문제 확인 중 · 추가 연결 중지':'새 후원 가능액 '+won(r.remaining||0)}</span>}</div>
  {s==='ready'&&<p className="small">후원자마다 계좌 제공을 결정하고, 실제 입금된 금액을 각각 확인하세요.</p>}
- {r.parts.map(p=><Card key={p.id} r={p} run={run} student={student}/>)}</>}
+ {r.parts.map(p=><Card key={p.id} r={p} run={run} student={student} approved={approved}/>)}</>}
  {s==='partial'&&<p>추가 후원을 종료하고 실제 수령한 금액만 집계했습니다.</p>}
  {s==='offered'&&<OfferClock expiresAt={r.expiresAt||0}>
- {r.paused?<Note>같은 신청에 확인할 문제가 있어 계좌 전달을 잠시 멈췄어요. 송금하지 마세요. 동의 기한이 지나면 이 연결은 해제됩니다.</Note>:student?<form className="stack" onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);act('accept',{bank:f.get('bank'),holder:f.get('holder'),account:f.get('account'),consent:true},'송금 정보를 전달했습니다.')}}>
+ {r.paused?<Note>같은 신청에 확인할 문제가 있어 계좌 전달을 잠시 멈췄어요. 송금하지 마세요. 동의 기한이 지나면 이 연결은 해제됩니다.</Note>:student&&!approved?<Note>송금 정보를 전달하려면 먼저 <a className="link" href="#verify">재학 인증</a>을 마쳐 주세요.</Note>:student?<form className="stack" onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);act('accept',{bank:f.get('bank'),holder:f.get('holder'),account:f.get('account'),consent:true},'송금 정보를 전달했습니다.')}}>
  <Note>후원자 표시명　{r.sender}<br/>후원자가 직접 적은 별명으로 신원이 확인되지 않았습니다. 계좌 정보가 상대방에게 보이므로 동의 여부를 신중히 선택해 주세요.</Note>
  <div className="pair"><Field label="은행"><input name="bank" maxLength={24} required/></Field><Field label="예금주"><input required name="holder" maxLength={32}/></Field></div>
  <Field label="본인 계좌번호"><input name="account" inputMode="numeric" required autoComplete="off" pattern="[0-9]{7,20}" placeholder="숫자만 입력"/></Field>
@@ -148,10 +148,10 @@ function Card({r,run,student}:{r:RecordView,run:Run,student:boolean}){
  {press('receive','전액 받았어요',won(r.amount)+' 입금을 확인했나요? 수령을 확정하면 지원이 종료됩니다.')}</>}
  {s==='sent'&&!student&&<p>학생이 실제 입금을 확인하는 중입니다. 추가 송금하지 마세요.</p>}
  {s==='hold'&&<><Note>이 연결은 신고가 접수돼 보류 중입니다. 다시 송금하지 말고 거래 내역을 확인한 뒤 답변해 주세요.</Note><button className="btn soft" type="button" onClick={openDisputes}>신고 확인 및 답변</button></>}
- {(s==='pending'||s==='ready'&&!r.parts?.length)&&press('cancel','신청 취소',r.verifiedCode&&!r.byMail&&!r.settlement?'사용한 코드는 다시 쓸 수 없습니다. 취소할까요?':'이 신청을 취소할까요?',true)}
+ {(s==='pending'||s==='ready'&&!r.parts?.length)&&press('cancel','신청 취소','이 신청을 취소할까요?',true)}
  {(s==='sent'||s==='authorized')&&<ReportForm r={r} run={run}/>}
  {s==='done'&&<p className="success"><Check/>학생이 수령을 확인했습니다.</p>}
- {s==='rejected'&&<p>{r.verifiedCode&&!r.byMail&&!r.settlement?'문의처에 연락해 새 코드를 받은 뒤 다시 신청할 수 있습니다.':'반려 사유를 확인하고 접수 기간 안에 다시 신청해 주세요.'}</p>}
+ {s==='rejected'&&<p>{'반려 사유를 확인하고 접수 기간 안에 다시 신청해 주세요.'}</p>}
  </article>
 }
 function Payment({r,run}:{r:RecordView,run:Run}){
@@ -163,7 +163,7 @@ function Payment({r,run}:{r:RecordView,run:Run}){
 type RecordFocus=Pick<RideNotice,'ref'|'role'|'amount'>&{kind:RideNotice['kind']|'submitted'}
 function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
  const signed=d.mail.verified,trip=d.taxi.current,settled=d.taxi.settlement
- const hasData=!!(d.inbox.length||d.mine.length||d.giving.length||d.taxi.verified||trip||settled)
+ const hasData=!!(d.inbox.length||d.mine.length||d.giving.length||trip||settled)
  const initial=d.giving.some(r=>active.includes(r.state))?'sponsor':trip?'taxi':d.mine.length?'apply':settled?'taxi':d.giving.length?'sponsor':'apply'
  const [tab,choose]=useState(initial)
  const target=focus?.role==='student'&&(!focus.ref.startsWith('P')||['expired','released','resolved'].includes(focus.kind))?'apply':'sponsor'
@@ -182,8 +182,8 @@ function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
  const total=claims.reduce((n,r)=>n+r.amount,0)
  const incoming=d.mine.flatMap(r=>r.parts?.length?r.parts:active.includes(r.state)||r.state==='done'?[r]:[])
  const verified=d.enrollment.state==='approved'
- const label=({approved:'재학 확인 완료',pending:'학적 검토 중',rejected:'증빙 보완 필요',none:'학적 증빙 필요'})[d.enrollment.state]
- const list=(rows:RecordView[],student:boolean)=>rows.map(r=><Card key={r.id} r={r} run={run} student={student}/>)
+ const label=({approved:'재학 인증 완료',pending:'재학 인증 검토 중',rejected:'수윙스 화면 보완 필요',none:'수윙스 재학 인증 필요'})[d.enrollment.state]
+ const list=(rows:RecordView[],student:boolean)=>rows.map(r=><Card key={r.id} r={r} run={run} student={student} approved={verified&&signed}/>)
  const missing=focus&&![...d.mine,...d.giving,...incoming].some(r=>r.id===focus.ref)
  const ended=missing&&focus.kind==='submitted'?<Note>새 내역을 불러오지 못했어요. 다시 신청하기 전에 새로고침해 주세요.</Note>:missing&&<Note>{showCode(focus.ref)} · {won(focus.amount)} 연결은 종료됐어요. {focus.role==='donor'?<>이 건으로는 송금하지 마세요. <a className="link" href="#give">다시 후원하기</a></>:'교통비 신청에서 현재 잔액을 확인하세요.'}</Note>
  if(!signed)return <div className="stack">
@@ -198,7 +198,6 @@ function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
   {!ended&&!d.giving.length&&d.inbox.some(n=>n.role==='donor')&&<section className="box stack"><p>진행 중인 후원이 없습니다. 종료된 연결은 상단 알림함에서 확인할 수 있어요.</p><a className="btn soft" href="#give">다시 후원하기</a></section>}
   {!hasData?<section className="box stack"><p>이 브라우저에 비회원 내역이 없어요. 후원은 가입 없이 참여할 수 있습니다.</p><a href="#give" className="btn soft">후원하기</a></section>:
    <><MyTaxi data={d} run={run}/>
-   {d.taxi.verified&&!trip&&!settled&&<section className="box stack"><p className="success"><ShieldCheck/>현장 코드 확인 완료</p><a className="btn soft" href="#taxi">택시 동행 보기</a></section>}
    {d.mine.length>0&&<section className="stack"><h2>내 교통비 신청</h2>{list(d.mine,true)}</section>}
    {d.giving.length>0&&<section className="stack"><h2>내 후원</h2>{list(d.giving,false)}</section>}</>}
   <Receipt hasData={hasData}/>
@@ -208,7 +207,7 @@ function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
    <div className="row"><div><span className="account-label"><ShieldCheck size={17}/>학교 메일 인증 완료</span><h2>{currentLogin()?.masked||'학생 계정'}</h2></div>
    <button className="account-exit" type="button" onClick={()=>run('studentLogout')}>로그아웃</button></div>
    <div className="account-totals"><div><span>신청액</span><b>{won(total)}</b></div><div><span>수령 확인</span><b>{won(received)}</b></div></div>
-   <a href="#verify">{label}{!verified&&d.enrollment.state!=='pending'?' · 증빙 제출하기':''}<ChevronRight size={16}/></a>
+   <a href="#verify">{label}{!verified&&d.enrollment.state!=='pending'?' · 화면 제출하기':''}<ChevronRight size={16}/></a>
   </section>
   <MyDisputes data={d} run={run}/>
   <div className="account-tabs" role="group" aria-label="내역 선택">
@@ -362,11 +361,11 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
   let headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:{}
   if(!consolePage&&action!=='mailConfirm'){
    if(d.mail.verified&&!login){resetAccount('다시 로그인해 주세요.',true,true);await sync();return}
-   try{headers=login?loginHeaders(login):receiptHeaders(readKey(['apply','match','taxiJoin'].includes(action),d.mail.legacyKey))}
+   try{headers=login?loginHeaders(login):receiptHeaders(readKey(action==='match',d.mail.legacyKey))}
    catch(e){fail((e as Error).message);return}
   }
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
-  const j=await res.json() as {error?:string;codes?:string[];id?:string;session?:string;expiresAt?:number;masked?:string}
+  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string}
   if(!res.ok){fail(j.error||'요청을 처리하지 못했습니다.');await sync();return}
   if(action==='mailConfirm'){
    if(!j.session||!j.expiresAt||!j.masked)throw Error()
@@ -382,7 +381,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
   }
   const status=await sync()
   if(status==='expired'||status==='cancelled')return j
-  notify(message)
+  notify(action==='enroll'&&j.state==='approved'?'재학 인증을 마쳤습니다.':action==='enroll'&&j.state==='pending'?'글자를 읽기 어려워 운영자에게 검토를 요청했습니다.':message)
   if(go){
    if(status==='updated')navigateAfterRead(go)
    else jump(go)

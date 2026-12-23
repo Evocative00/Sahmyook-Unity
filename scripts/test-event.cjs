@@ -4,7 +4,7 @@ const { Miniflare, Response } = require('miniflare')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { randomBytes } = require('node:crypto')
+const { createHash, randomBytes } = require('node:crypto')
 const { performance } = require('node:perf_hooks')
 
 const root = path.resolve(__dirname, '..')
@@ -29,6 +29,7 @@ const mf = new Miniflare({
 })
 
 const keys = new Map()
+const sessions = new Map()
 function headersFor(actor) {
   if (actor === owner) return {
     'x-ride-console': '1',
@@ -36,6 +37,7 @@ function headersFor(actor) {
     'oai-authenticated-user-email': 'operator@example.test',
   }
   if (!actor) return {}
+  if (sessions.has(actor)) return { 'x-ride-session': sessions.get(actor) }
   if (!keys.has(actor)) keys.set(actor, randomBytes(20).toString('hex'))
   return { 'x-ride-receipt': keys.get(actor) }
 }
@@ -101,10 +103,26 @@ async function drill() {
   await post(owner, 'save', config)
   const { rev } = (await get()).config
   const scale = process.argv.includes('--large') ? 10 : 1
-  const codes = []
-  for (let i = 0; i < scale; i++) codes.push(...(await post(owner, 'issue', { count: 50 })).codes)
-  assert.equal(new Set(codes).size, 50 * scale)
   const students = indices(50 * scale).map(i => ({ actor: 'student' + i, amount: i < 10 * scale ? 8000 : 4000, i }))
+  // Rehearse the day of the event with pre-verified students. test-accounts covers sign-in and OCR.
+  await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
+    .bind(['firebase-v1:demo-school:AI', 'za', 'f'.repeat(35)].join('')).run()
+  const applicants = [...students, { actor: 'late' }]
+  for (let offset = 0; offset < applicants.length; offset += 20) {
+    await db.batch(applicants.slice(offset, offset + 20).flatMap(({ actor }) => {
+      const student = 'student:' + actor, token = randomBytes(32).toString('hex')
+      sessions.set(actor, token)
+      const digest = createHash('sha256').update('student-session:' + token).digest('base64')
+      return [
+        db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
+          .bind(student, actor, 'mail:' + actor, actor),
+        db.prepare('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)')
+          .bind(digest, student, Date.now() + 3600000),
+        db.prepare("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) VALUES(?,?,?,'approved',NULL,'','suwings-auto',?)")
+          .bind(randomBytes(16).toString('hex'), student, 'number:' + actor, Date.now()),
+      ]
+    }))
+  }
   const donors = indices(72 * scale).map(i => 'donor' + i)
   const total = sum(students)
   const receipt = i => {
@@ -115,7 +133,7 @@ async function drill() {
     return 'data:image/jpeg;base64,' + bytes.toString('base64')
   }
   const bill = i => ({
-    configRev: rev, code: codes[i], consent: true, inbound: 2000, outbound: i < 10 * scale ? 8500 : 2000,
+    configRev: rev, consent: true, inbound: 2000, outbound: i < 10 * scale ? 8500 : 2000,
     photos: [receipt(i)],
   })
   console.log(`격리된 로컬 모의 행사 · ${students.length}명 신청, ${donors.length}명 후원 시도 · 증빙 64 KiB/건`)
@@ -128,9 +146,13 @@ async function drill() {
   assert.equal(new Set(byClaim.values()).size, students.length)
   const countProofs = async () => (await bucket.list({ prefix: 'proof/' })).objects.length
   assert.equal(await countProofs(), students.length)
-  const extraCode = (await post(owner, 'issue', { count: 1 })).codes[0]
-  await post('late', 'apply', { ...bill(0), code: extraCode }, 409)
-  await post('late', 'apply', { ...bill(0), photos: [receipt(students.length)] }, 409)
+  await post('late', 'apply', bill(0), 409)
+  await post(owner, 'issue', { count: 1 }, 403)
+  const code = randomBytes(6).toString('hex').toUpperCase()
+  await db.prepare('INSERT INTO tickets(code,issued) VALUES(?,?)').bind(code, Date.now()).run()
+  const guestBill = { ...bill(0), photos: [receipt(students.length)] }
+  await post('guest', 'apply', guestBill, 403)
+  await post('guest', 'apply', { ...guestBill, code }, 403)
   assert.equal(await countProofs(), students.length)
 
   const pending = (await get(owner)).queue
@@ -197,7 +219,7 @@ async function drill() {
   const closed = (await get()).config
   assert.equal(closed.accepting + closed.funding, 0)
   const denial = await post('late', 'apply', {
-    ...bill(0), code: extraCode, photos: [receipt(students.length + 1)], configRev: closed.rev,
+    ...bill(0), photos: [receipt(students.length + 1)], configRev: closed.rev,
   }, 409)
   assert.match(denial.error, /신청이 닫혔/)
   const deniedOffer = await post('later', 'match', { ...offer, configRev: closed.rev }, 400)
@@ -239,7 +261,7 @@ async function drill() {
   assert.equal(sum(summary.fundingBoard.done), total)
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM parts WHERE payment IS NOT NULL').first('n'), 0)
   assert.equal(external, 0)
-  console.log(`통과 · API ${requests}회 · 중복 재접수 ${5 * scale}건, 증빙·코드 중복 2건, 잔액 초과 경쟁 ${12 * scale}건, 마감 후 2건 차단`)
+  console.log(`통과 · API ${requests}회 · 중복 재접수 ${5 * scale}건, 증빙 중복 1건, 미인증 신청 2건, 잔액 초과 경쟁 ${12 * scale}건, 마감 후 2건 차단`)
   console.log(`한도 적용 ${10 * scale}건 · ${parts.length}건 연결 · ${students.length}건 수령·대조 · 공개·정산 합계 ${total}원 일치 · 외부 요청 0건`)
 }
 

@@ -6,7 +6,8 @@ import {mark,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction}
 import {ProofUpload,ProofStorageError,deleteProofs,readProof} from '../proof-store'
 import {disputeQuery,disputeAction,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
-import {taxiState,taxiAction,boundCode} from '../taxi-server';
+import {taxiState,taxiAction} from '../taxi-server';
+import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
 import {fundingSummary} from '../funding-summary'
 import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
@@ -26,7 +27,9 @@ function str(v:unknown,max=100,required=true) {
 }
 function integer(v:unknown,min=0,max=1000000){check(typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max);return v}
 const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length?db.prepare(q).bind(...values):db.prepare(q)};
-const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId FROM settings WHERE id=1").first<Config>()||defaults;
+// Keep the old field for older clients. Neither a stored 0 nor a ticket can
+// disable the recipient check.
+const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,1 AS requireCode,kakao,stage,responseMinutes,urgent,urgentId FROM settings WHERE id=1").first<Config>()||defaults;
 async function identity(req:Request){
  // An owner using a participant tab should still act as a participant.
  // An inline evidence image cannot attach the console header.
@@ -86,11 +89,11 @@ async function cleanup(r:Entry){
  await deleteProofs(paths(r),sql('UPDATE requests SET proof=NULL WHERE id=? AND proof=?',r.id,r.proof))
 }
 
-const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold')"
+const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold') AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
  const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
- return new Response(img.body,{headers:{...headers,'Content-Type':'image/jpeg','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}})
+ return new Response(img.body,{headers:{...headers,'Content-Type':path.endsWith('.png')?'image/png':'image/jpeg','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}})
 }
 export async function GET(req:Request){
  try{
@@ -165,7 +168,7 @@ export async function GET(req:Request){
  }catch(e){return error(e)}
 }
 
-const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'학적 검토 요청',taxiConfirm:'동행 출발 확정'}
+const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'학생 인증 검토 요청',taxiConfirm:'동행 출발 확정'}
 async function notify(action:string){
  const event=events[action];if(!event)return
  try{
@@ -193,7 +196,10 @@ export async function POST(req:Request){
  if(['save','issue','revoke','reconcile','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
  if(a.startsWith('mail'))return await mailAction(b,admin)
- if(a.startsWith('enroll')){const r=await enrollAction(b,user,admin);if(r.ok&&a==='enroll')await notify(a);return r}
+ if(a.startsWith('enroll')){
+  if(a==='enroll')check(req.headers.has('x-ride-session'),'학교 이메일로 먼저 로그인해 주세요.',403)
+  return await enrollAction(b,user,admin,()=>notify('enroll'))
+ }
  if(a==='alertSave'){
   check(admin&&b.consent===true,'운영자 전용입니다.',403)
   const url=str(b.url,320,false)
@@ -228,7 +234,7 @@ export async function POST(req:Request){
   check(urgent.length<=240&&!/[\u0000-\u0009\u000b-\u001f]/.test(urgent),'긴급 공지는 240자 이내로 입력하세요.')
   const urgentId=urgent===cfg.urgent?cfg.urgentId:urgent?rng():''
   const responseMinutes=integer(b.responseMinutes??cfg.responseMinutes,5,180)
-  const requireCode=integer(b.requireCode??cfg.requireCode,0,1)
+  const requireCode=1
   const stage=str(b.stage??cfg.stage,12);check(Object.hasOwn(phases,stage),'행사 단계를 선택하세요.')
   const kakao=str(b.kakao??cfg.kakao,32,false)
   check(!kakao||/^[a-f0-9]{32}$/i.test(kakao),'카카오 JavaScript 키 32자를 확인해 주세요.')
@@ -236,9 +242,7 @@ export async function POST(req:Request){
   const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,urgent=excluded.urgent,urgentId=excluded.urgentId,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev).run()
   check(res.meta.changes,stale,409)
  }else if(a==='issue'){
-  requireAdmin();const codes=Array.from({length:integer(b.count,1,50)},rng)
-  await env.DB!.batch(codes.map(c=>sql('INSERT INTO tickets VALUES (?,?)',c,now)))
-  return json({codes})
+  throw new Alert('현장 코드 발급이 종료되었습니다. 학교 이메일과 수윙스로 재학 인증을 진행하세요.',403)
  }else if(a==='revoke'){
   requireAdmin();const c=str(b.code,12)
   const res=await sql("DELETE FROM tickets WHERE code=? AND NOT EXISTS(SELECT 1 FROM requests WHERE code=?) AND NOT EXISTS(SELECT 1 FROM members WHERE code=?)",c,c,c).run();check(res.meta.changes,stale,409)
@@ -247,13 +251,13 @@ export async function POST(req:Request){
   check(cfg.accepting&&cfg.rev===b.configRev,'신청이 닫혔거나 기준이 바뀌었습니다. 새로고침해 주세요.',409)
   const settlement=str(b.settlement??'',12,false)||null
   const inbound=integer(b.inbound),outbound=integer(b.outbound)
-  const byMail=!!await sql("SELECT 1 FROM student_mail m JOIN enrollments e ON e.student=m.student WHERE e.state='approved' AND m.student=?",user).first()
-  const code=settlement?'taxi:'+settlement+':'+rng():byMail?'mail:'+crypto.randomUUID():cfg.requireCode?(b.code?str(b.code,20).replace(/[\s-]/g,'').toUpperCase():await boundCode(user!)||''):'direct:'+crypto.randomUUID()
+  check(req.headers.has('x-ride-session')&&await sql("SELECT 1 WHERE "+eligibleStudent('?'),user).first(),'학교 이메일과 수윙스 재학 인증을 먼저 마쳐 주세요.',403)
+  const code=settlement?'taxi:'+settlement+':'+rng():'mail:'+crypto.randomUUID()
   check(inbound+outbound>0&&b.consent===true,'실부담액과 동의 항목을 확인해 주세요.')
   if(settlement){
    check(!inbound&&b.photos?.length===1,'확정된 조의 공동 택시비 영수증 한 장만 첨부하세요.')
-   check(await sql('SELECT 1 FROM taxi_settlements s JOIN taxi_passengers p ON p.settlement=s.id AND p.student=s.leader WHERE s.id=? AND s.leader=? AND s.confirmed=1',settlement,user).first(),'출발을 확정한 조 대표자만 정산할 수 있습니다.',403)
-  }else if(cfg.requireCode&&!byMail)check(await sql("SELECT 1 FROM tickets WHERE code=?",code).first(),'메일과 학적 확인을 마치거나 현장 코드를 입력하세요.',409)
+   check(await sql('SELECT 1 WHERE '+eligibleSettlement('?','?'),settlement,user).first(),'조원 모두 재학 인증을 마친 뒤 출발을 확정한 대표자만 정산할 수 있습니다.',403)
+  }
   check(!await sql("SELECT 1 FROM requests WHERE code=? OR (student=? AND settlement IS ? AND state NOT IN ('rejected','cancelled'))",code,user,settlement).first(),'이미 접수한 신청입니다. 내역을 확인해 주세요.',409)
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
   const usedSql="SELECT COALESCE(SUM(CASE WHEN state='partial' THEN received ELSE amount END),0) used FROM requests WHERE student=? AND state NOT IN ('rejected','cancelled')"
@@ -271,9 +275,8 @@ export async function POST(req:Request){
     marks.push(fingerprint)
     await upload.add(buf)
    }
-   const gate=settlement?"EXISTS(SELECT 1 FROM taxi_settlements WHERE id=? AND leader=? AND confirmed=1)":
-    "(requireCode=0 OR (?=1 AND EXISTS(SELECT 1 FROM enrollments WHERE student=? AND state='approved')) OR (EXISTS(SELECT 1 FROM tickets WHERE code=?) AND NOT EXISTS (SELECT 1 FROM members WHERE code=? AND student<>?)))"
-   const args=settlement?[settlement,user]:[+byMail,user,code,code,user]
+   const gate=eligibleStudent('?')+(settlement?' AND '+eligibleSettlement('?','?'):'')
+   const args=settlement?[user,settlement,user]:[user]
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
    const res=await upload.commit(sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate+" AND NOT EXISTS("+sameProof+")",id,user,code,inbound,outbound,amount,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),cfg.rev,user,used,...args,...digests))
    if(!res.meta.changes)throw new Alert(await sql(sameProof,...digests).first()?duplicate:stale,409)
@@ -324,7 +327,7 @@ export async function POST(req:Request){
   check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
   check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
-  check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'학적 검토를 먼저 완료해 주세요.')
+  check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'학생 인증 검토를 먼저 완료해 주세요.')
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await deleteProofs([p.image])
   const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
@@ -335,6 +338,11 @@ export async function POST(req:Request){
   check(r&&r.rev===b.rev,['accept','release'].includes(a)?'동의 시간이 지났거나 연결 상태가 바뀌었어요. 새 내역을 확인해 주세요.':stale,409)
   const student=!!user&&r.student===user,donor=!!user&&r.donor===user
   check(admin||student||donor,'요청 권한이 없습니다.',403)
+  // Historical transfers may still be marked sent, received or disputed.
+  // Do not make a new commitment or disclose an account without rechecking.
+  if(a==='approve'||a==='accept'||a==='reveal'){
+   check(await sql('SELECT 1 FROM requests r WHERE r.id=? AND '+eligibleClaim('r'),part?r.parent:id).first(),'수령인의 수윙스 재학 인증이 필요합니다.',403)
+  }
   const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
   let riskAt:number|null=null
   let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
@@ -379,7 +387,7 @@ export async function POST(req:Request){
   if(a==='report')notices.push(recordDispute(b,r,student?'student':donor?'donor':'operator',changed))
   if(part){
    check(['accept','reveal','release','send','receive','report'].includes(a),'분할 후원 상태를 확인해 주세요.')
-   const guardConsent=a==='accept'?" AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold')":""
+   const guardConsent=a==='accept'?" AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold') AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND "+eligibleClaim('r')+")":""
    const change=owner?
     sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?'+guardDeadline+guardConsent,next,changed,note,payment,sender,id,r.rev,r.state,changed):
     sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
@@ -387,11 +395,11 @@ export async function POST(req:Request){
    const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
    check(result[0].meta.changes,stale,409)
   }else{
-   const guardApproval=a==='approve'?` AND NOT EXISTS (
+   const guardApproval=(a==='approve'||a==='accept'?' AND '+eligibleClaim('requests'):'')+(a==='approve'?` AND NOT EXISTS (
     SELECT 1 FROM requests old JOIN json_each(old.scan) f JOIN json_each(requests.scan) n
     WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected','pending')
      AND json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')
-   )`:''
+   )`:'')
    const change=sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)"+guardDeadline+guardApproval,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,id,r.rev,r.state,next,changed)
    const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)

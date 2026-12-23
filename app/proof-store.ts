@@ -13,8 +13,8 @@ export class ProofUpload {
  private readonly pending:Uint8Array<ArrayBuffer>[]=[]
  constructor(private kind:'proof'|'enrollment',private id:string){}
 
- async add(bytes:Uint8Array<ArrayBuffer>){
-  let path=this.kind+'/'+crypto.randomUUID()+'.jpg'
+ async add(bytes:Uint8Array<ArrayBuffer>,format:'jpg'|'png'='jpg'){
+  let path=this.kind+'/'+crypto.randomUUID()+'.'+format
   if(env.BUCKET)await env.BUCKET.put(path,bytes)
   else{
    if(env.FREE_PROOFS!=='1'||!env.DB)throw unavailable()
