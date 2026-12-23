@@ -31,9 +31,9 @@ export function Receipt({hasData}:{hasData:boolean}){
   try{
    const response=await fetch('/api',{cache:'no-store',headers:receiptHeaders(value)})
    if(!response.ok)throw Error('조회하지 못했어요. 잠시 후 다시 확인해 주세요.')
-   const data=await response.json() as {mine:unknown[],giving:unknown[],taxi:{verified:boolean},mail:{verified:boolean;legacyKey?:boolean}}
+   const data=await response.json() as {inbox:unknown[],mine:unknown[],giving:unknown[],taxi:{verified:boolean},mail:{verified:boolean;legacyKey?:boolean}}
    if(data.mail.legacyKey)return setErr('학교 메일에 연결된 내역입니다. 학생 로그인으로 확인해 주세요.')
-   if(!data.mine.length&&!data.giving.length&&!data.taxi.verified&&!data.mail.verified)return setErr('일치하는 내역을 찾지 못했습니다.')
+   if(!data.inbox.length&&!data.mine.length&&!data.giving.length&&!data.taxi.verified&&!data.mail.verified)return setErr('일치하는 내역을 찾지 못했습니다.')
    if(hasData&&key!==value&&!confirm('이 브라우저의 기존 조회키를 교체합니다. 현재 조회키를 따로 보관하셨나요?'))return
    saveKey(value);location.reload()
   }catch(ex){setErr((ex as Error).message)}

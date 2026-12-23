@@ -5,6 +5,7 @@ export const settings = sqliteTable("settings", {
   id: integer().primaryKey(), name: text().notNull(), date: text().notNull(), place: text().notNull(),
   cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),
   funding: integer().notNull(), rev: integer().notNull(), notice:text().notNull().default(''),
+  responseMinutes:integer().notNull().default(30),
   requireCode:integer().notNull().default(0), kakao:text().notNull().default(''),stage:text().notNull().default('pre')
 });
 export const tickets=sqliteTable("tickets",{
@@ -14,11 +15,12 @@ export const requests=sqliteTable("requests",{
   id:text().primaryKey().notNull(), student:text().notNull(), code:text().notNull().unique(),
   inbound:integer().notNull(), outbound:integer().notNull(), amount:integer().notNull(),
   state:text().notNull(), created:integer().notNull(), changed:integer().notNull(),
-  donor:text(), email:text(), payment:text(), proof:text(), note:text(), rev:integer().notNull(), sender:text(), cheer:text(),settlement:text(),scan:text(),received:integer().notNull().default(0)
+  expiresAt:integer(), donor:text(), email:text(), payment:text(), proof:text(), note:text(), rev:integer().notNull(), sender:text(), cheer:text(),settlement:text(),scan:text(),received:integer().notNull().default(0)
 },t=>[
   uniqueIndex("one_personal").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled')`),
   uniqueIndex("one_taxi_claim").on(t.settlement).where(sql`settlement IS NOT NULL AND state NOT IN ('rejected','cancelled')`),
   uniqueIndex("one_match").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),
+  index('request_expiry').on(t.expiresAt).where(sql`state='offered'`),
   index("queue").on(t.state,t.created)
 ]);
 export const trips=sqliteTable("trips",{
@@ -50,7 +52,15 @@ export const enrollments=sqliteTable("enrollments",{
  id:text().primaryKey().notNull(),student:text().notNull().unique(),numberKey:text().notNull(),state:text().notNull(),image:text(),note:text().notNull(),hint:text().notNull(),updated:integer().notNull()
 },t=>[uniqueIndex("one_enrollment").on(t.numberKey).where(sql`state='approved'`)])
 export const parts=sqliteTable("parts",{
- id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
+ expiresAt:integer(),id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
  state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
-},t=>[uniqueIndex("one_active_part").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),index("parent_parts").on(t.parent,t.state)])
+},t=>[index('part_expiry').on(t.expiresAt).where(sql`state='offered'`),uniqueIndex("one_active_part").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),index("parent_parts").on(t.parent,t.state)])
+export const matchEvents=sqliteTable('match_events',{
+ id:text().primaryKey().notNull(),ref:text().notNull(),kind:text().notNull(),amount:integer().notNull(),at:integer().notNull(),
+ student:text().notNull(),donor:text(),studentRead:integer().notNull().default(0),donorRead:integer().notNull().default(0)
+},t=>[
+ index('student_inbox').on(t.student,t.at),index('donor_inbox').on(t.donor,t.at),
+ uniqueIndex('one_warning').on(t.ref,t.kind).where(sql`kind='reminder'`),
+ index('match_event_kind').on(t.kind)
+])
 export const alerts=sqliteTable("alerts",{id:integer().primaryKey(),hook:text().notNull()})
