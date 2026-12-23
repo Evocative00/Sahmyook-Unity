@@ -87,7 +87,7 @@ footer a{padding-block:9px}
  <header>
   <div class="line"><span class="brand">삼육동행 · 운영진용</span><strong class="hold">실서비스 개장 보류</strong></div>
   <div class="line"><h1>행사 리허설 점검표</h1><button type="button" id="print">인쇄 / PDF 저장</button></div>
-  <p>실제 접수 전 <a href="https://openai.com/policies/chatgpt-sites-terms/" target="_blank" rel="noopener noreferrer">ChatGPT Sites 약관 2.5~2.6</a>의 적용 여부를 확인하세요. 독립 호스팅을 택한다면 운영자 전용 인증을 먼저 구축하고 검증하세요.</p>
+  <p>11단계에서 <a href="https://samyook-donghaeng.joony1024.workers.dev/" target="_blank" rel="noopener noreferrer">삼육동행 독립 사이트</a>를 배포했습니다. 실제 접수 전 운영자 로그인과 로그아웃, 학교 메일 수신, 카카오톡 공유 주소를 확인하세요.</p>
   <p>이 점검표는 운영 서버와 연결되지 않습니다. 모든 항목을 체크해도 신청과 후원이 열리지 않습니다.</p>
  </header>
  <section>
@@ -103,7 +103,7 @@ footer a{padding-block:9px}
   <progress value="0" max="12" aria-label="점검 진행률"></progress>
   <div class="checks">
    <div><h3>01　총괄 · 접수 전</h3>
-    <label><input autocomplete="off" type="checkbox">약관 적용 여부 또는 독립 환경의 인증·권한을 확인하고 일반 사용자에게 운영 화면이 차단되는지 본다.</label>
+    <label><input autocomplete="off" type="checkbox">일반 사용자와 로그아웃한 운영자에게 신청자 정보와 증빙이 보이지 않는지 확인한다.</label>
     <label><input autocomplete="off" type="checkbox">총회 날짜·장소, 1인 지원 한도, 문의처와 실제 접수 개폐 상태를 공지와 대조한다.</label>
     <label><input autocomplete="off" type="checkbox">운영 담당과 교차 확인 담당을 짝지어 연락 방법을 정한다. 운영자 계정은 공유하지 않는다.</label>
    </div>
@@ -136,15 +136,15 @@ footer a{padding-block:9px}
   <div aria-live="polite">
    <div class="results">
     <div>9단계 · 참여자 전체 15초<strong id="before">241,440회</strong></div>
-    <div>10단계 후보 · 활동 15초, 일반 60초<strong id="after">97,440회</strong></div>
+    <div>현재 · 활동 15초, 일반 60초<strong id="after">97,440회</strong></div>
    </div>
    <p id="comparison"></p>
   </div>
   <p class="note">운영자는 양쪽 모두 5초마다 조회합니다. 빠른 갱신 탭 수는 반올림하며, 같은 수의 탭이 계속 보인다고 가정합니다. 숨김 탭, 최초 조회, 로그인, 쓰기 요청 등은 제외합니다.</p>
-  <p class="note">별도 Cloudflare Workers 무료 플랜의 하루 동적 요청 10만 회와 비교한 추정치입니다. 여러 회차와 다른 요청은 합산되며 DB·저장소·CPU 한도는 별도입니다. 현재 Sites의 한도나 운영 가능 여부를 나타내지 않습니다.</p>
+  <p class="note">Cloudflare Workers 무료 플랜의 하루 동적 요청 10만 회와 비교한 추정치입니다. 다른 회차와 로그인, 신청, 후원 요청도 더해야 합니다. DB·저장소·CPU 한도는 별도로 확인하세요.</p>
  </section>
  <footer>
-  <a href="https://openai.com/policies/chatgpt-sites-terms/" target="_blank" rel="noopener noreferrer">ChatGPT Sites 약관</a>
+  <a href="https://developers.cloudflare.com/d1/platform/limits/" target="_blank" rel="noopener noreferrer">Cloudflare D1 사용 한도</a>
   <a href="https://developers.cloudflare.com/workers/platform/pricing/" target="_blank" rel="noopener noreferrer">Cloudflare Workers 공식 요금</a>
  </footer>
 </main>
@@ -177,7 +177,7 @@ function calculate(){
  byId('before').textContent = format(before)+'회'
  byId('after').textContent = format(after)+'회'
  info.className = margin<=10000?'warn':''
- info.textContent = '후보 적용 시 '+format(before-after)+'회 감소 · 자동 조회만으로 하루 10만 회 기준'+
+ info.textContent = '기존 방식보다 '+format(before-after)+'회 감소 · 자동 조회만으로 하루 10만 회 기준'+
   (margin===0?'에 도달합니다.':margin>0?'까지 '+format(margin)+'회 남습니다.':'을 '+format(-margin)+'회 초과합니다.')
 }
 checks.forEach(c=>{c.checked=false;c.addEventListener('change',countChecks)})
