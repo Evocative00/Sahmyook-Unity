@@ -16,11 +16,11 @@
   gap: 8px;
   align-items: flex-start;
   border-radius: 12px;
-  background: #fff3e7;
-  color: #803b18;
+  background: #fff3e0;
+  color: var(--warn);
   padding: 12px 14px;
   font-size: .95rem;
-  font-weight: 620;
+  font-weight: 600;
 }
 .dr-stop svg {margin-top: 3px}
 .dr-form {
@@ -36,8 +36,8 @@
   font-weight: 500;
   color: inherit;
   letter-spacing: inherit;
-  border: 1px solid #b7c7d1;
-  border-radius: 11px;
+  border: 1px solid #d1d6db;
+  border-radius: 10px;
   padding: 11px 13px;
   resize: vertical;
 }
@@ -60,18 +60,18 @@
 .dr-panel summary {min-height: 42px; color: var(--green)}
 .dr-status {
   margin: 4px 0;
-  border-radius: 13px;
-  background: #f2f6fb;
+  border-radius: 14px;
+  background: #f2f4f6;
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
   padding: 14px;
 }
-.dr-status div+div {padding-left: 15px; border-left: 1px solid #cad7e8}
+.dr-status div+div {padding-left: 15px; border-left: 1px solid #e5e8eb}
 .dr-status dt, .dr-status .small {font-size: .875rem; color: var(--muted)}
 .dr-status dd {margin: 3px 0 0}
 .dr-answers {margin-top: 4px; gap: 8px}
 .dr-answers button {
-  border: 1px solid #b8cbe2;
+  border: 1px solid #d1d6db;
   background: white;
   padding: 11px 14px;
   min-height: 46px;
@@ -81,7 +81,7 @@
   justify-content: space-between;
   gap: 6px;
   text-align: left;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--navy);
 }
 .dr-answers button:hover {border-color: var(--green)}

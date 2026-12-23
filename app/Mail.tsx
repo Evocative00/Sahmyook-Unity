@@ -1,9 +1,10 @@
 'use client'
 import {useEffect,useState,type FormEvent} from 'react'
-import {MailCheck,Mail,ShieldCheck,KeyRound} from 'lucide-react'
+import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
-import type {Dashboard} from './data'
-import {Enrollment} from './Enrollment'
+import type {Dashboard,MemberKind} from './data'
+import {Enrollment,joining} from './Enrollment'
+import './login.css'
 
 type Props={data:Dashboard;run:Run}
 type Mode='signup'|'login'|'reset'
@@ -11,13 +12,15 @@ export function MailLink({data:d}:{data:Dashboard}){
  const {verified,open}=d.mail
  const state=d.enrollment.state
  const [title,subtitle,label]=state==='approved'?['학생 확인 완료','마이페이지에서 신청과 합승 내역을 확인하세요.','확인하기']:
-  state==='pending'?['학적 증빙 검토 중','운영자가 제출한 자료를 확인하고 있어요.','진행 상황']:
-  state==='rejected'?['학적 증빙을 다시 확인해 주세요','검토 의견을 확인하고 자료를 보완해 주세요.','의견 보기']:
+  state==='alumni'?['삼육대 동문 인증 완료','후원하면 연결된 학생에게 동문 인증 표시가 보여요.','확인하기']:
+  state==='pending'?[d.enrollment.kind==='alumni'?'졸업 증빙 검토 중':'학적 증빙 검토 중','운영자가 제출한 자료를 확인하고 있어요.','진행 상황']:
+  state==='rejected'?['증빙을 다시 확인해 주세요','검토 의견을 확인하고 자료를 보완해 주세요.','의견 보기']:
+  verified&&!d.mail.school?['이메일 확인됨 · 졸업 증빙 필요','졸업증명서를 제출하면 동문 인증을 받을 수 있어요.','증빙 제출']:
   verified?['학교 메일 확인됨 · 학적 증빙 필요','학적 증빙을 제출하고 운영자의 승인을 받으세요.','증빙 제출']:
-  !open&&d.mail.apiKey?['학교 이메일로 로그인','기존 회원은 마이페이지에서 내역을 확인하세요.','로그인']:
-  ['학교 이메일로 사전 인증',open?'학교 메일 확인과 학적 증빙을 미리 마치세요.':'@syuin.ac.kr 학생 메일을 미리 준비해 주세요.',open?'인증하기':'준비 중']
- return <a className="mail-entry" href={verified&&state==='approved'?'#me':!verified&&!open&&d.mail.apiKey?'#login':'#verify'}>
-  {state==='approved'?<ShieldCheck/>:<MailCheck/>}
+  !open&&d.mail.apiKey?['로그인','기존 회원은 마이페이지에서 내역을 확인하세요.','로그인']:
+  ['회원가입하고 미리 인증하기',open?'재학생은 학교 메일, 동문은 개인 메일로도 가입할 수 있어요.':'재학생은 @syuin.ac.kr 학생 메일을 미리 준비해 주세요.',open?'가입하기':'준비 중']
+ return <a className="mail-entry" href={verified&&(state==='approved'||state==='alumni')?'#me':!verified&&!open&&d.mail.apiKey?'#login':'#verify'}>
+  {state==='approved'||state==='alumni'?<ShieldCheck/>:<MailCheck/>}
   <div><strong>{title}</strong><span>{subtitle}</span></div><b>{label}</b>
  </a>
 }
@@ -25,7 +28,7 @@ export function MailLink({data:d}:{data:Dashboard}){
 type Reply={idToken?:string;users?:{emailVerified?:boolean}[];error?:{message?:string}}
 const errors:Record<string,string>={
  EMAIL_EXISTS:'이미 가입한 이메일입니다. 로그인하거나 비밀번호를 재설정하세요.',
- INVALID_EMAIL:'삼육대 학생 이메일 주소를 확인하세요.',
+ INVALID_EMAIL:'이메일 주소를 확인하세요.',
  USER_DISABLED:'사용이 중지된 계정입니다. 운영자에게 문의해 주세요.',
  OPERATION_NOT_ALLOWED:'운영자가 Firebase 이메일 가입 설정을 확인해야 합니다.',
  WEAK_PASSWORD:'더 긴 비밀번호를 사용하세요.',
@@ -51,16 +54,26 @@ async function firebase(key:string,action:'signUp'|'signInWithPassword'|'sendOob
  }
  return j
 }
+const schoolMail=/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/
+const personalMail=/^[a-z0-9][a-z0-9._%+-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/
+function KindPicker({kind,onPick}:{kind:MemberKind;onPick:(kind:MemberKind)=>void}){
+ return <div className="kind-picker" role="group" aria-label="가입 유형">
+  <button type="button" aria-pressed={kind==='student'} onClick={()=>onPick('student')}><BookOpen aria-hidden="true"/><b>재학생</b><span>학교 메일로 가입</span></button>
+  <button type="button" aria-pressed={kind==='alumni'} onClick={()=>onPick('alumni')}><GraduationCap aria-hidden="true"/><b>동문</b><span>개인 메일도 가능</span></button>
+ </div>
+}
 function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boolean;open:boolean}){
- const [mode,setMode]=useState<Mode>(login||!open?'login':'signup'),[email,setEmail]=useState(''),[token,setToken]=useState('')
+ const [mode,setMode]=useState<Mode>(login?'login':'signup'),[email,setEmail]=useState(''),[token,setToken]=useState('')
+ const [kind,setKind]=useState<MemberKind>('student')
  const [message,say]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false),[seconds,count]=useState(0)
  useEffect(()=>{
   if(!seconds)return
   const handle=setTimeout(()=>count(seconds-1),1000)
   return()=>clearTimeout(handle)
  },[seconds])
- useEffect(()=>{if(!open&&mode==='signup'){setMode('login');setToken('');say('');fail('')}},[open,mode])
+ const alumni=mode==='signup'&&kind==='alumni'
  function show(next:Mode){setMode(next);setToken('');say('');fail('')}
+ function pick(next:MemberKind){if(next===kind)return;setKind(next);setEmail('');say('');fail('')}
  async function handle(task:()=>Promise<void>){
   if(busy)return
   wait(true);fail('');say('')
@@ -70,21 +83,26 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   await firebase(apiKey,'sendOobCode',{requestType:'VERIFY_EMAIL',idToken})
   say('인증 메일을 보냈습니다. 스팸함도 확인해 주세요.');count(60)
  }
- async function complete(idToken:string){
-  const joining=mode==='signup'
+ async function complete(idToken:string,address:string){
+  const fresh=mode==='signup'
+  // Only a school address can belong to a current student. The server checks this again.
+  const member:MemberKind=fresh?kind:schoolMail.test(address)?'student':'alumni'
+  if(fresh)joining.kind=member
   try{
-   await run('mailConfirm',{idToken,consent:true},joining?'학교 이메일 확인을 마쳤습니다. 학적 증빙을 제출하세요.':'로그인했습니다.',joining?'verify':'me')
+   await run('mailConfirm',{idToken,consent:true,kind:member},fresh?'이메일 확인을 마쳤습니다. '+(member==='alumni'?'졸업':'학적')+' 증빙을 제출하세요.':'로그인했습니다.',fresh?'verify':'me')
   }finally{
    setToken('');setMode('login')
   }
  }
+ const typed=email.trim().toLowerCase()
+ const address=typed.includes('@')||alumni?typed:typed+'@syuin.ac.kr'
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=e.currentTarget
-  const user=email.trim().toLowerCase()
-  const address=user.includes('@')?user:user+'@syuin.ac.kr'
-  if(mode==='signup'&&!open)return fail('신규 사전 인증이 닫혔습니다. 기존 회원만 로그인할 수 있어요.')
-  if(!/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/.test(address)||address.includes('..')||address.includes('.@'))return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다.')
+  if(mode==='signup'&&!open)return fail('지금은 회원가입을 받지 않습니다. 기존 회원만 로그인할 수 있어요.')
+  const strange=address.includes('..')||address.includes('.@')
+  if(mode==='signup'&&!alumni&&(!schoolMail.test(address)||strange))return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다. 졸업했다면 동문을 선택하세요.')
+  if(strange||!schoolMail.test(address)&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
   handle(async()=>{
    if(mode==='reset'){
     await firebase(apiKey,'sendOobCode',{requestType:'PASSWORD_RESET',email:address})
@@ -98,8 +116,8 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
    const idToken=result.idToken
    if(mode==='login'){
     const user=await firebase(apiKey,'lookup',{idToken})
-    if(user.users?.[0]?.emailVerified===true)return complete(idToken)
-    if(!open)return fail('학교 이메일 확인을 마친 기존 회원만 로그인할 수 있어요. 받은 인증 링크를 확인하거나 운영자에게 문의하세요.')
+    if(user.users?.[0]?.emailVerified===true)return complete(idToken,address)
+    if(!open)return fail('이메일 확인을 마친 기존 회원만 로그인할 수 있어요. 받은 인증 링크를 확인하거나 운영자에게 문의하세요.')
     setToken(idToken)
     say('아직 이메일 인증 전입니다. 이전에 받은 링크를 열거나 인증 메일을 다시 받으세요.');return
    }
@@ -107,53 +125,70 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
    await send(idToken)
   })
  }
+ if(mode==='signup'&&!open)return <div className="stack">
+  <h2>지금은 회원가입을 받지 않아요</h2>
+  <p>운영자가 가입 접수를 열면 이 화면에서 재학생과 동문 모두 가입할 수 있어요. 이미 가입했다면 로그인하세요.</p>
+  <a className="btn main" href="#login">로그인하기</a>
+ </div>
  return <fieldset disabled={busy} className="stack">
   {token?<><h2>메일의 인증 링크를 열어 주세요</h2>
-   <p>{email}로 받은 가장 최근 메일의 링크를 열어 인증하세요. 완료 후 이 화면으로 돌아오세요. 창을 닫았다면 다시 로그인하면 됩니다.</p>
+   <p>{address}로 받은 가장 최근 메일의 링크를 열어 인증하세요. 완료 후 이 화면으로 돌아오세요. 창을 닫았다면 다시 로그인하면 됩니다.</p>
+   {schoolMail.test(address)&&<>
    <Note>오류가 뜨면 메일의 링크를 우클릭하거나 길게 눌러 주소를 복사하세요. 아래 화면에 붙여넣고 ‘링크 확인’ → ‘학교 이메일 확인하기’를 누르세요. 링크는 공유하지 마세요.</Note>
    <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">인증 링크 직접 붙여넣기</a>
    <p className="small">메일이 없으면 Outlook의 정크 메일함도 확인하세요. 직접 요청한 삼육동행 메일은 ‘정크 메일 아님’으로 표시하세요. 링크가 만료됐다면 아래에서 새 메일을 받으세요.</p>
-   <button className="btn main" onClick={()=>handle(()=>complete(token))}>메일 확인 후 계속하기</button>
+   </>}
+   <button className="btn main" onClick={()=>handle(()=>complete(token,address))}>메일 확인 후 계속하기</button>
    <div className="row"><button className="link" onClick={()=>show('login')}>다시 로그인</button><button className="link" disabled={seconds>0} onClick={()=>handle(()=>send(token))}>인증 메일 다시 받기{seconds?' ('+seconds+'초)':''}</button></div>
-  </>:<form className="stack" method="post" onSubmit={submit}>
-   <h2>{mode==='signup'?'학교 메일로 사전 인증':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
-   {open&&mode!=='reset'&&<div className="pair">
-    <a className={'btn '+(mode==='signup'?'main':'soft')} aria-current={mode==='signup'?'page':undefined} href="#verify" onClick={()=>show('signup')}>처음 가입하기</a>
-    <a className={'btn '+(mode==='login'?'main':'soft')} aria-current={mode==='login'?'page':undefined} href="#login" onClick={()=>show('login')}>이미 가입했어요</a>
-   </div>}
-   {!open&&mode==='login'&&<p>신규 사전 인증은 닫혀 있습니다. 기존 회원은 로그인해 마이페이지를 이용할 수 있어요.</p>}
-   <Field label="삼육대 학생 이메일">
-    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={76} placeholder="아이디 또는 학교 이메일" aria-label="삼육대 학생 이메일" aria-describedby="mail-address-hint" onChange={e=>setEmail(e.target.value)}/>
-    <span id="mail-address-hint" className="muted">{email.trim()&&!email.includes('@')?'사용할 주소 · '+email.trim().toLowerCase()+'@syuin.ac.kr':'아이디만 입력하면 @syuin.ac.kr이 붙어요.'}</span>
+  </>:<><form className="stack" method="post" onSubmit={submit}>
+   <h2>{mode==='signup'?'회원가입':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
+   {mode==='signup'&&<><KindPicker kind={kind} onPick={pick}/>
+    <p className="small">{alumni?'가입 후 졸업증명서를 제출하면 운영자가 확인하고 동문으로 인증해 드려요. 동문 계정으로는 후원에 참여할 수 있어요.':'가입 후 재학 증빙을 제출하면 현장 코드 없이 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
+   <Field label={mode==='signup'&&!alumni?'삼육대 학생 이메일':'이메일'}>
+    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} placeholder={alumni?'name@example.com':'아이디 또는 이메일 주소'} aria-describedby="mail-address-hint" onChange={e=>setEmail(e.target.value)}/>
+    <span id="mail-address-hint" className="muted">{alumni?'자주 쓰는 개인 이메일을 전체 주소로 입력하세요.':typed&&!typed.includes('@')?'사용할 주소 · '+address:mode==='signup'?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
    </Field>
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
    {mode!=='reset'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
-   <Agree>Google Firebase의 계정 및 이메일 인증 처리에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
+   <Agree key={mode+kind}>Google Firebase의 계정 및 이메일 인증 처리에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
    <button type="submit" className="btn main"><Mail/>{mode==='signup'?'가입하고 인증 메일 받기':mode==='login'?'로그인하기':'재설정 메일 요청'}</button>
-   <button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>
-  </form>}
+   {mode!=='signup'&&<button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>}
+  </form>
+  {mode==='login'&&<div className="join-row"><span>계정이 없으신가요?</span><a className="btn soft" href="#verify">회원가입</a></div>}
+  {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
   {busy&&<p role="status">처리 중입니다…</p>}{error&&<p role="alert" className="error">{error}</p>}{message&&<p role="status" className="success">{message}</p>}
  </fieldset>
 }
+function GuestEntry({data:d}:{data:Dashboard}){
+ return <section className="box stack guest-entry" aria-labelledby="guest-title">
+  <h2 id="guest-title">비회원으로 계속하기</h2>
+  <p>후원은 가입하지 않아도 할 수 있어요.{d.config.requireCode?' 교통비 신청에는 행사장에서 받은 현장 코드가 필요해요.':' 교통비도 가입 없이 신청할 수 있어요.'}</p>
+  <div className="account-actions"><a className="btn main" href="#give">비회원으로 후원</a><a className="btn soft" href="#apply">비회원으로 신청</a></div>
+  <a className="link" href="#me">비회원 내역 찾기</a>
+  <p className="small">비회원 내역은 이 브라우저에 저장돼요. 다른 기기에서는 보관한 개인 조회키로 불러올 수 있어요.</p>
+ </section>
+}
 export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
+ const done=d.enrollment.state==='approved'||d.enrollment.state==='alumni'
  if(d.mail.verified)return login?<section className="box stack verify">
   <div className="mail-emblem"><ShieldCheck/></div><h2>이미 로그인했어요</h2>
   <p>로그인은 현재 탭에서 최대 12시간 유지돼요. 공용 기기를 사용했다면 마이페이지에서 로그아웃하세요.</p>
   <a className="btn main" href="#me">마이페이지 보기</a>
-  {d.enrollment.state!=='approved'&&<a className="btn soft" href="#verify">학적 증빙 확인하기</a>}
+  {!done&&<a className="btn soft" href="#verify">{d.mail.school?'학적·동문 증빙 확인하기':'동문 증빙 확인하기'}</a>}
  </section>:<Enrollment data={d} run={run}/>
  return <div className="stack">
   <section className="box stack verify">
    <div className="mail-emblem"><MailCheck/></div>
-   {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login} apiKey={d.mail.apiKey} open={d.mail.open} login={login} run={run}/>:<><h2>지금은 학교 메일 로그인을 이용할 수 없어요</h2><p>운영자에게 문의하거나 행사장에서 현장 코드를 받으세요.</p></>}
-   {d.mail.apiKey&&<details><summary>인증이나 비밀번호 재설정 링크가 안 열리나요?</summary><p>최신 메일의 링크 주소를 복사해 <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으세요. 만료된 경우 새 메일을 요청하세요.</p></details>}
-   <p className="small">회원 내역은 로그인 후 마이페이지에서 볼 수 있어요. 비회원으로 참여했다면 <a href="#me">마이페이지에서 개인 조회키로 내역을 복원하세요.</a></p>
+   {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login} apiKey={d.mail.apiKey} open={d.mail.open} login={login} run={run}/>:<><h2>지금은 로그인과 회원가입을 이용할 수 없어요</h2><p>운영자가 계정 서비스를 준비하고 있어요. 학생은 행사장에서 현장 코드를 받아 참여할 수 있어요.</p></>}
+   {d.mail.apiKey&&<details><summary>학교 이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary><p>최신 메일의 링크 주소를 복사해 <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으세요. 만료된 경우 새 메일을 요청하세요.</p></details>}
   </section>
+  <GuestEntry data={d}/>
   <section className="box guide">
+   <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 개인 이메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 제출하면 운영자가 확인합니다. 인증된 동문이 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않습니다. 인증하지 않아도 후원할 수 있어요.</p></details>
    <details><summary>학교 메일은 어디서 만드나요?</summary><p>SU-WINGs의 학생 서비스에서 기타 → 오피스365를 찾아 가입한 뒤 <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer">Outlook</a>에서 메일을 확인하세요.</p></details>
-   <details><summary>다른 기기에서도 확인할 수 있나요?</summary><p>가입한 학교 메일과 삼육동행 비밀번호로 <a href="#login">로그인</a>하면 회원 내역을 확인할 수 있습니다. 로그인은 현재 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 마이페이지의 로그아웃을 이용하세요. 비회원 내역은 별도 조회키로 관리합니다.</p></details>
+   <details><summary>다른 기기에서도 확인할 수 있나요?</summary><p>가입한 이메일과 삼육동행 비밀번호로 <a href="#login">로그인</a>하면 회원 내역을 확인할 수 있습니다. 로그인은 현재 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 마이페이지의 로그아웃을 이용하세요. 비회원 내역은 별도 조회키로 관리합니다.</p></details>
    <details><summary>학생 확인이 꼭 필요한가요?</summary><p>택시 동행은 학교 메일과 학적 증빙을 확인하거나 현장 코드를 받아야 합니다. 교통비 신청은 행사 설정에 따릅니다. 후원자는 가입하지 않아도 됩니다.</p></details>
-   <details><summary>인증 정보는 어떻게 관리되나요?</summary><p>삼육동행은 학교 이메일의 변환값과 인증 상태를 기록합니다. 행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요. 온라인 인증에 동의하지 않으면 현장 코드를 이용할 수 있습니다.</p></details>
+   <details><summary>인증 정보는 어떻게 관리되나요?</summary><p>삼육동행은 이메일의 변환값과 인증 상태를 기록합니다. 행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요. 온라인 인증에 동의하지 않으면 학생은 현장 코드를 이용할 수 있습니다.</p></details>
    <Note>운영 문의　{d.config.contact||'행사 전 공지 예정'}</Note>
   </section>
  </div>
@@ -169,8 +204,8 @@ export function MailManager({data:d,run}:Props){
  }
  return <div className="stack">
   <section className="box stack">
-   <div className="row"><h2>Firebase 학교 메일 인증</h2><span className={'tag '+(d.mail.open?'':'off')}>{d.mail.open?'접수 중':m.connected?'연결됨 · 닫힘':m.preset?'기본 키 준비됨':'연결 대기'}</span></div>
-   <div className="bank">학교 메일 확인 완료 <b>{m.total}명</b></div>
+   <div className="row"><h2>Firebase 이메일 인증</h2><span className={'tag '+(d.mail.open?'':'off')}>{d.mail.open?'접수 중':m.connected?'연결됨 · 닫힘':m.preset?'기본 키 준비됨':'연결 대기'}</span></div>
+   <div className="bank">이메일 확인 완료 · 재학생과 동문 <b>{m.total}명</b></div>
    {m.legacy&&<Note>이전 발송 설정은 비활성 상태입니다. Firebase를 연결하거나 기존 설정을 삭제해 주세요.</Note>}
    {m.preset&&<><p>서버에 등록된 Firebase 웹 API 키를 사용할 수 있습니다. 연결할 프로젝트를 확인한 뒤 사전 인증을 엽니다.</p>
     <button className="btn main" onClick={()=>run('mailToggle',{rev:m.rev,open:true},'기본 프로젝트에 연결하고 사전 인증을 열었습니다.')}>기본 연결 확인 후 사전 인증 열기</button></>}

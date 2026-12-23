@@ -133,6 +133,7 @@ async function checkBrowser(html, csp, url, label) {
     ['조회 전 만료', [expired], false],
     ['조회 후 만료', [info, expired], false],
     ['다른 유형 거절', [{ ...info, requestType: 'PASSWORD_RESET' }], false],
+    ['개인 메일의 학교 인증 거절', [{ ...info, email: 'alumni@example.test' }], false],
   ]) {
     await verify(open(replies), label + ' · ' + name, replies.length, success, code)
   }

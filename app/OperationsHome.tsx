@@ -25,7 +25,7 @@ export function OperationsHome({data, go}:Props){
     t.state==='open' && (t.opensAt||0)<=serverNow && (t.closesAt||t.departure)>serverNow
   ).length
   const actions = [
-    {label:'학적 검토', count:enrollment.queue?.filter(e=>e.state==='pending').length||0, icon:GraduationCap, tab:'mail'},
+    {label:'회원 증빙 검토', count:enrollment.queue?.filter(e=>e.state==='pending').length||0, icon:GraduationCap, tab:'mail'},
     {label:'영수증 검토', count:queue.filter(r=>r.state==='pending').length, icon:ReceiptText, tab:'review', filter:'pending'},
     {label:'입금 문제 신고', count:matches.filter(p=>p.state==='hold').length, icon:AlertCircle, tab:'disputes', filter:'open', tone:'danger'},
     {label:'동의 만료 5분 이내', count:matches.filter(p=>matchStatus(p,serverNow).soon).length, icon:Timer, tab:'review', filter:'soon', tone:'warn'},
@@ -33,11 +33,11 @@ export function OperationsHome({data, go}:Props){
     {label:'정산 미대조', count:summary.unchecked, icon:ClipboardCheck, tab:'settle', filter:'unchecked'},
   ]
   const amounts = [
-    {label:'수령 확인', amount:summary.received, color:'#14559c'},
-    {label:'연결 진행', amount:summary.active, color:'#57a6ed'},
-    {label:'후원 대기', amount:summary.waiting, color:'#9dc4dd'},
-    {label:'배정 보류', amount:summary.blocked, color:'#e8a53b'},
-    {label:'마감 잔액', amount:summary.shortfall, color:'#8893a7'},
+    {label:'수령 확인', amount:summary.received, color:'#1b64da'},
+    {label:'연결 진행', amount:summary.active, color:'#64a8ff'},
+    {label:'후원 대기', amount:summary.waiting, color:'#c9e2ff'},
+    {label:'배정 보류', amount:summary.blocked, color:'#ffa927'},
+    {label:'마감 잔액', amount:summary.shortfall, color:'#b0b8c1'},
   ]
   const rate = summary.approved ? Math.floor(1000*summary.received/summary.approved)/10 : 0
   return <div className="op-home">

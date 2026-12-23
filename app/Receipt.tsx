@@ -32,7 +32,7 @@ export function Receipt({hasData}:{hasData:boolean}){
    const response=await fetch('/api',{cache:'no-store',headers:receiptHeaders(value)})
    if(!response.ok)throw Error('조회하지 못했어요. 잠시 후 다시 확인해 주세요.')
    const data=await response.json() as {inbox:unknown[],mine:unknown[],giving:unknown[],taxi:{verified:boolean},mail:{verified:boolean;legacyKey?:boolean}}
-   if(data.mail.legacyKey)return setErr('학교 메일에 연결된 내역입니다. 학생 로그인으로 확인해 주세요.')
+   if(data.mail.legacyKey)return setErr('회원 계정에 연결된 내역입니다. 로그인해서 확인해 주세요.')
    if(!data.inbox.length&&!data.mine.length&&!data.giving.length&&!data.taxi.verified&&!data.mail.verified)return setErr('일치하는 내역을 찾지 못했습니다.')
    if(hasData&&key!==value&&!confirm('이 브라우저의 기존 조회키를 교체합니다. 현재 조회키를 따로 보관하셨나요?'))return
    saveKey(value);location.reload()
@@ -50,7 +50,7 @@ export function Receipt({hasData}:{hasData:boolean}){
   </>}
   <details open={!hasData}><summary>보관한 조회키로 내역 불러오기</summary>
    <form onSubmit={restore} className="stack">
-    <p>비회원으로 후원하거나 현장 코드로 참여할 때 보관한 조회키를 입력하세요. 학교 이메일로 인증한 내역은 학생 로그인으로 확인하세요.</p>
+    <p>비회원으로 후원하거나 현장 코드로 참여할 때 보관한 조회키를 입력하세요. 회원 내역은 로그인해서 확인하세요.</p>
     <input type="password" autoComplete="off" name="receipt" aria-label="개인 조회키" required maxLength={60} placeholder="개인 조회키 40자리"/>
     {err&&<p role="alert" className="error">{err}</p>}
     <button className="btn soft">내역 복원</button>
