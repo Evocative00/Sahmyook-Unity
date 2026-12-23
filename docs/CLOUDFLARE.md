@@ -48,7 +48,33 @@
 
 **Workers 유료 전환만으로 앱의 사진 한도가 늘어나지 않습니다.** 예를 들어 학생 500명이 각각 300KiB 사진 두 장을 동시에 올리면 영수증만 약 293MiB입니다. 사전 인증과 신청 시기를 분산하고 검토 인력을 배치하세요. 이 규모라면 별도 비공개 R2를 미리 검토합니다. 배포 설정에 `BUCKET`을 연결하면 새 파일은 R2에 저장하고 기존 D1 사진은 계속 검토·삭제할 수 있습니다. R2 비용과 구독 여부는 따로 확인합니다.
 
+## main 자동 배포
+
+기존 `samyook-donghaeng` Worker에서 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)를 연결합니다. GitHub 앱은 `Evocative00/Sahmyook-Unity`에만 설치합니다. PR 병합 외에 `main` 직접 푸시도 배포를 시작하므로 브랜치 보호를 유지합니다. 미리보기와 다른 브랜치 배포는 끕니다.
+
+| 항목 | 설정 |
+| --- | --- |
+| 운영 브랜치 / 감시 경로 | `main` / 저장소 전체 |
+| 루트 디렉터리 | `deploy` |
+| 빌드 명령 | `cd .. && node deploy/build.mjs` |
+| 배포 명령 | `cd .. && node deploy/release.mjs --publish` |
+| 빌드 환경 | Node.js 24 권장. `SKIP_DEPENDENCY_INSTALL=1`로 중복 설치 방지 가능 |
+
+빌드에서 잠금 파일로 의존성을 설치하고 배포 안전장치와 `npm run test:rehearsal`을 실행합니다. 테스트한 결과물을 그대로 사용합니다. 저장소 루트의 `wrangler.json`은 로컬 전용입니다. 빌드 환경이나 GitHub에는 운영자 키, 결제·메일 키, Firebase 설정 파일을 넣지 않습니다. 배포 토큰으로 기존 Worker의 설정과 버전을 조회하고 업로드·전환합니다.
+
+1. 현재 버전의 DB 연결과 필수 비밀 설정, 로그인 제한을 확인합니다. 현재 운영 상태가 달라졌거나 더 새 커밋이 있으면 중단합니다.
+2. 새 버전을 업로드한 뒤 설정을 재확인하고 트래픽을 전환합니다. 홈페이지, 새 JS·CSS 및 증빙 접근 차단을 확인합니다. 점검이 반복 실패하고 방금 배포한 버전이 유지된 경우에만 이전 버전으로 복구를 시도합니다.
+3. 실패 시 Cloudflare의 **Builds** 로그와 **Deployments**에서 활성 버전을 확인합니다. 필요한 경우 진행 중인 빌드를 취소하고 자동 배포를 중지한 뒤, 직전 정상 버전으로 되돌립니다. 원인을 수정하거나 변경을 되돌린 PR을 병합합니다. Worker 복구는 DB의 데이터를 되돌리지 않습니다.
+
+**DB 변경** 자동 배포는 D1 마이그레이션을 실행하지 않습니다. `db/schema.ts` 또는 `drizzle/*.sql` 변경 시 멈춥니다. 운영 담당자가 백업과 구버전 호환성을 확인하고 별도로 마이그레이션을 적용·검증한 뒤 다음 명령의 출력으로 `deploy/guards.mjs`의 스키마 검증값을 갱신합니다. 검증값은 검토한 파일을 식별하며 운영 DB의 실제 스키마를 조회하지 않습니다.
+
+```sh
+node --input-type=module -e "import {schemaHash} from './deploy/guards.mjs'; console.log(schemaHash())"
+```
+
 ## 배포자용 명령
+
+아래 수동 `npm run cloudflare:deploy`는 원격 DB 마이그레이션도 실행합니다. 자동 배포와 동시에 실행하지 않습니다.
 
 운영 비밀 폴더는 저장소 밖 `../cloudflare-private`입니다. 별도 위치는 `SYU_PRIVATE_DIR`로 지정합니다. 본인만 읽을 수 있게 만들고, 동기화·공유 폴더를 피해 암호화된 별도 백업을 준비합니다. Windows는 폴더 속성의 보안 권한을 확인합니다. 로컬 개발 폴더의 `.dev.vars`는 배포하지 않습니다.
 
