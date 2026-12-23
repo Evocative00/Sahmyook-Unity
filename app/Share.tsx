@@ -1,7 +1,7 @@
 'use client'
 import {useRef,useState} from 'react'
 import {Copy,MessageCircle,Share2,X} from 'lucide-react'
-import {siteUrl} from './data'
+import {siteUrl} from './site.mjs'
 
 const intro='삼육동행에서 삼육대 학생의 행사 교통비를 함께 나눠요. 귀가 택시 동행과 후원에 참여해 주세요.'
 type KakaoSDK={init:(key:string)=>void;isInitialized:()=>boolean;Share:{sendDefault:(payload:Record<string,unknown>)=>unknown}}

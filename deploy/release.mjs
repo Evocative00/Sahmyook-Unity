@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {stageWorker} from '../scripts/worker-stage.mjs'
-import {active,buildIdentity,checkBindings,checkHead,checkSchema,url,worker} from './guards.mjs'
+import {active,buildIdentity,checkBindings,checkHead,checkSchema,publicUrl,worker} from './guards.mjs'
 import {homeAssets,smoke} from './health.mjs'
 import {promote} from './promote.mjs'
 
@@ -35,7 +35,7 @@ const previous=current()
 const resources=inspect(previous.version)
 const db=checkBindings(resources)
 const expected=homeAssets()
-const config=stageWorker({worker,url,name:'samyook-donghaeng-free',id:db,
+const config=stageWorker({worker,url:publicUrl,name:'samyook-donghaeng-free',id:db,
   forbidden:[db,process.env.CLOUDFLARE_API_TOKEN,process.env.CF_API_TOKEN].filter(Boolean)})
 checkBindings({...resources,script_runtime:read(config)})
 wrangler(config,'deploy','--dry-run')

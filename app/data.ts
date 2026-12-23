@@ -1,4 +1,3 @@
-export const siteUrl=import.meta.env.DEV?"http://127.0.0.1:5173/":import.meta.env?.VITE_SITE_URL||"https://samyook-donghaeng.joony1024.chatgpt.site/"
 export type Config = {urgent:string;urgentId:string;responseMinutes:number;name:string; place:string; date:string; contact:string; cap:number; accepting:number; funding:number; rev:number; notice:string;requireCode:number;kakao:string;stage:string}
 export const defaults:Config = {urgent:'',urgentId:'',responseMinutes:30,name:"삼육대학교 학생총회", date:"",place:"",cap:0,contact:"", accepting:0,funding:0,rev:0,notice:"",requireCode:1,kakao:"",stage:'pre'};
 export type TripSlot={region?:string;opensAt?:number|null;closesAt?:number|null;occupancy?:number;fullTeams?:number;confirmedTeams?:number;id:string;destination:string;departure:number;state:'open'|'paused';meeting?:string;sign?:string}

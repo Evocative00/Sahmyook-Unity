@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readdirSync, readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
+import {publicSiteUrl} from '../app/site.mjs'
 
 export const worker='samyook-donghaeng'
-export const url=new URL('https://'+worker+'.joony1024.workers.dev/')
+export const workerUrl=new URL('https://'+worker+'.joony1024.workers.dev/')
+export const publicUrl=new URL(publicSiteUrl)
 export const digest=value=>createHash('sha256').update(value).digest('hex')
 
 export function schemaHash(){

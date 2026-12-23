@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
 import {readdirSync} from 'node:fs'
-import {url} from './guards.mjs'
+import {publicUrl,workerUrl} from './guards.mjs'
 
-const get=path=>fetch(new URL(path,url),{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)})
+// Probe the deployed Worker directly, independent of DNS caches for the public site.
+const get=path=>fetch(new URL(path,workerUrl),{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)})
+
+export function checkPreview(html,{allowPrevious=false}={}){
+  const tags=key=>Array.from(html.matchAll(new RegExp('<meta property="og:'+key+'" content="([^"]+)"','g')),m=>m[1])
+  const urls=tags('url')
+  const base=allowPrevious && urls[0]===workerUrl.href ? workerUrl : publicUrl
+  assert.deepEqual(urls,[base.href],'공유 미리보기 주소를 확인하세요.')
+  assert.deepEqual(tags('image'),[new URL('suya.png',base).href],'공유 미리보기 이미지 주소를 확인하세요.')
+}
 
 export function homeAssets(){
   const files=readdirSync('dist/client/_next/static',{recursive:true})
@@ -18,7 +27,9 @@ export async function smoke(expected=[]){
   const page=await get('/')
   assert.equal(page.status,200)
   const html=await page.text()
-  assert(html.includes('삼육동행') && html.includes(url.href) && html.includes('public-header'),'홈 화면 응답 오류')
+  assert(html.includes('삼육동행') && html.includes('public-header'),'홈 화면 응답 오류')
+  // The version being replaced can still advertise its workers.dev URL.
+  checkPreview(html,{allowPrevious:expected.length===0})
   for(const path of expected){
     assert(html.includes(path),'홈 화면이 새 파일을 참조하지 않습니다.')
     const asset=await get(path)

@@ -11,7 +11,8 @@ import {ReportForm} from './Dispute'
 import {DisputeDesk} from './DisputeDesk'
 import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
-import {siteUrl,phases,states,won,type Dashboard,type Config,type RecordView} from './data';
+import {siteUrl} from './site.mjs'
+import {phases,states,won,type Dashboard,type Config,type RecordView} from './data';
 import {type Run,Field,Note,RecordHead} from './Ride';
 
 function Settings({cfg,run}:{cfg:Config;run:Run}){

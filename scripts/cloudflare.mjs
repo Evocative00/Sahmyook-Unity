@@ -1,4 +1,5 @@
 import {stageWorker} from './worker-stage.mjs'
+import {publicUrl,workerUrl} from '../deploy/guards.mjs'
 // Dedicated Cloudflare Worker. No Sites identity, local R2 or development variables.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,9 +15,10 @@ const fail=message=>{throw Error(message)}
 const outside=path.relative(fs.realpathSync(root),fs.realpathSync(folder))
 if(!outside.startsWith('..'+path.sep)&&!path.isAbsolute(outside))fail('운영 파일은 저장소 바깥에 보관하세요.')
 if(!['init','prepare','deploy','rotate'].includes(action))fail('init / prepare / deploy / rotate 중 하나를 선택하세요.')
-const url=new URL(read('origin.txt'))
-const worker=url.hostname.match(/^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/)?.[1]
-if(!worker||url.protocol!=='https:'||url.href!==url.origin+'/')fail('origin.txt의 workers.dev 주소를 확인하세요.')
+const origin=new URL(read('origin.txt'))
+const worker=origin.hostname.match(/^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/)?.[1]
+if(!worker||origin.protocol!=='https:'||origin.href!==origin.origin+'/')fail('origin.txt의 workers.dev 주소를 확인하세요.')
+const url=origin.href===workerUrl.href ? publicUrl : origin
 const id=read('db-id.txt')
 if(!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)||id.startsWith('00000000-'))fail('원격 D1 ID가 필요합니다.')
 const name='samyook-donghaeng-free'
