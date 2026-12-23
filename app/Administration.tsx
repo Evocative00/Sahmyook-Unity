@@ -5,6 +5,9 @@ import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
 import {Alerts,matchStatus} from './Alerts'
 import './operations.css'
+import {OperationsHome} from './OperationsHome'
+import {Settlement} from './Settlement'
+import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
 import {siteUrl,phases,states,won,showCode,type Dashboard,type Config,type RecordView} from './data';
 import {type Run,Field,Note,RecordHead} from './Ride';
@@ -108,22 +111,49 @@ function Review({r,run,now}:{r:RecordView,run:Run,now:number}){
  </article>
 }
 export function Administration({data:d,run}:{data:Dashboard;run:Run}){
- const [tab,select]=useState('settings'),[filter,setFilter]=useState('');
+ const [tab,select]=useState('overview'),[filter,setFilter]=useState(''),[query,setQuery]=useState('')
+ const [reviewPage,paginate]=useState(1)
+ const pending=d.queue.filter(r=>r.state==='pending').length
+ const checks=totals(d.queue.map(ledger))
+ const tabs:[string,string,number?][]=[
+  ['overview','운영 현황'],['review','신청 관리',pending],['settle','정산 관리',checks.unchecked],
+  ['mail','학생 인증',d.enrollment.queue?.filter(e=>e.state==='pending').length],['taxi','택시 동행'],
+  ['codes','현장 코드'],['settings','행사 설정'],['end','마감 관리']
+ ]
+ const go=(key:string,value='',id='')=>{
+  select(key);setFilter(value);setQuery(id);paginate(1)
+  window.scrollTo(0,0)
+ }
+ const choose=(option:string)=>{setFilter(option);paginate(1)}
  const rows=d.queue.filter(r=>{
+  if(!matchesId(r,query))return false
   if(filter==='soon'||filter==='late')return (r.parts?.length?r.parts:[r]).some(p=>matchStatus(p,d.serverNow)[filter])
+  if(filter==='ready')return ledger(r).waiting>0
   return !filter||r.state===filter||r.parts?.some(p=>p.state===filter)
  })
- return <><Alerts data={d} run={run}/><div className="tabs">{[['settings','행사 설정'],['mail','학생 인증 ('+(d.enrollment.queue?.filter(e=>e.state==='pending').length||0)+')'],['codes','현장 코드'],['taxi','택시 동행'],['review','신청 관리 ('+d.queue.filter(r=>r.state==='pending').length+')'],['end','마감 관리']].map(([k,v])=><button aria-pressed={tab===k} key={k} onClick={()=>select(k)}>{v}</button>)}</div>
+ const pages=Math.max(1,Math.ceil(rows.length/20)),current=Math.min(pages,reviewPage)
+ return <><Alerts data={d} run={run}/>
+ <div className="tabs op-tabs">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
+ {tab==='overview'&&<OperationsHome data={d} go={go}/>}
+ {tab==='settle'&&<Settlement key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
+ <div className="op-narrow">
  {tab==='settings'&&<Settings key={d.config.rev} cfg={d.config} run={run}/>}
  {tab==='mail'&&<div className="stack"><EnrollmentReview data={d} run={run}/><MailManager data={d} run={run}/></div>}
  {tab==='codes'&&<TicketList data={d} run={run}/>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
- {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={setFilter}/><div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">전체 상태</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={choose}/>
+ <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ <input type="search" aria-label="신청 번호 검색" placeholder="신청·연결·택시 정산 번호 검색" value={query} onChange={e=>{setQuery(e.target.value);paginate(1)}}/>
  {!rows.length&&<div className="box">해당하는 신청이 없습니다.</div>}
- {rows.map(r=><Review key={r.id+r.rev} r={r} run={run} now={d.serverNow}/>)}</section>}
- {tab==='end'&&<section className="box stack"><h2>마감 후 개인정보 삭제</h2><p>수령 확인 {d.stats.done}건 · 총 {won(d.stats.total)}</p><Note>학생 인증과 양쪽 접수를 닫고 학적 검토를 모두 마친 뒤 택시 동행 회차를 모두 종료한 다음, 모든 진행 건과 이의 신청을 처리한 뒤 사용하세요. 개인 조회키 연결, 메일 인증 기록, 코드, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
- <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
+ {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev} r={r} run={run} now={d.serverNow}/>)}
+ {pages>1&&<div className="row"><button className="btn soft" type="button" disabled={current===1} onClick={()=>paginate(current-1)}>이전</button><span>{current} / {pages} 페이지</span><button className="btn soft" type="button" disabled={current===pages} onClick={()=>paginate(current+1)}>다음</button></div>}</section>}
+ {tab==='end'&&<section className="box stack"><h2>마감 후 개인정보 삭제</h2><p>누적 수령 확인 {d.stats.done}건 · 총 {won(d.stats.total)}</p>
+ <div className="total"><span>미대조 {checks.unchecked}건 · {won(checks.uncheckedAmount)}{checks.mismatch>0?' · 금액 불일치 '+checks.mismatch+'건':''}</span>
+ <button className="link" type="button" onClick={()=>go('settle')}>정산 확인 및 엑셀 다운로드</button></div>
+ <p>삭제하면 신청별 정산과 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
+ <Note>학생 인증과 양쪽 접수를 닫고 학적 검토를 모두 마친 뒤 택시 동행 회차를 모두 종료한 다음, 모든 진행 건과 이의 신청을 처리한 뒤 사용하세요. 개인 조회키 연결, 메일 인증 기록, 코드, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
+ <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>
  <button className="btn danger soft" disabled={!!(d.config.accepting||d.config.funding)}>개인별 정보 삭제</button></form></section>}
- </>
+ </div></>
 }

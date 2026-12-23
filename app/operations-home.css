@@ -1,0 +1,114 @@
+.op-home {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+  --op-pad: clamp(18px, 3vw, 26px);
+}
+.op-home .box {padding: var(--op-pad)}
+.op-home .row {gap: 4px 12px}
+.op-event {
+  padding: 14px var(--op-pad) 12px;
+  background: linear-gradient(115deg, var(--navy), #174e88);
+  border-radius: 19px;
+  color: white;
+}
+.op-event button, .op-grid span, .op-funds dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .925rem;
+}
+.op-event button {min-height: 44px; font-weight: 600; border-radius: 7px}
+.op-event button:hover {text-decoration: underline; text-underline-offset: 4px}
+.op-event button:focus-visible {outline-color: var(--gold)}
+.op-stage {color: var(--gold); font-weight: 700; font-size: .95rem}
+.op-event h2 {font-size: 1.46rem; margin: 0 0 17px}
+.op-channels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  border-top: 1px solid #ffffff40;
+  padding-top: 5px;
+}
+.op-channels button {color: #dceaff}
+.op-channels b {color: #fff}
+.op-channels b[data-open=true] {color: var(--gold)}
+.op-grid {
+  margin: 16px 0 12px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.op-grid button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 15px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--muted);
+  background: #f3f6f9;
+  text-align: left;
+  font-weight: 600;
+}
+.op-grid button[data-tone=open] {background: var(--mint); color: var(--green)}
+.op-grid button[data-tone=danger] {background: #fff0ec; color: #923729}
+.op-grid button[data-tone=warn] {background: #fff5d9; color: #775006}
+.op-grid button:hover {border-color: currentColor}
+.op-grid strong {font-size: 1.25rem}
+.op-funds .link {font-size: .925rem; padding-inline: 0}
+.op-progress {margin: 14px 0}
+.op-progress strong {
+  display: block;
+  font-size: clamp(1.35rem, 3.5vw, 1.75rem);
+  margin-top: 2px;
+}
+.op-progress div:first-child strong {color: var(--green)}
+.op-progress div:last-child {text-align: right; margin-left: auto}
+.op-breakdown {
+  display: flex;
+  border-radius: 8px;
+  height: 14px;
+  background: #e7edf4;
+  overflow: hidden;
+}
+.op-funds dl {
+  margin: 15px 0 12px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.op-funds dt {color: var(--muted)}
+.op-funds i {width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0}
+.op-funds dd {margin: 2px 0 0; font-weight: 700}
+.op-reconcile {border-top: 1px solid var(--line); margin-top: 19px; padding-top: 18px}
+.op-reconcile b {color: var(--green); margin-left: 6px}
+.op-reconcile button {font-size: .96rem; padding-inline: 16px}
+@media(max-width: 760px) {
+  .op-grid button {flex-direction: column; align-items: start; padding: 12px}
+  .op-funds dl {gap: 5px; grid-template-columns: 1fr}
+  .op-funds dl div {display: flex; justify-content: space-between; gap: 12px}
+  .op-funds dd {margin: 0; text-align: right}
+}
+@media(max-width: 610px) {
+  .op-event {border-radius: 16px}
+  .op-event h2 {font-size: 1.26rem}
+  .op-channels, .op-grid {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))}
+  .op-grid {gap: 8px}
+  .op-grid button {padding: 12px 10px}
+  .op-grid span {font-size: .88rem; line-height: 1.4}
+  .op-grid strong {font-size: 1.18rem}
+  .op-reconcile .btn {width: 100%; margin-top: 10px}
+}
+@media(max-width: 420px) {
+  .op-grid svg, .op-channels svg {display: none}
+  .op-channels button {font-size: .88rem; gap: 4px}
+}
+@media(max-width: 345px) {
+  .op-grid {grid-template-columns: minmax(0, 1fr)}
+  .op-grid button {flex-direction: row; align-items: center}
+}
