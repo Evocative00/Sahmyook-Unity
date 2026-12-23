@@ -109,7 +109,10 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
  }
  return <fieldset disabled={busy} className="stack">
   {token?<><h2>메일의 인증 링크를 열어 주세요</h2>
-   <p>{email}에서 링크를 열고 Firebase 화면에서 확인을 마치세요. 이 브라우저로 돌아와 아래 버튼을 누르세요. 이 화면을 닫았다면 다시 로그인하면 됩니다.</p>
+   <p>{email}로 받은 가장 최근 메일의 링크를 열어 인증하세요. 완료 후 이 화면으로 돌아오세요. 창을 닫았다면 다시 로그인하면 됩니다.</p>
+   <Note>오류가 뜨면 메일의 링크를 우클릭하거나 길게 눌러 주소를 복사하세요. 아래 화면에 붙여넣고 ‘링크 확인’ → ‘학교 이메일 확인하기’를 누르세요. 링크는 공유하지 마세요.</Note>
+   <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">인증 링크 직접 붙여넣기</a>
+   <p className="small">메일이 없으면 Outlook의 정크 메일함도 확인하세요. 직접 요청한 삼육동행 메일은 ‘정크 메일 아님’으로 표시하세요. 링크가 만료됐다면 아래에서 새 메일을 받으세요.</p>
    <button className="btn main" onClick={()=>handle(()=>complete(token))}>메일 확인 후 계속하기</button>
    <div className="row"><button className="link" onClick={()=>show('login')}>다시 로그인</button><button className="link" disabled={seconds>0} onClick={()=>handle(()=>send(token))}>인증 메일 다시 받기{seconds?' ('+seconds+'초)':''}</button></div>
   </>:<form className="stack" method="post" onSubmit={submit}>
@@ -143,6 +146,7 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
   <section className="box stack verify">
    <div className="mail-emblem"><MailCheck/></div>
    {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login} apiKey={d.mail.apiKey} open={d.mail.open} login={login} run={run}/>:<><h2>지금은 학교 메일 로그인을 이용할 수 없어요</h2><p>운영자에게 문의하거나 행사장에서 현장 코드를 받으세요.</p></>}
+   {d.mail.apiKey&&<details><summary>인증이나 비밀번호 재설정 링크가 안 열리나요?</summary><p>최신 메일의 링크 주소를 복사해 <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으세요. 만료된 경우 새 메일을 요청하세요.</p></details>}
    <p className="small">회원 내역은 로그인 후 마이페이지에서 볼 수 있어요. 비회원으로 참여했다면 <a href="#me">마이페이지에서 개인 조회키로 내역을 복원하세요.</a></p>
   </section>
   <section className="box guide">
@@ -179,7 +183,7 @@ export function MailManager({data:d,run}:Props){
   <section className="box stack">
    <h2>{m.connected?'Firebase 프로젝트 변경':'Firebase 연결하기'}</h2>
    <p>1. <a className="mail-doc" href="https://console.firebase.google.com/" target="_blank" rel="noreferrer">Firebase 콘솔</a>에서 행사 전용 프로젝트와 웹 앱을 만들고, Authentication → Sign-in method에서 이메일/비밀번호를 켜세요.</p>
-   <p>2. 이메일 인증과 비밀번호 재설정에는 Firebase의 기본 링크를 사용합니다. 학생이 메일에서 확인한 뒤 원래 브라우저로 돌아오도록 안내하세요.</p>
+   <p>2. 메일의 인증 링크에서 확인을 마친 뒤 원래 브라우저로 돌아오도록 안내하세요. 독립 배포 시 Firebase 이메일 작업 URL도 확인하세요.</p>
    <p>3. 프로젝트 설정에서 웹 앱의 <b>apiKey</b> 값만 입력하세요. 연결한 키는 회원 로그인에 사용되며 브라우저에 공개됩니다. 서비스 계정이나 비공개 키는 절대 입력하지 마세요.</p>
    <form onSubmit={save} className="stack" autoComplete="off">
     <Field label="Firebase 웹 API 키"><input name="apiKey" autoComplete="off" spellCheck={false} placeholder="웹 앱 구성의 apiKey" required maxLength={60}/></Field>

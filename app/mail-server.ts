@@ -58,6 +58,11 @@ function provider(cfg:Config):Provider|null{
  const [prefix,project,apiKey,...more]=cfg.secret.split(':')
  return prefix==='firebase-v1'&&projectId.test(project)&&webKey.test(apiKey)&&!more.length?{apiKey,project}:null
 }
+// Only the public web configuration used for sign-in is sent to the action page.
+export async function emailActionProject(){
+ const row=await saved()
+ return row&&keyReady()?provider(row):null
+}
 export async function mailState(user:string|null,admin:boolean):Promise<MailState>{
  const cfg=await config(),p=provider(cfg)
  const open=!!(p&&cfg.enabled&&keyReady())
