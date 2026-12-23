@@ -1,0 +1,57 @@
+# 삼육동행 독립 서버 운영 안내
+
+[참여자 홈페이지](https://samyook-donghaeng.joony1024.workers.dev/)와 [운영자 로그인](https://samyook-donghaeng.joony1024.workers.dev/admin)은 같은 Cloudflare Worker를 사용합니다. 이전 Sites의 신청, 증빙, 세션, 행사 설정은 자동으로 복사되지 않습니다. Firebase 프로젝트를 공유해도 새 D1의 학생 등록·학적 검토 이력은 별개입니다. 비회원 조회키도 이전 서버 기록을 불러오지 않습니다.
+
+## 행사 전에 할 일
+
+1. 본인 PC에서 운영자 키 파일의 한 줄을 복사해 `/admin`에 입력합니다. 주소를 즐겨찾기에 저장해 두고 키는 다른 사람이나 채팅, URL, 저장소에 공유하지 않습니다. 키를 아는 사람은 운영자가 될 수 있습니다.
+2. 행사의 날짜, 장소, 지원 상한, 문의처, 신청 기준, 택시 회차를 저장하고 송금 정보 보호 설정이 정상인지 확인합니다. 운영자 키와 학생 로그인은 분리됩니다. 후원자는 회원가입이 필요 없습니다.
+3. **학생 인증**에서 Firebase 연결을 확인합니다. 새 환경은 사전 인증, 교통비 신청, 후원 접수를 닫고 시작합니다. 사전 인증만 먼저 열 수 있습니다. 본인 학교 메일로 인증 링크 수신과 다른 기기 로그인을 확인하고 학적 검토를 진행합니다. 메일 소유만으로 재학 여부가 확정되지는 않습니다.
+4. 홈페이지 공유 주소가 새 도메인인지 확인합니다. 카카오톡 SDK 공유를 사용하려면 카카오 개발자 콘솔에 새 웹 도메인을 등록하고 운영 화면에서 JavaScript 키를 설정합니다. 설정 전에는 공유 메뉴와 링크 복사를 사용합니다.
+5. [행사 체크리스트](EVENT_CHECK.md)를 마친 뒤 접수 창구를 한 곳만 엽니다. 개인 정보 처리 안내, 문의처, 증빙 보관 기간과 송금·분쟁 처리 방침을 확정합니다. 기존 사이트에서 진행 중인 건이 있다면 기존 창구에서 별도로 마무리합니다.
+6. 행사 종료 후 새 신청과 후원부터 닫습니다. 남아 있는 이체·수령 확인 및 이의 처리를 마무리하고 정산표를 내려받아 대조합니다. 개인정보 정리와 요금제 복귀는 별도 작업입니다.
+
+## 운영자 로그인 관리
+
+- 서버는 임의로 생성한 256비트 운영자 키의 SHA-256 해시를 Cloudflare Secret으로 보관합니다. 운영자 키는 브라우저 저장소에 기록하지 않습니다. 로그인 성공 후 HTTPS 전용 HttpOnly 쿠키가 발급되고, D1에는 세션의 변환값과 만료 시각만 기록됩니다. 세션은 6시간 후 만료됩니다. 공용 PC에서는 사용을 피하고 작업 후 로그아웃하세요.
+- 로그인 시도는 Cloudflare 처리 위치별로 같은 IP에서 60초에 8번까지 허용합니다. 반복 시도 제한 안내가 뜨면 1분 후 다시 시도합니다.
+- 로그인 키만 잃어버렸거나 노출됐다면 배포자가 **연결된 계정과 대상 이름을 먼저 확인**하고 `node scripts/cloudflare.mjs rotate`를 실행합니다. 현재 운영자 키가 바뀌고 이전 세션이 무효화됩니다. 이 작업이 중단됐다면 `next-owner-key.txt`와 Cloudflare 반영 여부를 대조하고 복구한 뒤 재시도합니다. `PAYMENT_KEY`와 `MAIL_KEY`를 바꾸면 기존 송금 정보 복구와 계정 연결이 어려워집니다.
+- 팀원은 [로컬 실행 안내](LOCAL_SETUP.md)로 개발합니다. Cloudflare 접근권이나 운영 비밀값을 공유할 필요가 없습니다. 운영 배포는 코드 리뷰를 마친 버전에서만 진행합니다.
+
+## 무료 운영과 행사 기간 전환
+
+배포 명령은 요금제를 변경하지 않습니다. 행사 날짜를 저장해도 자동 결제나 자동 해지는 일어나지 않습니다.
+
+| 시기 | 운영자가 확인할 내용 |
+| --- | --- |
+| 평소 | [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/)는 하루 동적 요청 10만 회와 요청당 CPU 10ms가 기준입니다. [D1 무료](https://developers.cloudflare.com/d1/platform/pricing/)는 하루 500만 행 읽기와 10만 행 쓰기가 기준입니다. 무료 한도를 넘으면 요청이 실패할 수 있습니다. |
+| 행사 직전 | 계정의 Workers 사용량과 행사 예상 인원을 비교합니다. 전환할 때는 [Cloudflare 대시보드](https://dash.cloudflare.com/)에서 대상 계정의 Workers Paid 금액, 다음 갱신일, 포함 사용량과 초과 요금을 확인합니다. 월 기본료는 최소 5달러이고 계정 단위로 적용됩니다. 실제 결제 후에도 앱에서 접수 스위치를 직접 열어야 합니다. |
+| 행사 후 | [결제 및 구독 관리](https://developers.cloudflare.com/billing/manage/cancel-subscription/)에서 다음 갱신 시각보다 최소 24시간 먼저 유료 구독 해지 또는 무료 전환을 신청합니다. 일반적으로 결제 주기가 끝날 때 반영되며 사용하지 않은 기간은 환불되지 않습니다. 적용일과 무료 복귀 상태를 확인합니다. |
+
+무료 배포는 R2를 신청하지 않습니다. [D1 데이터베이스 한도](https://developers.cloudflare.com/d1/platform/limits/)가 무료 기준 500MB이므로 검토 대기 학적 사진과 영수증을 합해 256MiB까지만 받습니다. 사진마다 최소 4KiB로 계산합니다. 공간 부족 시 신청과 사진을 한꺼번에 취소합니다. 사진 검토와 삭제를 미루지 말고 대시보드에서 전체 DB 크기도 확인합니다. [D1 복구 기록](https://developers.cloudflare.com/d1/reference/time-travel/)은 삭제 후에도 무료 최대 7일, 유료 최대 30일 남을 수 있습니다.
+
+**Workers 유료 전환만으로 앱의 사진 한도가 늘어나지 않습니다.** 예를 들어 학생 500명이 각각 300KiB 사진 두 장을 동시에 올리면 영수증만 약 293MiB입니다. 사전 인증과 신청 시기를 분산하고 검토 인력을 배치하세요. 이 규모라면 별도 비공개 R2를 미리 검토합니다. 배포 설정에 `BUCKET`을 연결하면 새 파일은 R2에 저장하고 기존 D1 사진은 계속 검토·삭제할 수 있습니다. R2 비용과 구독 여부는 따로 확인합니다.
+
+## 배포자용 명령
+
+운영 비밀 폴더는 저장소 밖 `../cloudflare-private`입니다. 별도 위치는 `SYU_PRIVATE_DIR`로 지정합니다. 본인만 읽을 수 있게 만들고, 동기화·공유 폴더를 피해 암호화된 별도 백업을 준비합니다. Windows는 폴더 속성의 보안 권한을 확인합니다. 로컬 개발 폴더의 `.dev.vars`는 배포하지 않습니다.
+
+**기존 독립 서버를 업데이트할 때** 다음 명령을 순서대로 사용합니다.
+
+```sh
+npm ci
+npx wrangler whoami
+npm run test:rehearsal
+npm run cloudflare:prepare
+npm run cloudflare:deploy
+```
+
+`prepare`는 빌드와 업로드 전 검사를 실행합니다. `deploy`는 원격 비밀값의 이름을 확인하고 미적용 SQL을 적용한 뒤 Worker를 갱신합니다. 기존 키는 덮어쓰지 않습니다. 운영 중 스키마를 바꾸기 전에는 복구 지점과 이전 버전 호환성을 확인합니다. Worker 롤백만으로 DB가 되돌아가지는 않습니다.
+
+**새 환경을 최초 한 번 구축하는 경우에만** 아래 순서를 적용합니다. 기존 서버에서 재초기화하지 않습니다.
+
+1. `npx wrangler login --scopes account:read user:read workers_scripts:write d1:write`로 연결하고 계정, workers.dev 하위 도메인, Worker 이름의 미사용 여부를 확인합니다.
+2. `npx wrangler d1 create samyook-donghaeng-free --location apac`으로 전용 D1을 만듭니다. 보관 폴더의 `db-id.txt`에 새 ID, `origin.txt`에 `https://작업자이름.계정이름.workers.dev` 형식의 실제 영문 주소를 넣습니다.
+3. 학생 인증을 미리 연결할 경우 해당 폴더에 `firebase-web.json`을 만들고 Firebase 웹 앱의 `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_KEY` 두 필드만 JSON 객체에 지정합니다. 서비스 계정 키를 쓰지 않습니다.
+4. `node scripts/cloudflare.mjs init`은 `owner-key.txt`와 `worker-secrets.json`을 로컬에 생성합니다. 원격에는 서버용 값만 [Wrangler의 비밀 설정](https://developers.cloudflare.com/workers/configuration/secrets/)으로 전달합니다. `TRUST_SITES_AUTH`는 설정하지 않습니다.
+5. 테스트와 `npm run cloudflare:prepare`를 통과한 뒤 **빈 신규 Worker에만** `npm run cloudflare:deploy -- --first`를 실행합니다. 공개 화면과 `/admin`, 로그아웃, 접수 닫힘과 Firebase 연결을 점검합니다. 실서버에 모의 신청을 넣지 않습니다.

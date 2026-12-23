@@ -1,16 +1,32 @@
 'use client'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {Bell,X} from 'lucide-react'
-import type {Dashboard} from './data'
+import type {Dashboard,RecordView} from './data'
 import type {Run} from './Ride'
+
+export function matchStatus(r:RecordView,now:number){
+ const remaining=r.state==='offered'&&r.expiresAt?Math.max(0,r.expiresAt-now):null
+ const elapsed=Math.max(0,now-r.changed)
+ const soon=remaining!==null&&remaining>0&&remaining<=5*60000
+ const late=(r.state==='authorized'||r.state==='sent')&&elapsed>=30*60000
+ return {remaining,elapsed,soon,late}
+}
 
 function activeEvents(d:Dashboard){
  const events=new Map<string,string>()
  for(const r of d.queue){
   if(r.state==='pending')events.set('fare:'+r.id,'교통비 신청')
-  const disputes=r.parts?.filter(p=>p.state==='hold')||[]
-  for(const p of disputes)events.set('part:'+r.id+':'+p.id,'입금 문제 신고')
-  if(!disputes.length&&r.state==='hold')events.set('hold:'+r.id,'입금 문제 신고')
+  for(const p of r.parts?.length?r.parts:[r]){
+   const id=r.id+'/'+p.id
+   const {soon,late}=matchStatus(p,d.serverNow)
+   if(p.state==='offered'||(p.parent&&['authorized','sent'].includes(p.state)))events.set('match:'+id,'새 후원 연결')
+   if(soon)events.set('soon:'+id,'동의 만료 임박')
+   if(late)events.set('late:'+p.state+':'+id,p.state==='sent'?'수령 확인 30분 경과':'송금 대기 30분 경과')
+   if(p.state==='hold')events.set('hold:'+id,'입금 문제 신고')
+  }
+ }
+ for(const c of d.disputes||[]){
+  if(!c.closed&&(c.studentAt||c.donorAt))events.set('answers:'+c.id+':'+c.studentAt+':'+c.donorAt,'신고 답변 도착')
  }
  for(const row of d.enrollment.queue||[]){
   if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,'학적 검토 요청')
@@ -22,7 +38,7 @@ function activeEvents(d:Dashboard){
 }
 
 export function Alerts({data,run}:{data:Dashboard;run:Run}){
- const previous=useRef<Map<string,string>|null>(null)
+ const previous=useRef<{events:Map<string,string>;expired:number}|null>(null)
  const [notice,setNotice]=useState('')
  const [desktop,setDesktop]=useState(false)
  const [info,setInfo]=useState('')
@@ -31,10 +47,12 @@ export function Alerts({data,run}:{data:Dashboard;run:Run}){
   if(!data.admin){previous.current=null;return}
   const before=previous.current
   const next=activeEvents(data)
-  previous.current=next
+  const expired=data.matchOps?.expired??0
+  previous.current={events:next,expired}
   if(!before)return
   const counts=new Map<string,number>()
-  for(const [id,label] of next)if(!before.has(id))counts.set(label,(counts.get(label)||0)+1)
+  for(const [id,label] of next)if(!before.events.has(id))counts.set(label,(counts.get(label)||0)+1)
+  if(expired>before.expired)counts.set('미동의 연결 자동 해제',expired-before.expired)
   if(!counts.size)return
   const line=[...counts].map(([label,n])=>label+' '+n+'건').join(' · ')
   setNotice(line)
@@ -80,7 +98,7 @@ export function Alerts({data,run}:{data:Dashboard;run:Run}){
    <summary>운영 알림 설정　<span className="small" style={{display:'inline'}}>화면 알림 켜짐{desktop?' · 브라우저 켜짐':''}{data.alerts?' · Discord 연결됨':''}</span></summary>
    <div className="box stack" style={{marginTop:8}}>
     <h3>운영자 화면 알림</h3>
-    <p className="small">이 화면을 열어 두면 교통비 신청, 학적 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
+    <p className="small">이 화면에서 교통비 신청, 학적 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 새 후원 연결과 학생 동의 만료 5분 전, 미동의 자동 해제, 송금·수령 확인 30분 경과도 화면과 브라우저에서 알립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
     <button type="button" className="btn soft" aria-pressed={desktop} onClick={toggle}><Bell/>{desktop?'브라우저 알림 끄기':'이 탭에서 브라우저 알림 켜기'}</button>
     {info&&<span className="small" role="status">{info}</span>}
     <div className="row"><h3>Discord 알림 선택 설정</h3><span className={'tag '+(data.alerts?'':'off')}>{data.alerts?'연결됨':'미연결'}</span></div>

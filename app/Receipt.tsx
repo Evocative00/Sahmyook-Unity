@@ -11,8 +11,8 @@ function saveKey(key:string){
  try{localStorage.setItem(storageKey,key);if(storedKey()!==key)throw Error()}
  catch{throw Error('브라우저 저장소에 접근할 수 없어요. 일반 브라우저에서 열어 주세요.')}
 }
-export function readKey(issue=false){
- const key=storedKey()
+export function readKey(issue=false,retired=false){
+ const key=retired?'':storedKey()
  if(key||!issue)return key
  const value=Array.from(crypto.getRandomValues(new Uint8Array(20)),n=>n.toString(16).padStart(2,'0')).join('')
  saveKey(value)
@@ -31,15 +31,16 @@ export function Receipt({hasData}:{hasData:boolean}){
   try{
    const response=await fetch('/api',{cache:'no-store',headers:receiptHeaders(value)})
    if(!response.ok)throw Error('조회하지 못했어요. 잠시 후 다시 확인해 주세요.')
-   const data=await response.json() as {mine:unknown[],giving:unknown[],taxi:{verified:boolean},mail:{verified:boolean}}
-   if(!data.mine.length&&!data.giving.length&&!data.taxi.verified&&!data.mail.verified)return setErr('일치하는 내역을 찾지 못했습니다.')
+   const data=await response.json() as {inbox:unknown[],mine:unknown[],giving:unknown[],taxi:{verified:boolean},mail:{verified:boolean;legacyKey?:boolean}}
+   if(data.mail.legacyKey)return setErr('학교 메일에 연결된 내역입니다. 학생 로그인으로 확인해 주세요.')
+   if(!data.inbox.length&&!data.mine.length&&!data.giving.length&&!data.taxi.verified&&!data.mail.verified)return setErr('일치하는 내역을 찾지 못했습니다.')
    if(hasData&&key!==value&&!confirm('이 브라우저의 기존 조회키를 교체합니다. 현재 조회키를 따로 보관하셨나요?'))return
    saveKey(value);location.reload()
   }catch(ex){setErr((ex as Error).message)}
  }
  const pretty=key.match(/.{5}/g)?.join('-').toUpperCase()
  return <section className="box personal-key">
-  <h2><KeyRound size={21}/> 내역 보관과 복원</h2>
+  <h2><KeyRound size={21}/> 비회원 내역 보관과 복원</h2>
   {key&&hasData&&<>
    <p>다른 기기에서도 보려면 개인 조회키를 따로 보관하세요. 키를 아는 사람은 내 내역과 송금 정보를 볼 수 있어요. 운영자에게도 알려 주지 마세요.</p>
    <div className="row"><button className="link" onClick={()=>reveal(!show)}>{show?'조회키 숨기기':'개인 조회키 보기'}</button>
@@ -49,7 +50,7 @@ export function Receipt({hasData}:{hasData:boolean}){
   </>}
   <details open={!hasData}><summary>보관한 조회키로 내역 불러오기</summary>
    <form onSubmit={restore} className="stack">
-    <p>이전에 사용한 기기에서 복사한 키를 입력하세요. 새 로그인은 필요 없어요.</p>
+    <p>비회원으로 후원하거나 현장 코드로 참여할 때 보관한 조회키를 입력하세요. 학교 이메일로 인증한 내역은 학생 로그인으로 확인하세요.</p>
     <input type="password" autoComplete="off" name="receipt" aria-label="개인 조회키" required maxLength={60} placeholder="개인 조회키 40자리"/>
     {err&&<p role="alert" className="error">{err}</p>}
     <button className="btn soft">내역 복원</button>

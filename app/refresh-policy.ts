@@ -1,0 +1,41 @@
+import type {Dashboard,RecordView} from './data'
+
+const liveScreens=new Set(['apply','give','funding','taxi','me','verify'])
+const liveStates=new Set(['pending','ready','offered','authorized','sent','hold'])
+
+export function hasLiveActivity(data:Dashboard){
+ const ongoing=(r:RecordView)=>liveStates.has(r.state)||r.parts?.some(p=>liveStates.has(p.state))
+ return data.enrollment.state==='pending'||!!data.taxi.current||
+  data.mine.some(ongoing)||data.giving.some(ongoing)||
+  !!data.disputes?.some(r=>r.state==='open'||r.state==='review')
+}
+
+type Context={page:string;operator:boolean;active:boolean;notifications:boolean;hidden:boolean;loading:boolean}
+export function refreshDelay({page,operator,active,notifications,hidden,loading}:Context){
+ if(operator)return 5000
+ if(active||notifications)return 15000
+ if(hidden)return 0
+ return loading||liveScreens.has(page)?15000:60000
+}
+
+// Share concurrent reads. A mutation or an identity change invalidates the old snapshot.
+export function refreshGate<T>(){
+ let current:{controller:AbortController;promise:Promise<T>}|undefined
+ return {
+  request(load:(signal:AbortSignal)=>Promise<T>){
+   if(current)return current.promise
+   const controller=new AbortController()
+   const timer=setTimeout(()=>controller.abort(),15000)
+   const promise=load(controller.signal).finally(()=>{
+    clearTimeout(timer)
+    if(current?.controller===controller)current=undefined
+   })
+   current={controller,promise}
+   return promise
+  },
+  cancel(){
+   current?.controller.abort()
+   current=undefined
+  }
+ }
+}

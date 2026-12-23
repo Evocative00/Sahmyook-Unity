@@ -1,0 +1,133 @@
+'use client'
+import {useEffect,useRef,useState} from 'react'
+import {Bell,BellRing,CheckCheck,ChevronRight,Clock3,X} from 'lucide-react'
+import {showCode,won,type Dashboard,type RideNotice} from './data'
+import type {Run} from './Ride'
+import {storedKey} from './Receipt'
+import {currentLogin} from './student-session'
+import './inbox.css'
+
+const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+function label(n:RideNotice,current?:string){
+ const student=n.role==='student'
+ switch(n.kind){
+  case 'approved':return '교통비 신청이 승인됐어요'
+  case 'rejected':return '신청이 반려됐어요. 사유를 확인해 주세요'
+  case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택하세요':'후원자가 연결됐어요'):'학생에게 동의를 요청했어요'
+  case 'accepted':return student?'후원에 동의했어요':current==='authorized'?'학생이 동의했어요. 송금 내역을 먼저 확인하세요':'학생이 후원에 동의했어요'
+  case 'sent':return student?(current==='sent'?'송금 알림이 왔어요. 입금을 확인해 주세요':'후원자가 송금 사실을 알렸어요'):'학생에게 송금 사실을 알렸어요'
+  case 'received':return student?'수령 확인이 완료됐어요':'학생이 수령을 확인했어요'
+  case 'reported':return '신고가 접수됐어요. 이체를 멈추고 내역을 확인하세요'
+  case 'reviewing':return '운영자가 신고 검토를 시작했어요'
+  case 'answered':return '신고 건에 거래 확인 답변이 등록됐어요'
+  case 'released':return '후원 연결이 해제됐어요'
+  case 'resolved':return '운영진이 확인 요청을 처리했어요'
+  case 'expired':return '동의 시간이 지나 연결이 종료됐어요'
+  case 'reminder':return '학생 동의 마감 5분 전 알림'
+ }
+}
+const identity=()=>currentLogin()?.session||storedKey()
+type Props={data:Dashboard;run:Run;onOpenRecord:(n:RideNotice)=>void;onNotifications:(enabled:boolean)=>void}
+export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
+ const dialog=useRef<HTMLDialogElement>(null)
+ const active=useRef<Notification|null>(null)
+ const generation=useRef(0)
+ const previous=useRef<{owner:string;time:number;ids:Set<string>}|null>(null)
+ const [enabled,enable]=useState(false)
+ const [requesting,request]=useState(false)
+ const [hint,tell]=useState('')
+ const [saving,save]=useState(false)
+ const [error,fail]=useState('')
+ const notices=(data.inbox||[]).slice(0,40)
+ const unread=notices.filter(n=>!n.read)
+ const states=new Map([...data.giving,...data.mine,...data.mine.flatMap(r=>r.parts||[])].map(r=>[r.id,r.state]))
+ const prompt=unread.find(n=>n.kind==='reminder'&&states.get(n.ref)==='offered')
+ function open(){if(!dialog.current?.open)dialog.current?.showModal()}
+ function stop(){active.current?.close();active.current=null}
+ useEffect(()=>()=>{generation.current++;stop()},[])
+ useEffect(()=>{
+  onNotifications(enabled)
+  return()=>onNotifications(false)
+ },[enabled,onNotifications])
+ useEffect(()=>{
+  const owner=identity(),prev=previous.current
+  if(prev&&(prev.owner!==owner||!data.serverNow)){
+   generation.current++;stop();enable(false);tell('');fail('');dialog.current?.close()
+  }
+  // Do not replay history on mount, account changes, or reconnect.
+  if(!data.serverNow){previous.current=null;return}
+  const entries=data.inbox||[]
+  previous.current={owner,time:data.serverNow,ids:new Set(entries.map(n=>n.id))}
+  if(!enabled||!prev||prev.owner!==owner||!owner)return
+  if(!entries.some(n=>!n.read&&!prev.ids.has(n.id)&&n.at>=prev.time))return
+  try{
+   stop()
+   const message=new Notification('삼육동행',{body:'새 알림이 도착했어요. 알림함을 확인해 주세요.'})
+   message.onclick=()=>{
+    if(active.current===message&&identity()===owner){window.focus();open()}
+    message.close()
+   }
+   active.current=message
+  }catch{enable(false);tell('이 환경에서는 브라우저 알림을 표시할 수 없어요. 알림함을 이용해 주세요.')}
+ },[data.inbox,data.serverNow,enabled])
+ async function toggle(){
+  tell('')
+  if(enabled){stop();enable(false);return}
+  if(!window.isSecureContext||!('Notification' in window)){tell('이 환경에서는 브라우저 알림을 지원하지 않아요.');return}
+  const attempt=generation.current
+  request(true)
+  try{
+   const result=Notification.permission==='default'?await Notification.requestPermission():Notification.permission
+   if(generation.current!==attempt)return
+   if(result==='granted')enable(true)
+   else tell(result==='denied'?'브라우저 사이트 설정에서 알림을 허용한 뒤 다시 켜 주세요.':'알림 허용이 취소됐어요.')
+  }catch{tell('브라우저에서 알림을 켤 수 없어요. 알림함을 이용해 주세요.')}
+  finally{request(false)}
+ }
+ async function read(items:RideNotice[]){
+  if(!items.length||saving||previous.current?.owner!==identity())return
+  const attempt=generation.current
+  save(true);fail('')
+  try{
+   const ok=await run('readNotices',{ids:items.map(n=>n.id)},'')
+   if(!ok&&generation.current===attempt)fail('읽음 상태를 저장하지 못했어요. 다시 시도해 주세요.')
+  }finally{save(false)}
+ }
+ function select(n:RideNotice){
+  if(previous.current?.owner!==identity())return
+  dialog.current?.close()
+  if(!n.read)void read([n])
+  onOpenRecord(n)
+ }
+ return <>
+  <button className={'inbox-bell'+(prompt?' is-urgent':'')} title={prompt?'학생 동의 마감 임박':'알림함'} aria-haspopup="dialog" aria-label={'알림함, 읽지 않은 알림 '+unread.length+'건'+(prompt?', 동의 마감 임박':'')} onClick={open}>
+   {prompt?<BellRing size={21}/>:<Bell size={21}/>}{unread.length>0&&<span aria-hidden="true">{unread.length}</span>}
+  </button>
+  <dialog className="ride-inbox" ref={dialog} aria-labelledby="ride-inbox-title" onClose={()=>fail('')}>
+   <div className="inbox-head">
+    <h2 id="ride-inbox-title">알림함</h2>
+    {unread.length>0&&<button disabled={saving} onClick={()=>void read(unread)}><CheckCheck size={17}/>모두 읽음</button>}
+    <button aria-label="알림함 닫기" onClick={()=>dialog.current?.close()}><X size={21}/></button>
+   </div>
+   <div className="inbox-scroll">
+    {prompt&&<button className="inbox-urgent" onClick={()=>select(prompt)}><Clock3 size={18}/>{prompt.role==='student'?'동의 마감이 임박했어요. 지금 확인해 주세요.':'학생 동의 마감이 임박했어요.'}<ChevronRight size={17}/></button>}
+    <div className="inbox-pref">
+     <button aria-pressed={enabled} onClick={toggle} disabled={requesting}><BellRing size={16}/>{enabled?'이 탭 알림 끄기':'이 탭에서 브라우저 알림 켜기'}</button>
+     <p role="status">{hint||'이 탭이 열려 있는 동안 새 알림만 보내요. 브라우저가 백그라운드에서 실행되면 알림이 늦어질 수 있어요.'}</p>
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    {notices.length?<><p className="inbox-note">최근 40건까지 표시해요. 알림을 누르면 내역으로 이동해요.</p>
+     <ul>{notices.map(n=><li key={n.id} className={n.read?'':'is-new'}>
+      <button className="inbox-item" onClick={()=>select(n)}>
+       <span><span className="inbox-meta">{n.role==='student'?'신청':'후원'} · {won(n.amount)} · {showCode(n.ref)}</span>
+        <strong>{n.kind==='reminder'&&<Clock3 size={16}/>}{label(n,states.get(n.ref))}</strong>
+        <time dateTime={new Date(n.at).toISOString()}>{when.format(n.at)}</time>{!n.read&&<em>안 읽음</em>}
+       </span><ChevronRight size={17}/>
+      </button>
+      {!n.read&&<button disabled={saving} className="inbox-read" aria-label={showCode(n.ref)+' '+label(n,states.get(n.ref))+' 읽음 처리'} onClick={()=>void read([n])}>읽음 처리</button>}
+     </li>)}</ul></>:<div className="inbox-empty"><Bell size={28}/><h3>아직 알림이 없어요</h3>
+      <p>{data.mail.verified?'학생 계정의 신청과 후원 진행 상황을 여기서 확인할 수 있어요.':'비회원 후원 알림은 현재 브라우저의 조회키로 확인해요. 학생 계정 내역은 로그인 후 확인해 주세요.'}</p></div>}
+   </div>
+  </dialog>
+ </>
+}

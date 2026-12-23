@@ -1,28 +1,35 @@
-import { text, integer, sqliteTable, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { text, integer, sqliteTable, uniqueIndex, index, blob, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const settings = sqliteTable("settings", {
   id: integer().primaryKey(), name: text().notNull(), date: text().notNull(), place: text().notNull(),
   cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),
   funding: integer().notNull(), rev: integer().notNull(), notice:text().notNull().default(''),
+  urgent:text().notNull().default(''),urgentId:text().notNull().default(''),
+  responseMinutes:integer().notNull().default(30),
   requireCode:integer().notNull().default(0), kakao:text().notNull().default(''),stage:text().notNull().default('pre')
 });
 export const tickets=sqliteTable("tickets",{
   code:text().primaryKey().notNull(), issued:integer().notNull()
 });
 export const requests=sqliteTable("requests",{
+  riskCheckedAt:integer(),
   id:text().primaryKey().notNull(), student:text().notNull(), code:text().notNull().unique(),
   inbound:integer().notNull(), outbound:integer().notNull(), amount:integer().notNull(),
   state:text().notNull(), created:integer().notNull(), changed:integer().notNull(),
-  donor:text(), email:text(), payment:text(), proof:text(), note:text(), rev:integer().notNull(), sender:text(), cheer:text(),settlement:text(),scan:text(),received:integer().notNull().default(0)
+  expiresAt:integer(), donor:text(), email:text(), payment:text(), proof:text(), note:text(), rev:integer().notNull(), sender:text(), cheer:text(),settlement:text(),scan:text(),received:integer().notNull().default(0)
 },t=>[
   uniqueIndex("one_personal").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled')`),
   uniqueIndex("one_taxi_claim").on(t.settlement).where(sql`settlement IS NOT NULL AND state NOT IN ('rejected','cancelled')`),
   uniqueIndex("one_match").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),
-  index("queue").on(t.state,t.created)
+  index('request_expiry').on(t.expiresAt).where(sql`state='offered'`),
+  index("queue").on(t.state,t.created),
+  index("requests_student").on(t.student),
+  index("requests_donor").on(t.donor)
 ]);
 export const trips=sqliteTable("trips",{
  id:text().primaryKey().notNull(), destination:text().notNull(), meeting:text().notNull(),
+ region:text().notNull().default(''), opensAt:integer(), closesAt:integer(),
  departure:integer().notNull(), state:text().notNull(), sign:text().notNull()
 },t=>[uniqueIndex('one_departure').on(t.destination,t.departure).where(sql`state<>'ended'`)]);
 export const members=sqliteTable("members",{
@@ -33,8 +40,11 @@ export const mailService=sqliteTable("mail_service",{
  id:integer().primaryKey(), secret:text().notNull(), enabled:integer().notNull(), rev:integer().notNull()
 });
 export const studentMail=sqliteTable("student_mail",{
- student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique()
-});
+ student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique(), account:text()
+},t=>[uniqueIndex('student_account').on(t.account)]);
+export const studentSessions=sqliteTable("student_sessions",{
+ digest:text().primaryKey().notNull(), student:text().notNull(), expires:integer().notNull()
+},t=>[index("session_expiry").on(t.expires),index("session_student").on(t.student)]);
 export const challenges=sqliteTable("mail_challenges",{
  id:text().primaryKey().notNull(), student:text().notNull(), address:text().notNull(), digest:text().notNull(),
  created:integer().notNull(), attempts:integer().notNull(), sent:integer().notNull()
@@ -47,7 +57,54 @@ export const enrollments=sqliteTable("enrollments",{
  id:text().primaryKey().notNull(),student:text().notNull().unique(),numberKey:text().notNull(),state:text().notNull(),image:text(),note:text().notNull(),hint:text().notNull(),updated:integer().notNull()
 },t=>[uniqueIndex("one_enrollment").on(t.numberKey).where(sql`state='approved'`)])
 export const parts=sqliteTable("parts",{
- id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
+ expiresAt:integer(),id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
  state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
-},t=>[uniqueIndex("one_active_part").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),index("parent_parts").on(t.parent,t.state)])
+},t=>[
+  index('part_expiry').on(t.expiresAt).where(sql`state='offered'`),
+  uniqueIndex("one_active_part").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),
+  index("parent_parts").on(t.parent,t.state),
+  index("parts_donor").on(t.donor)
+])
+export const matchEvents=sqliteTable('match_events',{
+ id:text().primaryKey().notNull(),ref:text().notNull(),kind:text().notNull(),amount:integer().notNull(),at:integer().notNull(),
+ student:text().notNull(),donor:text(),studentRead:integer().notNull().default(0),donorRead:integer().notNull().default(0)
+},t=>[
+ index('student_inbox').on(t.student,t.at),index('donor_inbox').on(t.donor,t.at),
+ uniqueIndex('one_warning').on(t.ref,t.kind).where(sql`kind='reminder'`),
+ index('match_event_kind').on(t.kind)
+])
 export const alerts=sqliteTable("alerts",{id:integer().primaryKey(),hook:text().notNull()})
+
+// Internal review history. The student's receipt and the donor's transfer are independent of it.
+export const reconciliationLog=sqliteTable('reconciliation_log',{
+  id:text().notNull(), version:integer().notNull(), checked:integer().notNull(),
+  amount:integer().notNull(), at:integer().notNull()
+},t=>[uniqueIndex('reconciliation_version').on(t.id,t.version)])
+
+export const disputes=sqliteTable('disputes',{
+ id:text().primaryKey().notNull(),ref:text().notNull(),parent:text().notNull(),
+ amount:integer().notNull(),student:text().notNull(),donor:text().notNull(),
+ role:text().notNull(),category:text().notNull(),detail:text().notNull(),
+ state:text().notNull().default('open'),version:integer().notNull().default(1),
+ opened:integer().notNull(),reviewed:integer().notNull().default(0),closed:integer().notNull().default(0),
+ studentAnswer:text().notNull().default(''),donorAnswer:text().notNull().default(''),
+ studentAt:integer().notNull().default(0),donorAt:integer().notNull().default(0),
+ resolution:text().notNull().default('')
+},t=>[
+ uniqueIndex('one_live_dispute').on(t.ref).where(sql`state IN ('open','review')`),
+ index('student_disputes').on(t.student,t.opened),index('donor_disputes').on(t.donor,t.opened)
+])
+
+// Temporary JPEGs on D1. Only the first chunk carries the total byte count.
+// The quota trigger in 0012 must be retained if this table is rebuilt.
+export const proofChunks=sqliteTable('proof_chunks',{
+ path:text().notNull(), seq:integer().notNull(), bytes:integer().notNull(), content:blob().notNull()
+},t=>[
+ primaryKey({columns:[t.path,t.seq]}),
+ index('proof_sizes').on(t.bytes).where(sql`seq=0`)
+])
+
+// Only a digest bound to the current deployment key is persisted.
+export const ownerSessions=sqliteTable('owner_sessions',{
+ id:text().primaryKey().notNull(), expires:integer().notNull()
+},t=>[index('owner_expiry').on(t.expires)])
