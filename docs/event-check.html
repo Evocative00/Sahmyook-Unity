@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>삼육동행 | 행사 리허설 점검표</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112e52;--blue:#11569e;--muted:#4e6279;--line:#d6e3f1;--tint:#edf5ff}
+body{margin:0;background:#f2f6fb;color:var(--ink);font:16px/1.56 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.025em;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+main{max-width:950px;margin:auto;padding:24px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.52rem,4vw,2.1rem);letter-spacing:-.055em}
+h2{font-size:1.18rem}
+h3{font-size:1rem;color:var(--blue);margin-bottom:5px}
+a{color:var(--blue);text-underline-offset:3px}
+button,input{font:inherit;color:inherit;touch-action:manipulation}
+button,label{cursor:pointer}
+button{min-height:44px;padding:8px 15px;background:white;color:var(--ink);font-weight:700;border:1px solid var(--line);border-radius:11px}
+:focus-visible{outline:3px solid #da7d16;outline-offset:3px}
+.line,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header,section{background:white;border-radius:19px;border:1px solid var(--line);padding:23px 26px;margin-bottom:15px}
+header{background:#102d55;color:white;border-color:#102d55}
+.brand{font-size:.92rem;color:#acd6ff;font-weight:750;letter-spacing:.04em}
+.hold{display:inline-block;border-radius:7px;padding:5px 10px;font-size:.88rem;background:#ffdf91;color:#573602}
+header p{font-size:.94rem;color:#e2eeff;margin-top:6px}
+header a{color:inherit}
+.metrics,.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.metrics{margin:12px 0 6px}
+.metrics div{background:var(--tint);padding:10px 14px;border-radius:12px;color:var(--muted);font-size:.89rem}
+.metrics strong{display:block;color:var(--ink);font-size:1.3rem;letter-spacing:-.04em}
+.note,footer{color:var(--muted);font-size:.89rem}
+.count{font-weight:750;font-size:.94rem;color:var(--blue)}
+progress{width:100%;display:block;height:9px;margin:10px 0 15px;accent-color:var(--blue)}
+.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 25px;margin-bottom:12px}
+.checks label{display:flex;align-items:flex-start;gap:10px;font-size:.95rem;padding:9px 0;border-top:1px solid var(--line);min-height:44px}
+.checks input{width:21px;height:21px;flex:none;accent-color:var(--blue);margin:2px 0 0}
+.checks label:has(:checked){color:var(--blue)}
+.fields{margin:12px 0}
+.fields label{font-size:.91rem;font-weight:700}
+.fields input{display:block;padding:8px 11px;min-height:44px;font-size:1rem;width:100%;min-width:0;border:1px solid #a9bdd4;border-radius:10px;margin-top:4px;background:white}
+.fields input:invalid{border-color:#af3b21}
+.results{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+.results div{padding:13px 16px;border-radius:12px;background:#f3f6fa;font-size:.93rem}
+.results div+div{background:var(--tint);color:var(--blue)}
+.results strong{display:block;font-size:1.35rem}
+#comparison{font-weight:700;line-height:1.5;margin-bottom:6px}
+#comparison.warn{color:#923615}
+footer{padding:2px 5px 12px}
+footer a{padding-block:9px}
+@media(max-width:690px){
+ main{padding:12px}header,section{padding:17px;border-radius:15px;margin-bottom:12px}
+ .checks,.results{grid-template-columns:1fr}
+ .metrics,.fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .metrics div{padding:9px 11px}.metrics strong{font-size:1.12rem}
+ .checks label{padding:10px 0}
+ .results div{padding:11px 13px}
+ footer{display:grid;gap:2px}
+}
+@page{size:A4;margin:11mm 12mm}
+@media print{
+ body{background:white;font:9pt/1.42 "Malgun Gothic",sans-serif;letter-spacing:-.02em}
+ main{padding:0;max-width:none}
+ header,section{padding:3mm 4mm;border-radius:2mm;margin-bottom:3mm;break-inside:avoid}
+ header,header p,header a,.brand{background:white;color:#102d55}
+ .hold{color:#5b3600;border:1px solid #5b3600;padding:1mm 2mm;font-size:9pt}
+ h1{font-size:16pt}h2{font-size:11pt}h3{font-size:9pt}
+ button,progress{display:none}
+ .metrics,.fields{grid-template-columns:repeat(4,minmax(0,1fr));margin:2mm 0;gap:2mm}
+ .metrics div,.results div{padding:1mm 2mm;border:1px solid #cad5e2;border-radius:1mm}
+ .metrics strong,.results strong{font-size:11pt}
+ header p,.brand,.checks label,.count,.metrics div,.fields label,.fields input,.results div,.note,footer{font-size:8.6pt}
+ .checks,.results{grid-template-columns:1fr 1fr;gap:2mm 5mm;margin:2mm 0}
+ .checks label{min-height:0;padding:1.25mm 0;gap:1.5mm}
+ .checks input{width:3.5mm;height:3.5mm;margin:0}
+ .fields input{min-height:0;padding:1mm 2mm;border-radius:1mm;appearance:textfield}
+ footer{display:block;padding:0}footer a{display:block;padding:0}
+ footer a::after{content:"  " attr(href);color:#45556b;font-size:8pt}
+}
+</style>
+</head>
+<body>
+<main>
+ <header>
+  <div class="line"><span class="brand">삼육동행 · 운영진용</span><strong class="hold">실서비스 개장 보류</strong></div>
+  <div class="line"><h1>행사 리허설 점검표</h1><button type="button" id="print">인쇄 / PDF 저장</button></div>
+  <p>실제 접수 전 <a href="https://openai.com/policies/chatgpt-sites-terms/" target="_blank" rel="noopener noreferrer">ChatGPT Sites 약관 2.5~2.6</a>의 적용 여부를 확인하세요. 독립 호스팅을 택한다면 운영자 전용 인증을 먼저 구축하고 검증하세요.</p>
+  <p>이 점검표는 운영 서버와 연결되지 않습니다. 모든 항목을 체크해도 신청과 후원이 열리지 않습니다.</p>
+ </header>
+ <section>
+  <h2>로컬 모의 행사 결과</h2>
+  <div class="metrics">
+   <div>모의 학생<strong>500명</strong></div><div>후원 연결<strong>600건</strong></div>
+   <div>모의 정산액<strong>240만 원</strong></div><div>API 호출<strong>5,821회</strong></div>
+  </div>
+  <p class="note"><b>예상 외 실패 0건</b> · 동시 요청을 최대 32개로 제한했습니다. 실제 500명 동시 접속 처리 능력이나 운영 성능을 보장하지 않습니다.</p>
+ </section>
+ <section>
+  <div class="line"><h2>역할별 점검</h2><span class="count" id="count" role="status">0 / 12개 확인</span></div>
+  <progress value="0" max="12" aria-label="점검 진행률"></progress>
+  <div class="checks">
+   <div><h3>01　총괄 · 접수 전</h3>
+    <label><input autocomplete="off" type="checkbox">약관 적용 여부 또는 독립 환경의 인증·권한을 확인하고 일반 사용자에게 운영 화면이 차단되는지 본다.</label>
+    <label><input autocomplete="off" type="checkbox">총회 날짜·장소, 1인 지원 한도, 문의처와 실제 접수 개폐 상태를 공지와 대조한다.</label>
+    <label><input autocomplete="off" type="checkbox">운영 담당과 교차 확인 담당을 짝지어 연락 방법을 정한다. 운영자 계정은 공유하지 않는다.</label>
+   </div>
+   <div><h3>02　모의 학생 · 신청</h3>
+    <label><input autocomplete="off" type="checkbox">학교 메일 사전 인증, 학적 검토, 다른 기기 로그인과 현장 코드 대체 절차를 확인한다.</label>
+    <label><input autocomplete="off" type="checkbox">실제 휴대폰으로 주소·카드번호를 가린 모의 영수증을 촬영하고 편도·왕복 금액과 한도를 확인한다.</label>
+    <label><input autocomplete="off" type="checkbox">같은 영수증 재접수 차단, 보완 요청과 재제출, 검토를 마친 증빙 삭제를 확인한다.</label>
+   </div>
+   <div><h3>03　배차·후원 담당 · 진행 중</h3>
+    <label><input autocomplete="off" type="checkbox">택시 회차별 모집 시각과 집결지를 대조하고 도착 확인, 대표 지정, 출발 확정과 조별 신청을 연습한다.</label>
+    <label><input autocomplete="off" type="checkbox">비회원 전액·분할 후원, 학생 동의 전 계좌 비공개, 동의 기한 만료와 재연결을 확인한다.</label>
+    <label><input autocomplete="off" type="checkbox">장애 시 신규 접수를 닫고 중복 이체 금지와 다음 안내 시각을 공지하는 절차를 연습한다.</label>
+   </div>
+   <div><h3>04　정산·이의 담당 · 마감</h3>
+    <label><input autocomplete="off" type="checkbox">신청·후원·사전 인증을 닫고 택시 회차를 종료한다. 남은 진행 건을 따로 확인한다.</label>
+    <label><input autocomplete="off" type="checkbox">신고·이의는 양측 답변과 이체 상태를 대조한다. 불일치 건은 추가 송금과 재배정을 보류한다.</label>
+    <label><input autocomplete="off" type="checkbox">정산표와 엑셀 내역의 수령액·미대조 건을 확인한다. 이의 처리 후 보관 기한에 맞춰 자료를 정리한다.</label>
+   </div>
+  </div>
+  <p class="note">역할은 모두 가상입니다. 실제 송금이나 개인정보 입력 없이 연습하세요. 체크 결과는 이 화면에서만 유지되며 새로고침하면 초기화됩니다.</p>
+ </section>
+ <section>
+  <h2>회차별 예상 자동 조회 수</h2>
+  <div class="fields">
+   <label>참여자 탭 수<input id="tabs" type="number" min="0" max="1000000" step="1" value="500" inputmode="numeric" required autocomplete="off"></label>
+   <label>운영 시간(시간)<input id="hours" type="number" min="0.01" max="24" step="any" value="2" inputmode="decimal" required autocomplete="off"></label>
+   <label>빠른 갱신 비율(%)<input id="fast" type="number" min="0" max="100" step="1" value="20" inputmode="numeric" required autocomplete="off"></label>
+   <label>운영자 탭 수<input id="admins" type="number" min="0" max="1000" step="1" value="1" inputmode="numeric" required autocomplete="off"></label>
+  </div>
+  <div aria-live="polite">
+   <div class="results">
+    <div>9단계 · 참여자 전체 15초<strong id="before">241,440회</strong></div>
+    <div>10단계 후보 · 활동 15초, 일반 60초<strong id="after">97,440회</strong></div>
+   </div>
+   <p id="comparison"></p>
+  </div>
+  <p class="note">운영자는 양쪽 모두 5초마다 조회합니다. 빠른 갱신 탭 수는 반올림하며, 같은 수의 탭이 계속 보인다고 가정합니다. 숨김 탭, 최초 조회, 로그인, 쓰기 요청 등은 제외합니다.</p>
+  <p class="note">별도 Cloudflare Workers 무료 플랜의 하루 동적 요청 10만 회와 비교한 추정치입니다. 여러 회차와 다른 요청은 합산되며 DB·저장소·CPU 한도는 별도입니다. 현재 Sites의 한도나 운영 가능 여부를 나타내지 않습니다.</p>
+ </section>
+ <footer>
+  <a href="https://openai.com/policies/chatgpt-sites-terms/" target="_blank" rel="noopener noreferrer">ChatGPT Sites 약관</a>
+  <a href="https://developers.cloudflare.com/workers/platform/pricing/" target="_blank" rel="noopener noreferrer">Cloudflare Workers 공식 요금</a>
+ </footer>
+</main>
+<script>
+const byId = id => document.getElementById(id)
+const checks = [...document.querySelectorAll('.checks input')]
+const meter = document.querySelector('progress')
+const fields = [...document.querySelectorAll('.fields input')]
+const format = n => n.toLocaleString('ko-KR')
+function countChecks(){
+ const n = checks.filter(c=>c.checked).length
+ meter.max = checks.length
+ meter.value = n
+ byId('count').textContent = n + ' / ' + checks.length + '개 확인'
+}
+function calculate(){
+ const info = byId('comparison')
+ if(fields.some(el=>!el.validity.valid)){
+  byId('before').textContent = byId('after').textContent = '—'
+  info.className = 'warn'
+  info.textContent = '탭 수는 0 이상의 정수, 시간은 0.01~24, 비율은 0~100 사이의 정수로 입력하세요.'
+  return
+ }
+ const [tabs,hours,percent,admins] = fields.map(el=>el.valueAsNumber)
+ const fast = Math.round(tabs*percent/100)
+ const seconds = hours*3600
+ const before = Math.round(seconds*(tabs/15+admins/5))
+ const after = Math.round(seconds*(fast/15+(tabs-fast)/60+admins/5))
+ const margin = 100000-after
+ byId('before').textContent = format(before)+'회'
+ byId('after').textContent = format(after)+'회'
+ info.className = margin<=10000?'warn':''
+ info.textContent = '후보 적용 시 '+format(before-after)+'회 감소 · 자동 조회만으로 하루 10만 회 기준'+
+  (margin===0?'에 도달합니다.':margin>0?'까지 '+format(margin)+'회 남습니다.':'을 '+format(-margin)+'회 초과합니다.')
+}
+checks.forEach(c=>{c.checked=false;c.addEventListener('change',countChecks)})
+fields.forEach(el=>el.addEventListener('input',calculate))
+byId('print').addEventListener('click',()=>window.print())
+countChecks()
+calculate()
+</script>
+</body>
+</html>
