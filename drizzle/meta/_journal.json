@@ -85,6 +85,20 @@
       "when": 1798048067175,
       "tag": "0011_event_read_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798049185023,
+      "tag": "0012_free_proofs",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798049361074,
+      "tag": "0013_owner_sessions",
+      "breakpoints": true
     }
   ]
 }

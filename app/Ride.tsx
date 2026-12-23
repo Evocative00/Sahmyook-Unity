@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState,useCallback,useRef, type ReactNode} from 'react';
-import {CarTaxiFront,ChevronRight,Ticket,CalendarDays,MapPin,Wallet,UserRound,Check,Menu,X,RefreshCw,Bus,ShieldCheck,HandCoins,House,Heart,Info,Megaphone,Route} from 'lucide-react';
+import {LogOut,CarTaxiFront,ChevronRight,Ticket,CalendarDays,MapPin,Wallet,UserRound,Check,Menu,X,RefreshCw,Bus,ShieldCheck,HandCoins,House,Heart,Info,Megaphone,Route} from 'lucide-react';
 import {FundingBoard} from './FundingBoard'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
@@ -229,6 +229,7 @@ function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
  </div>
 }
 export default function Ride({consolePage=false,logout}:{consolePage?:boolean,logout?:string}){
+ const ownerConsole=consolePage&&logout==='/owner'
  const [d,set]=useState(empty), [page,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
  const [focus,setFocus]=useState<RecordFocus>()
  const [draft,saveDraft]=useState<FareDraft>()
@@ -242,6 +243,24 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
   ++counter.current
   reads.cancel()
  },[reads])
+ const leaveConsole=useCallback((expired:boolean)=>{
+  invalidate();set(empty);setLoading(true);toggle(false)
+  window.location.replace(expired?'/admin?expired=1':'/admin')
+  return 'expired' as const
+ },[invalidate])
+ const signOutOwner=async()=>{
+  if(lock.current)return
+  lock.current=true;invalidate();setBusy(true);fail('');notify('')
+  try{
+   const res=await fetch('/owner',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1'},
+    body:JSON.stringify({action:'logout'}),cache:'no-store',redirect:'error'})
+   if(!res.ok&&res.status!==401)throw Error()
+   leaveConsole(false)
+  }catch{
+   fail('운영자 로그아웃을 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.')
+   lock.current=false;setBusy(false)
+  }
+ }
  const navigateAfterRead=useCallback((target:string)=>{
   // Hash navigation normally reloads the dashboard. This navigation already has a fresh snapshot.
   if(location.hash!=='#'+target)refreshedRoute.current=target
@@ -263,10 +282,12 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
    const res=await fetch('/api',{cache:'no-store',headers,signal})
    if(i!==counter.current)return 'cancelled'
+   if(ownerConsole&&res.status===401)return leaveConsole(true)
    if(login&&res.status===401){resetAccount('로그인이 만료되었습니다. 다시 로그인해 주세요.',true);return 'expired'}
    if(!res.ok)throw Error()
    const j=await res.json() as Dashboard
    if(i!==counter.current)return 'cancelled'
+   if(ownerConsole&&!j.admin)return leaveConsole(true)
    if(login&&!j.mail.verified){resetAccount('학생 계정을 다시 확인해 주세요.',true);return 'expired'}
    setOffset(j.serverNow-Date.now());set(j);setLoading(false)
    return 'updated'
@@ -275,7 +296,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
    fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')
    return 'failed'
   }
- }),[consolePage,reads,resetAccount])
+ }),[consolePage,reads,resetAccount,ownerConsole,leaveConsole])
  useEffect(()=>{
   const go=(event?:HashChangeEvent)=>{
    if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}
@@ -288,11 +309,11 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
    view(consolePage?'admin':screen);toggle(false);window.scrollTo(0,0)
    if(!fresh&&!lock.current){fail('');void sync()}
   }
-  const restored=(e:PageTransitionEvent)=>{if(e.persisted&&!consolePage)location.reload()}
+  const restored=(e:PageTransitionEvent)=>{if(e.persisted&&(!consolePage||ownerConsole))location.reload()}
   const changed=(event:StorageEvent)=>{if(!consolePage&&!currentLogin()&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
   go();window.addEventListener('hashchange',go);window.addEventListener('storage',changed);window.addEventListener('pageshow',restored)
   return ()=>{invalidate();window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored)}
- },[sync,consolePage,invalidate])
+ },[sync,consolePage,invalidate,ownerConsole])
  const participating=hasLiveActivity(d)
  useEffect(()=>{
   let timer:number|undefined
@@ -338,7 +359,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
    }
    return
   }
-  let headers:Record<string,string>={}
+  let headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:{}
   if(!consolePage&&action!=='mailConfirm'){
    if(d.mail.verified&&!login){resetAccount('다시 로그인해 주세요.',true,true);await sync();return}
    try{headers=login?loginHeaders(login):receiptHeaders(readKey(['apply','match','taxiJoin'].includes(action),d.mail.legacyKey))}
@@ -377,7 +398,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
  {!consolePage&&!d.mail.verified&&d.mail.apiKey&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
  {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={n=>{setFocus({...n});toggle(false);jump('me')}}/>}
- <a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>마이페이지{inProgress&&<i/>}</a>
+ {ownerConsole?<button className="personal" type="button" disabled={busy} onClick={signOutOwner} aria-label="운영자 로그아웃"><LogOut aria-hidden="true"/>로그아웃</button>:<a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>마이페이지{inProgress&&<i/>}</a>}
  <button className="hamburger" aria-label="메뉴" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button></div></header>
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
@@ -388,6 +409,6 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?<div className="stack"><DonateForm {...props}/><FundingBoard data={d}/></div>:page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus}/></ServerOffset.Provider>}</fieldset>
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
- <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{d.admin&&<a href="/admin">운영 관리</a>}{consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
+ <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
  </>
 }

@@ -2,11 +2,13 @@
 
 삼육대학교 학생들이 학생총회에 오고 집으로 돌아갈 때 드는 교통비를 동문과 시민이 함께 지원하는 웹 서비스입니다. 같은 방향으로 귀가하는 학생은 택시 동행을 찾고, 후원자는 학생 한 명의 교통비 전액이나 일부를 보탤 수 있습니다.
 
-[홈페이지](https://samyook-donghaeng.joony1024.chatgpt.site/) · [학생 가입·학적 확인](https://samyook-donghaeng.joony1024.chatgpt.site/#verify) · [학교 메일 로그인](https://samyook-donghaeng.joony1024.chatgpt.site/#login) · [마이페이지](https://samyook-donghaeng.joony1024.chatgpt.site/#me) · [택시 동행](https://samyook-donghaeng.joony1024.chatgpt.site/#taxi) · [후원하기](https://samyook-donghaeng.joony1024.chatgpt.site/#give) · [이용 안내](https://samyook-donghaeng.joony1024.chatgpt.site/#guide)
+[홈페이지](https://samyook-donghaeng.joony1024.workers.dev/) · [학생 가입·학적 확인](https://samyook-donghaeng.joony1024.workers.dev/#verify) · [학교 메일 로그인](https://samyook-donghaeng.joony1024.workers.dev/#login) · [마이페이지](https://samyook-donghaeng.joony1024.workers.dev/#me) · [택시 동행](https://samyook-donghaeng.joony1024.workers.dev/#taxi) · [후원하기](https://samyook-donghaeng.joony1024.workers.dev/#give) · [이용 안내](https://samyook-donghaeng.joony1024.workers.dev/#guide)
 
 학생·동문·시민이 자율 운영하는 비공식 프로젝트입니다. 학생과 후원자 모두 ChatGPT 로그인 없이 접속할 수 있습니다. 행사 일정, 지원 한도, 신청과 후원 접수 여부는 홈페이지에서 확인하세요.
 
 ## 개발 시작하기
+
+[Cloudflare 독립 서버 운영 안내](docs/CLOUDFLARE.md)에 운영자 로그인, 재배포, 키 교체, 행사 기간 요금제 변경과 사전 점검 순서를 정리했습니다. 팀원이 로컬에서 개발할 때는 운영자 키나 Cloudflare 계정이 필요하지 않습니다.
 
 행사 전에는 [모의 행사 결과와 운영 체크리스트](docs/EVENT_CHECK.md)를 확인하세요. `npm run test:rehearsal`로 로컬에서 접수, 후원, 신고 처리, 정산 및 마감까지 재현합니다. 메일 발송과 이체는 실행하지 않습니다.
 
@@ -112,7 +114,7 @@ npm run dev
 | 화면과 사용자 경험 | 모바일 신청서, 합승 화면, 후원 내역, 운영자 화면 | `app/Ride.tsx`, `app/Taxi.tsx`, `app/Administration.tsx` |
 | 서버와 데이터 | 인증과 권한, 중복 신청 방지, 후원 잔액 계산, 정산 상태 | `app/api/route.ts`, `app/mail-server.ts`, `db/schema.ts` |
 
-현재 앱은 Node.js 22.13 이상, TypeScript, React, vinext와 Cloudflare Workers를 사용합니다. 신청·후원 기록은 D1과 Drizzle ORM으로 관리하고 증빙 이미지는 R2에 보관합니다. 이메일 인증은 Firebase Authentication, 기기 내 문자 인식은 Tesseract.js를 사용합니다.
+현재 앱은 Node.js 22.13 이상, TypeScript, React, vinext와 Cloudflare Workers를 사용합니다. 신청·후원 기록은 D1과 Drizzle ORM으로 관리하고 검토가 끝날 때까지 증빙 이미지를 보관합니다. 무료 독립 배포는 D1을 사용하고 로컬 리허설은 D1 전용 구성과 R2 구성을 모두 검증합니다. 이메일 인증은 Firebase Authentication, 기기 내 문자 인식은 Tesseract.js를 사용합니다.
 
 ### 작업 순서
 

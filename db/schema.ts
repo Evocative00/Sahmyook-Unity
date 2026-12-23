@@ -1,4 +1,4 @@
-import { text, integer, sqliteTable, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { text, integer, sqliteTable, uniqueIndex, index, blob, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const settings = sqliteTable("settings", {
@@ -94,3 +94,17 @@ export const disputes=sqliteTable('disputes',{
  uniqueIndex('one_live_dispute').on(t.ref).where(sql`state IN ('open','review')`),
  index('student_disputes').on(t.student,t.opened),index('donor_disputes').on(t.donor,t.opened)
 ])
+
+// Temporary JPEGs on D1. Only the first chunk carries the total byte count.
+// The quota trigger in 0012 must be retained if this table is rebuilt.
+export const proofChunks=sqliteTable('proof_chunks',{
+ path:text().notNull(), seq:integer().notNull(), bytes:integer().notNull(), content:blob().notNull()
+},t=>[
+ primaryKey({columns:[t.path,t.seq]}),
+ index('proof_sizes').on(t.bytes).where(sql`seq=0`)
+])
+
+// Only a digest bound to the current deployment key is persisted.
+export const ownerSessions=sqliteTable('owner_sessions',{
+ id:text().primaryKey().notNull(), expires:integer().notNull()
+},t=>[index('owner_expiry').on(t.expires)])
