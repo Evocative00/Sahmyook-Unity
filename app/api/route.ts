@@ -6,7 +6,7 @@ import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-serv
 import {taxiState,taxiAction,boundCode} from '../taxi-server';
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
 import {fundingSummary} from '../funding-summary'
-import {phases,defaults, type Config, type RecordView, type State} from '../data';
+import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
 
 export const dynamic='force-dynamic';
 type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null}
@@ -96,10 +96,28 @@ export async function GET(req:Request){
  const serverNow=Date.now(),config=await settings()
  const {stats,fundingBoard}=await fundingSummary()
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
- let tickets:string[]=[]
+ let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
-  const rows=(await (operator?sql("SELECT * FROM requests WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC"):sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user)).all<Entry>()).results
-  const parts=(await (operator?sql('SELECT p.*,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC'):sql('SELECT p.*,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR r.student=? ORDER BY p.changed DESC',user,user)).all<Entry>()).results
+  // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
+  const queries=operator?[
+   sql("SELECT id,code,inbound,outbound,amount,state,created,changed,proof,note,rev,settlement,scan,received,expiresAt FROM requests WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id"),
+   sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
+   sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
+  ]:[
+   sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
+   sql("SELECT p.*,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR r.student=? ORDER BY p.changed DESC",user,user)
+  ]
+  const [claims,shares,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
+  const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
+  const latest=new Map<string,Reconciliation>()
+  if(operator){
+   reconciliationLog=changes.results.map(v=>({
+    id:String(v.id),version:Number(v.version),checked:!!v.checked,amount:Number(v.amount),at:Number(v.at)
+   }))
+   for(const {id,version,checked,at} of reconciliationLog){
+    if(version>(latest.get(id)?.version||0))latest.set(id,{version,checked,at})
+   }
+  }
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
    const v={...basic(p),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined}:{})}
@@ -110,7 +128,7 @@ export async function GET(req:Request){
   for(const r of rows){
    const children=grouped.get(r.id)||[]
    const info={...review(r),parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
-   if(operator)queue.push({...info,warnings:r.state==='pending'?warnings(r.id,parseScan(r.scan),scans):undefined})
+   if(operator)queue.push({...info,reconciliation:latest.get(r.id),warnings:r.state==='pending'?warnings(r.id,parseScan(r.scan),scans):undefined})
    else if(r.student===user)mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
   }
@@ -121,7 +139,7 @@ export async function GET(req:Request){
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config,serverNow,fundingBoard,inbox:notices,matchOps,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ return json({config,serverNow,fundingBoard,inbox:notices,matchOps,reconciliationLog,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
 
@@ -150,7 +168,7 @@ export async function POST(req:Request){
  if(a==='studentLogout')return endSession(req.headers.get('x-ride-session')||'')
  if(a==='mailConfirm')return await mailAction(b,false)
  const {user,admin}=await identity(req)
- if(['save','issue','revoke','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
+ if(['save','issue','revoke','reconcile','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
  if(a.startsWith('mail'))return await mailAction(b,admin)
  if(a.startsWith('enroll')){const r=await enrollAction(b,user,admin);if(r.ok&&a==='enroll')await notify(a);return r}
@@ -255,6 +273,23 @@ export async function POST(req:Request){
   const row=matched.results[0]
   check(row,'현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
   return json(row)
+ }else if(a==='reconcile'){
+  requireAdmin()
+  const id=str(b.id,12), rev=integer(b.rev,0,1e9), version=integer(b.version,0,1e9), amount=integer(b.amount,1)
+  check(typeof b.checked==='boolean')
+  // A single conditional append guards against concurrent edits and a concurrent archive.
+  // Legacy full receipts predate parts and may have received=0 on the original row.
+  const result=await sql(`INSERT INTO reconciliation_log (id,version,checked,amount,at)
+   SELECT r.id,?+1,?,?,? FROM requests r
+   WHERE r.id=? AND r.rev=? AND r.student NOT LIKE 'archived:%'
+    AND ((r.state='done' AND r.amount=?) OR
+         (r.state='partial' AND r.received=? AND r.received<r.amount))
+    AND NOT EXISTS (SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state<>'done')
+    AND COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),CASE WHEN r.state='done' THEN r.amount ELSE 0 END)=?
+    AND COALESCE((SELECT MAX(version) FROM reconciliation_log l WHERE l.id=r.id),0)=?
+    AND COALESCE((SELECT checked FROM reconciliation_log l WHERE l.id=r.id ORDER BY version DESC LIMIT 1),0)<>?`,
+    version,+b.checked,amount,Date.now(),id,rev,amount,amount,amount,version,+b.checked).run()
+  check(result.meta.changes,'수령액 또는 대조 상태가 달라졌습니다. 마감 여부와 최신 금액을 다시 확인해 주세요.',409)
  }else if(a==='archive'){
   requireAdmin(); check(!cfg.accepting&&!cfg.funding&&b.confirm==='마감 후 삭제','두 접수를 모두 닫고 확인 문구를 입력하세요.')
   check(!await mailOpen(),'먼저 학교 메일 사전 인증을 닫아 주세요.')
@@ -264,7 +299,7 @@ export async function POST(req:Request){
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await env.BUCKET!.delete(p.image)
   const safe=" NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['match_events','parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
+  const result=await env.DB!.batch([...['reconciliation_log','match_events','parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()

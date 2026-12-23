@@ -290,8 +290,73 @@ const admin = 'organizer';
     await send('alt', 'reveal', ref(authorized), 403);
     await send('friend', 'receive', ref(authorized));
     await checkBoard([1000], [], [4000, 3000]);
-    await send(admin, 'closePartial', ref((await send('friend')).mine[0]));
+    const openPartial = (await send('friend')).mine[0];
+    const reconcile = row => ({ ...ref(row), amount: row.received, version: 0, checked: true });
+    await send(admin, 'reconcile', reconcile(openPartial), 409);
+    await send(admin, 'closePartial', ref(openPartial));
     await checkBoard([], [], [4000, 3000]);
+
+    async function checkReconciliation() {
+        const before = await org();
+        const full = before.queue.find(r => r.id === personal.id);
+        const partial = before.queue.find(r => r.id === openPartial.id);
+        assert.equal(full.state, 'done');
+        assert.equal(full.received, 4000);
+        assert.equal(partial.state, 'partial');
+        assert.equal(partial.received, 3000);
+        assert.equal(partial.amount, 4000);
+        assert.deepEqual(before.reconciliationLog, []);
+        const check = reconcile(full), checkPartial = reconcile(partial);
+        for (const who of ['stu', list[0].w, 'stranger'])
+            await send(who, 'reconcile', check, 403);
+        for (const bad of [{ checked: 1 }, { version: -1 }, { amount: 1500.5 }])
+            await send(admin, 'reconcile', { ...check, ...bad }, 400);
+        for (const bad of [{ rev: check.rev - 1 }, { amount: 3999 }, { version: 1 }])
+            await send(admin, 'reconcile', { ...check, ...bad }, 409);
+        await send(admin, 'reconcile', { ...checkPartial, amount: partial.amount }, 409);
+        assert.deepEqual((await org()).reconciliationLog, []);
+
+        async function verifyChange(row, version, checked) {
+            const reload = await org();
+            const current = reload.queue.find(r => r.id === row.id);
+            const history = reload.reconciliationLog.filter(entry => entry.id === row.id);
+            assert.equal(history.length, version);
+            const { at } = history[0];
+            assert(Number.isSafeInteger(at) && at > 0);
+            assert.deepEqual(history[0], { id: row.id, version, checked, amount: row.received, at });
+            assert.deepEqual(current.reconciliation, { version, checked, at });
+            assert.equal(current.state, row.state);
+            assert.equal(current.received, row.received);
+            assert.equal(current.amount, row.amount);
+            assert.equal(reload.stats.total, 7000);
+            return current;
+        }
+        await send(admin, 'reconcile', check);
+        await send(admin, 'reconcile', check, 409);
+        const checked = await verifyChange(full, 1, true);
+        const undo = { ...reconcile(checked), checked: false, version: 1 };
+        await send(admin, 'reconcile', { ...undo, checked: true }, 409);
+        await send(admin, 'reconcile', undo);
+        await send(admin, 'reconcile', undo, 409);
+        const reopened = await verifyChange(full, 2, false);
+        await send(admin, 'reconcile', reconcile(reopened), 409);
+        await send(admin, 'reconcile', { ...reconcile(reopened), version: 2 });
+        await verifyChange(full, 3, true);
+        await send(admin, 'reconcile', checkPartial);
+        await verifyChange(partial, 1, true);
+        const history = (await org()).reconciliationLog;
+        assert.equal(history.length, 4);
+        assert.deepEqual(history.filter(v => v.id === full.id).map(v => v.checked), [true, false, true]);
+        for (const who of ['', 'stu', 'friend', list[0].w, 'stranger']) {
+            const view = await send(who);
+            assert.equal(view.reconciliationLog, undefined);
+            assert.deepEqual(view.queue, []);
+            assert(!JSON.stringify(view).includes('"reconciliation"'));
+        }
+        await checkBoard([], [], [4000, 3000]);
+        console.log('Owner-only reconciliation, reversal, stale writes, final partial amounts and private audit log passed');
+    }
+    await checkReconciliation();
 
     // Separate claim and unspent field ticket. No additional payments enter the archive totals.
     async function checkOfferDeadlines() {
@@ -470,6 +535,8 @@ const admin = 'organizer';
     await send(admin, 'archive', { confirm: '마감 후 삭제' });
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM student_sessions").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM match_events").first('n'), 0);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM reconciliation_log").first('n'), 0);
+    assert.deepEqual((await org()).reconciliationLog, []);
     assert.deepEqual((await send('deadline-student')).inbox, []);
     assert.equal((await org()).matchOps.expired, 0);
     await send('desk', null, {}, 401);

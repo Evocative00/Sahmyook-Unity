@@ -66,3 +66,9 @@ export const matchEvents=sqliteTable('match_events',{
  index('match_event_kind').on(t.kind)
 ])
 export const alerts=sqliteTable("alerts",{id:integer().primaryKey(),hook:text().notNull()})
+
+// Internal review history. The student's receipt and the donor's transfer are independent of it.
+export const reconciliationLog=sqliteTable('reconciliation_log',{
+  id:text().notNull(), version:integer().notNull(), checked:integer().notNull(),
+  amount:integer().notNull(), at:integer().notNull()
+},t=>[uniqueIndex('reconciliation_version').on(t.id,t.version)])
