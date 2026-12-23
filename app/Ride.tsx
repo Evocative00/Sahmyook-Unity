@@ -70,7 +70,7 @@ function Home({data}:{data:Dashboard}){
  </section>
  <section className="box menu-list" aria-label="바로가기">
   <MailLink data={data}/>
-  <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'권역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
+  <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'지역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
   <Share appKey={c.kakao}/>
  </section>
  <section className="event box"><div className="row"><h2>{c.name}</h2><div className="badges"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
@@ -93,7 +93,7 @@ function Guide({c}:{c:Config}){
  ['졸업한 동문도 인증할 수 있나요?','회원가입에서 동문을 선택하고 개인 이메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 내면 운영자가 확인합니다. 인증된 동문이 로그인하고 후원하면 연결된 학생에게 동문 인증 표시가 보입니다. 인증하지 않아도 후원할 수 있습니다. 동문 계정으로는 교통비 신청과 택시 동행을 이용할 수 없습니다.'],
  ['학교 이메일로 미리 인증할 수 있나요?','@syuin.ac.kr 주소로 삼육동행 전용 계정을 만들고, 받은 메일의 확인 링크를 연 뒤 원래 화면으로 돌아오세요. 학교명·학번·학기와 재학 상태가 보이는 증빙을 제출하고 운영자 승인을 받으면 됩니다. 학교 비밀번호는 사용하지 마세요.'],
  c.requireCode?['현장 코드는 어디서 받나요?','행사장에서 운영자에게 학생증을 보여 주고 일회용 코드를 받으세요. 학생증 사진이나 학번은 제출하지 않습니다. 코드 분실이나 반려 후 재신청은 운영자에게 문의하세요.']:['신청할 때 로그인이 필요한가요?','일반 교통비는 로그인이나 현장 코드 없이 신청할 수 있어요. 택시 동행에는 메일과 학적 확인 또는 현장 코드가 필요합니다. 신청 내역은 이 브라우저에 자동 저장되는 개인 조회키로 확인합니다. 학생증 사진과 학번은 제출하지 마세요.'],
- ['택시 동행은 어떻게 참여하나요?','권역이나 역 이름으로 찾고 한국 시간 기준 모집 일정을 확인하세요. 학교 메일과 학적을 확인하거나 현장에서 학생증을 보여 주고 코드를 받으세요. 택시 동행에서 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
+ ['택시 동행은 어떻게 참여하나요?','방향과 세부 지역을 고르거나 역 이름으로 찾고 한국 시간 기준 모집 일정을 확인하세요. 학교 메일과 학적을 확인하거나 현장에서 학생증을 보여 주고 코드를 받으세요. 택시 동행에서 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
  ['여러 명이 함께 후원할 수 있나요?','분할 후원을 선택하면 남은 교통비 중 입력한 한도까지 한 건에 배정됩니다. 학생은 후원자마다 계좌 제공에 동의하고 실제 입금된 금액을 각각 확인합니다. 미입금 신고가 접수된 신청은 해결될 때까지 새 후원을 연결하지 않습니다.'],
  ['학생이 언제까지 동의해야 하나요?','새 연결은 '+c.responseMinutes+'분 안에 동의해 주세요. 내역에 표시된 마감 시각을 기준으로 미동의 금액만 다시 후원 대기로 돌아갑니다. 기존 신청 순서는 유지되며 후원자는 다시 연결을 요청할 수 있어요. 계좌를 제공한 건은 자동으로 해제되지 않습니다.'],
  ['후원 알림은 어디서 받나요?','참여 후 상단 종 아이콘을 누르면 신청 검토 결과와 후원 진행 상황을 볼 수 있어요. 마감 전 5분 안에 접속하면 동의 임박 알림이 표시됩니다. 브라우저 알림을 직접 켜면 해당 탭을 열어 둔 동안 새 소식을 알려 드려요.'],
@@ -411,7 +411,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
  return <>
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
- <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
+ <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
  {!consolePage&&!loading&&!d.mail.verified&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
  {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={n=>{setFocus({...n});toggle(false);jump('me')}}/>}
  {ownerConsole?<button className="personal" type="button" disabled={busy} onClick={signOutOwner} aria-label="운영자 로그아웃"><LogOut aria-hidden="true"/>로그아웃</button>:!consolePage&&(d.mail.verified||guest)&&<a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>{guest?'비회원 내역':'마이페이지'}{inProgress&&<i/>}</a>}
@@ -425,6 +425,6 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?<div className="stack"><DonateForm {...props}/><FundingBoard data={d}/></div>:page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus}/></ServerOffset.Provider>}</fieldset>
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
- <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
+ <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{consolePage&&d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
  </>
 }
