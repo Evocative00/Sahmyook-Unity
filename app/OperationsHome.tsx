@@ -41,6 +41,7 @@ export function OperationsHome({data, go}:Props){
   ]
   const rate = summary.approved ? Math.floor(1000*summary.received/summary.approved)/10 : 0
   return <div className="op-home">
+    {data.paymentReady===false&&<p className="error" role="alert">송금 정보 보호 설정을 확인하세요. 설정을 마치기 전까지 새 후원을 연결할 수 없습니다.</p>}
     <section className="op-event">
       <div className="row">
         <span className="op-stage">{phases[config.stage as Phase]||phases.pre}</span>

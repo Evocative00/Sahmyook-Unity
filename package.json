@@ -15,6 +15,9 @@
     "predev": "npm run setup",
     "dev": "vinext dev --port 5173",
     "check": "tsc --noEmit",
+    "test:unit": "node --experimental-strip-types --test scripts/test-mobile.mjs scripts/test-refresh.mjs scripts/test-settlement.mjs",
+    "test:rehearsal": "npm run check && npm run test:unit && npm run test:accounts && node scripts/test-launch.cjs && node scripts/test-event.cjs",
+    "test:large": "npm run build && node scripts/test-event.cjs --large",
     "test:accounts": "npm run build && node scripts/test-accounts.cjs",
     "prebuild": "npm run prepare:ocr",
     "build": "vinext build"

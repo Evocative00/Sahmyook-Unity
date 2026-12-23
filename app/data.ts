@@ -30,7 +30,7 @@ export type Phase=keyof typeof phases
 export type RideNotice={id:string;ref:string;kind:'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder';role:'student'|'donor';amount:number;at:number;read:boolean}
 export type FundingRange={range:'under5'|'5to10'|'10to20'|'over20';count:number;amount:number}
 export type FundingSummary={waiting:FundingRange[];progress:FundingRange[];done:FundingRange[]}
-export type Dashboard={disputes?:Dispute[];reconciliationLog?:ReconciliationEvent[];fundingBoard?:FundingSummary;inbox:RideNotice[];serverNow:number;matchOps?:{expired:number};config:Config; admin:boolean; stats:{waiting:number; total:number; done:number;progress:number}; mine:RecordView[]; giving:RecordView[]; queue:RecordView[]; tickets:string[];taxi:TaxiState;mail:MailState;enrollment:EnrollmentState;alerts?:boolean}
+export type Dashboard={paymentReady?:boolean;disputes?:Dispute[];reconciliationLog?:ReconciliationEvent[];fundingBoard?:FundingSummary;inbox:RideNotice[];serverNow:number;matchOps?:{expired:number};config:Config; admin:boolean; stats:{waiting:number; total:number; done:number;progress:number}; mine:RecordView[]; giving:RecordView[]; queue:RecordView[]; tickets:string[];taxi:TaxiState;mail:MailState;enrollment:EnrollmentState;alerts?:boolean}
 export const empty:Dashboard={inbox:[],serverNow:0,config:defaults,admin:false,stats:{waiting:0,total:0,done:0,progress:0},mine:[],giving:[],queue:[],tickets:[],taxi:{slots:[],verified:false,current:null,groups:[]},mail:{open:false,verified:false},enrollment:{state:'none'}}
 export const won=(amount:number)=>amount.toLocaleString('ko-KR')+'원'
 export const showCode=(str:string)=>str.toUpperCase().match(/.{1,4}/g)?.join('-')

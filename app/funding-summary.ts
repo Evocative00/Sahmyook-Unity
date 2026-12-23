@@ -19,13 +19,12 @@ export async function fundingSummary(){
    FROM requests r LEFT JOIN shares s ON s.parent=r.id
    WHERE r.state NOT IN ('pending','cancelled','rejected')
  ), amounts AS (
-   SELECT 'waiting' phase,waiting amount FROM totals WHERE waiting>0
-   UNION ALL SELECT 'progress',progress FROM totals WHERE progress>0
-   UNION ALL SELECT 'done',done FROM totals WHERE done>0
+   SELECT phase, CASE phase WHEN 'waiting' THEN waiting WHEN 'progress' THEN progress ELSE done END amount
+   FROM totals CROSS JOIN (SELECT 'waiting' phase UNION ALL SELECT 'progress' UNION ALL SELECT 'done')
  )
  SELECT phase,CASE WHEN amount<5000 THEN 'under5' WHEN amount<10000 THEN '5to10'
         WHEN amount<20000 THEN '10to20' ELSE 'over20' END AS band,
-        COUNT(*) n,SUM(amount) total FROM amounts GROUP BY phase,band`
+        COUNT(*) n,SUM(amount) total FROM amounts WHERE amount>0 GROUP BY phase,band`
  const {results}=await env.DB!.prepare(query).all<{phase:keyof FundingSummary;band:FundingRange['range'];n:number;total:number}>()
  const fundingBoard:FundingSummary={waiting:[],progress:[],done:[]}
  const stats={waiting:0,total:0,progress:0,done:0}

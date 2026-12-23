@@ -46,9 +46,13 @@ const rng=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
 const bytes=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const base=(v:Uint8Array)=>btoa(Array.from(v,n=>String.fromCharCode(n)).join(''));
 const enc =new TextEncoder();
+const paymentReady=()=>/^[0-9a-f]{64}$/i.test(env.PAYMENT_KEY||'')
+function requirePaymentKey(){
+ check(paymentReady(),'운영자에게 송금 정보 보안 설정을 요청해 주세요.',503)
+ return env.PAYMENT_KEY!
+}
 async function key(){
- const k=env.PAYMENT_KEY;
- check(k&&/^[0-9a-f]{64}$/i.test(k),'운영자에게 송금 정보 보안 설정을 요청해 주세요.',503);
+ const k=requirePaymentKey()
  return crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g)!,v=>parseInt(v,16)),{name:'AES-GCM'},false,['encrypt','decrypt'])
 }
 async function lock(aad:string,payload:unknown) {
@@ -111,7 +115,7 @@ export async function GET(req:Request){
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
-   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR r.student=? ORDER BY p.changed DESC",user,user),
+   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
    disputeQuery(false,user)
   ]
   const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
@@ -150,7 +154,7 @@ export async function GET(req:Request){
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config,serverNow,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ return json({config,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
 
@@ -209,6 +213,7 @@ export async function POST(req:Request){
   check(!date||(/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date),'총회 날짜를 확인해 주세요.')
   check(!(open||fund)||(date&&place&&contact&&cap),'접수 시작 전 날짜, 장소, 한도, 문의처를 입력해 주세요.')
   check(rev===cfg.rev,stale,409)
+  if(fund&&!cfg.funding)requirePaymentKey()
   const notice=str(b.notice??'',240,false)
   const raw=b.urgent??cfg.urgent
   check(typeof raw==='string'&&raw.length<=480,'긴급 공지는 240자 이내로 입력하세요.')
@@ -269,6 +274,7 @@ export async function POST(req:Request){
   await notify(a);return json({id})
  }else if(a==='match'){
   check(cfg.funding,'후원 연결이 닫혀 있습니다.')
+  requirePaymentKey()
   check(b.consent===true,'표시명 제공 동의를 확인해 주세요.')
   const max=integer(b.max,1,1e6),sender=str(b.sender,12)
   check(/^[가-힣A-Za-z0-9 ]{2,12}$/.test(sender),'표시명은 한글, 영문, 숫자 2~12자로 입력하세요.')

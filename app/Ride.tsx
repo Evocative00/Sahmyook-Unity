@@ -4,6 +4,7 @@ import {CarTaxiFront,ChevronRight,Ticket,CalendarDays,MapPin,Wallet,UserRound,Ch
 import {FundingBoard} from './FundingBoard'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
+import {hasLiveActivity,refreshDelay,refreshGate} from './refresh-policy'
 import {ReportForm,MyDisputes} from './Dispute'
 import {OfferClock, ServerOffset} from './OfferClock'
 import {Receipt,readKey,receiptHeaders} from './Receipt'
@@ -233,30 +234,48 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  const [draft,saveDraft]=useState<FareDraft>()
  const returnToForm=useRef(false)
  const [offset,setOffset]=useState(0)
+ const [notifications,setNotifications]=useState(false)
+ const [reads]=useState(()=>refreshGate<'updated'|'expired'|'failed'|'cancelled'>())
+ const refreshedRoute=useRef('')
  const lock=useRef(false),counter=useRef(0)
- const resetAccount=useCallback((message:string,expired:boolean)=>{
+ const invalidate=useCallback(()=>{
   ++counter.current
+  reads.cancel()
+ },[reads])
+ const navigateAfterRead=useCallback((target:string)=>{
+  // Hash navigation normally reloads the dashboard. This navigation already has a fresh snapshot.
+  if(location.hash!=='#'+target)refreshedRoute.current=target
+  jump(target)
+ },[])
+ const resetAccount=useCallback((message:string,expired:boolean,reloadHere=false)=>{
+  invalidate()
   forgetLogin();setFocus(undefined);saveDraft(undefined);returnToForm.current=false
   set(empty);setLoading(false);toggle(false);fail('');notify(message)
   const target=expired?'login':'me'
   view(target)
-  jump(target)
- },[])
- const sync=useCallback(async()=>{
+  if(reloadHere)navigateAfterRead(target)
+  else jump(target)
+ },[invalidate,navigateAfterRead])
+ const sync=useCallback(()=>reads.request(async (signal):Promise<'updated'|'expired'|'failed'|'cancelled'>=>{
   const i=++counter.current
   const login=consolePage?null:currentLogin()
   try{
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
-   const res=await fetch('/api',{cache:'no-store',headers})
-   if(i!==counter.current)return
-   if(login&&res.status===401){resetAccount('로그인이 만료되었습니다. 다시 로그인해 주세요.',true);return}
+   const res=await fetch('/api',{cache:'no-store',headers,signal})
+   if(i!==counter.current)return 'cancelled'
+   if(login&&res.status===401){resetAccount('로그인이 만료되었습니다. 다시 로그인해 주세요.',true);return 'expired'}
    if(!res.ok)throw Error()
    const j=await res.json() as Dashboard
-   if(i!==counter.current)return
-   if(login&&!j.mail.verified){resetAccount('학생 계정을 다시 확인해 주세요.',true);return}
+   if(i!==counter.current)return 'cancelled'
+   if(login&&!j.mail.verified){resetAccount('학생 계정을 다시 확인해 주세요.',true);return 'expired'}
    setOffset(j.serverNow-Date.now());set(j);setLoading(false)
-  }catch{if(i===counter.current)fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')}
- },[consolePage,resetAccount])
+   return 'updated'
+  }catch{
+   if(i!==counter.current)return 'cancelled'
+   fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')
+   return 'failed'
+  }
+ }),[consolePage,reads,resetAccount])
  useEffect(()=>{
   const go=(event?:HashChangeEvent)=>{
    if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}
@@ -264,16 +283,30 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
    if(screen!=='me')setFocus(undefined)
    if(screen!=='login'&&screen!=='verify')returnToForm.current=false
    else if(event&&new URL(event.oldURL).hash==='#apply')returnToForm.current=true
-   view(consolePage?'admin':screen);toggle(false);fail('');window.scrollTo(0,0);sync()
+   const fresh=!!event&&refreshedRoute.current===screen
+   refreshedRoute.current=''
+   view(consolePage?'admin':screen);toggle(false);window.scrollTo(0,0)
+   if(!fresh&&!lock.current){fail('');void sync()}
   }
-  const resume=()=>{if(!document.hidden&&!lock.current)sync()}
   const restored=(e:PageTransitionEvent)=>{if(e.persisted&&!consolePage)location.reload()}
-  document.addEventListener('visibilitychange',resume)
   const changed=(event:StorageEvent)=>{if(!consolePage&&!currentLogin()&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
   go();window.addEventListener('hashchange',go);window.addEventListener('storage',changed);window.addEventListener('pageshow',restored)
-  const timer=setInterval(()=>{if((consolePage||!document.hidden||currentLogin()||readKey())&&!lock.current)sync()},consolePage?5000:15000)
-  return ()=>{clearInterval(timer);window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored);document.removeEventListener('visibilitychange',resume)}
- },[sync,consolePage])
+  return ()=>{invalidate();window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored)}
+ },[sync,consolePage,invalidate])
+ const participating=hasLiveActivity(d)
+ useEffect(()=>{
+  let timer:number|undefined
+  const tick=()=>{if(!lock.current)void sync()}
+  const schedule=()=>{
+   window.clearInterval(timer)
+   const delay=refreshDelay({page,operator:consolePage,active:participating,notifications,hidden:document.hidden,loading})
+   if(delay)timer=window.setInterval(tick,delay)
+  }
+  const resume=()=>{schedule();if(!document.hidden)tick()}
+  schedule()
+  document.addEventListener('visibilitychange',resume)
+  return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',resume)}
+ },[sync,page,consolePage,participating,notifications,loading])
  useEffect(()=>{
   if(consolePage||!d.serverNow)return
   const rows=[...d.mine,...d.giving,...d.mine.flatMap(r=>r.parts||[])]
@@ -289,16 +322,16 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  useEffect(()=>{
   if(!d.mail.verified||consolePage)return
   const login=currentLogin()
-  const timer=setTimeout(()=>{resetAccount('로그인 시간이 만료되었습니다. 다시 로그인해 주세요.',true);sync()},Math.max(0,(login?.expiresAt||0)-Date.now()))
+  const timer=setTimeout(()=>{resetAccount('로그인 시간이 만료되었습니다. 다시 로그인해 주세요.',true,true);sync()},Math.max(0,(login?.expiresAt||0)-Date.now()))
   return()=>clearTimeout(timer)
  },[d.mail.verified,consolePage,resetAccount,sync])
  useEffect(()=>{if(notice){const timer=setTimeout(()=>notify(''),5000);return()=>clearTimeout(timer)}},[notice])
  const run:Run=async(action,values={},message='저장했습니다.',go)=>{
- if(lock.current)return;lock.current=true;setBusy(true);fail('');notify('')
+ if(lock.current)return;lock.current=true;invalidate();setBusy(true);fail('');notify('')
  try{
   const login=consolePage?null:currentLogin()
   if(action==='studentLogout'){
-   resetAccount('로그아웃했습니다.',false)
+   resetAccount('로그아웃했습니다.',false,true)
    await sync()
    if(login)try{const res=await revokeLogin(login);if(!res.ok)throw Error()}catch{
      fail('이 탭에서 로그아웃했습니다. 서버에 연결할 수 없어 세션 종료를 확인하지 못했습니다.')
@@ -307,7 +340,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
   }
   let headers:Record<string,string>={}
   if(!consolePage&&action!=='mailConfirm'){
-   if(d.mail.verified&&!login){resetAccount('다시 로그인해 주세요.',true);await sync();return}
+   if(d.mail.verified&&!login){resetAccount('다시 로그인해 주세요.',true,true);await sync();return}
    try{headers=login?loginHeaders(login):receiptHeaders(readKey(['apply','match','taxiJoin'].includes(action),d.mail.legacyKey))}
    catch(e){fail((e as Error).message);return}
   }
@@ -318,7 +351,7 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
    if(!j.session||!j.expiresAt||!j.masked)throw Error()
    const issued={session:j.session,expiresAt:j.expiresAt,masked:j.masked}
    try{rememberLogin(issued)}catch(e){await revokeLogin(issued).catch(()=>{});fail((e as Error).message);return}
-   ++counter.current;setFocus(undefined);saveDraft(undefined);set(empty);setLoading(true)
+   invalidate();setFocus(undefined);saveDraft(undefined);set(empty);setLoading(true)
    if(returnToForm.current&&go==='me')go='apply'
    returnToForm.current=false
   }
@@ -326,7 +359,14 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
   if(j.id&&(action==='apply'||action==='match')){
    setFocus({ref:j.id,role:action==='apply'?'student':'donor',kind:'submitted',amount:0})
   }
-  await sync();notify(message);if(go)jump(go);return j
+  const status=await sync()
+  if(status==='expired'||status==='cancelled')return j
+  notify(message)
+  if(go){
+   if(status==='updated')navigateAfterRead(go)
+   else jump(go)
+  }
+  return j
  }catch{fail('통신이 원활하지 않습니다. 다시 진행하기 전에 내역을 확인해 주세요.')}
  finally{lock.current=false;setBusy(false)}
  }
@@ -336,15 +376,15 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
  <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
  {!consolePage&&!d.mail.verified&&d.mail.apiKey&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
- {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onOpenRecord={n=>{setFocus({...n});toggle(false);jump('me')}}/>}
+ {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={n=>{setFocus({...n});toggle(false);jump('me')}}/>}
  <a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>마이페이지{inProgress&&<i/>}</a>
  <button className="hamburger" aria-label="메뉴" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button></div></header>
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
- {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" onClick={()=>sync()}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
- <div className="row heading"><h1>{title}</h1><button className="refresh" onClick={()=>{fail('');sync()}}><RefreshCw/>새로고침</button></div>
+ {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
+ <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');sync()}}}><RefreshCw/>새로고침</button></div>
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?<div className="stack"><DonateForm {...props}/><FundingBoard data={d}/></div>:page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus}/></ServerOffset.Provider>}</fieldset>
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>

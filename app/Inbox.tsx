@@ -27,8 +27,8 @@ function label(n:RideNotice,current?:string){
  }
 }
 const identity=()=>currentLogin()?.session||storedKey()
-type Props={data:Dashboard;run:Run;onOpenRecord:(n:RideNotice)=>void}
-export function Inbox({data,run,onOpenRecord}:Props){
+type Props={data:Dashboard;run:Run;onOpenRecord:(n:RideNotice)=>void;onNotifications:(enabled:boolean)=>void}
+export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
  const dialog=useRef<HTMLDialogElement>(null)
  const active=useRef<Notification|null>(null)
  const generation=useRef(0)
@@ -45,6 +45,10 @@ export function Inbox({data,run,onOpenRecord}:Props){
  function open(){if(!dialog.current?.open)dialog.current?.showModal()}
  function stop(){active.current?.close();active.current=null}
  useEffect(()=>()=>{generation.current++;stop()},[])
+ useEffect(()=>{
+  onNotifications(enabled)
+  return()=>onNotifications(false)
+ },[enabled,onNotifications])
  useEffect(()=>{
   const owner=identity(),prev=previous.current
   if(prev&&(prev.owner!==owner||!data.serverNow)){

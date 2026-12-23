@@ -34,9 +34,10 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   await env.BUCKET!.put(path,bytes)
   const hint=['status','match'].includes(str(b.hint))?str(b.hint):'manual'
   try{
-   const r=await q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) SELECT ?,?,?,'pending',?,'',?,? FROM student_mail WHERE student=? "+
+   // Opening can change during the R2 upload. Re-check at the database write.
+   const r=await q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) SELECT ?,?,?,'pending',?,'',?,? FROM student_mail WHERE student=? AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
     "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state='pending',image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated WHERE enrollments.state='rejected' AND enrollments.image IS NULL",id,user,numberKey,path,hint,now,user).run()
-   if(!r.meta.changes){await env.BUCKET!.delete(path);return json('이미 제출했거나 사용 중인 증빙입니다. 새로고침해 주세요.',409)}
+   if(!r.meta.changes){await env.BUCKET!.delete(path);return json('접수가 닫혔거나 이미 제출한 증빙입니다. 새로고침해 주세요.',409)}
   }catch(e){await env.BUCKET!.delete(path);throw e}
   return json()
  }
