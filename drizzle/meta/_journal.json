@@ -71,6 +71,13 @@
       "when": 1798044138294,
       "tag": "0009_reconciliation_log",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798045839243,
+      "tag": "0010_receipt_disputes",
+      "breakpoints": true
     }
   ]
 }

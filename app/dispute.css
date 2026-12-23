@@ -1,0 +1,101 @@
+.dr-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--red);
+}
+.dr-panel, .dr-case, .dr-answers, .dr-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.dr-stop {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border-radius: 12px;
+  background: #fff3e7;
+  color: #803b18;
+  padding: 12px 14px;
+  font-size: .95rem;
+  font-weight: 620;
+}
+.dr-stop svg {margin-top: 3px}
+.dr-form {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.dr-form select {width: 100%}
+.dr-form textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  font-weight: 500;
+  color: inherit;
+  letter-spacing: inherit;
+  border: 1px solid #b7c7d1;
+  border-radius: 11px;
+  padding: 11px 13px;
+  resize: vertical;
+}
+.dr-form textarea[aria-invalid=true] {border-color: var(--red)}
+.dr-help.small {
+  margin-top: -5px;
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  justify-content: space-between;
+}
+.dr-help span:last-child {flex-shrink: 0; font-variant-numeric: tabular-nums}
+.dr-buttons {display: flex; flex-wrap: wrap; gap: 8px}
+.dr-buttons .btn {padding: 12px 16px; flex: 1 1 auto}
+.dr-panel .dr-case {gap: 9px; padding: 9px 0}
+.dr-case+.dr-case, .dr-panel details, .dr-contact {border-top: 1px solid var(--line); padding-top: 14px}
+.dr-case .row strong {font-size: 1.2rem; color: var(--navy)}
+.dr-case p, .dr-panel details {margin: 0}
+.dr-panel details {padding-bottom: 0}
+.dr-panel summary {min-height: 42px; color: var(--green)}
+.dr-status {
+  margin: 4px 0;
+  border-radius: 13px;
+  background: #f2f6fb;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  padding: 14px;
+}
+.dr-status div+div {padding-left: 15px; border-left: 1px solid #cad7e8}
+.dr-status dt, .dr-status .small {font-size: .875rem; color: var(--muted)}
+.dr-status dd {margin: 3px 0 0}
+.dr-answers {margin-top: 4px; gap: 8px}
+.dr-answers button {
+  border: 1px solid #b8cbe2;
+  background: white;
+  padding: 11px 14px;
+  min-height: 46px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  font-weight: 650;
+  color: var(--navy);
+}
+.dr-answers button:hover {border-color: var(--green)}
+.dr-answers button[aria-pressed=true] {
+  background: var(--mint);
+  border-color: var(--green);
+  color: var(--green);
+  opacity: 1;
+  cursor: default;
+}
+@media (max-width: 420px) {
+  .dr-buttons {display: grid; grid-template-columns: minmax(0,1fr)}
+  .dr-status {padding: 12px}
+  .dr-status div+div {padding-left: 10px}
+  .dr-help.small {flex-wrap: wrap; gap: 4px}
+  .dr-help span:last-child {margin-left: auto}
+}

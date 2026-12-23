@@ -25,6 +25,9 @@ function activeEvents(d:Dashboard){
    if(p.state==='hold')events.set('hold:'+id,'입금 문제 신고')
   }
  }
+ for(const c of d.disputes||[]){
+  if(!c.closed&&(c.studentAt||c.donorAt))events.set('answers:'+c.id+':'+c.studentAt+':'+c.donorAt,'신고 답변 도착')
+ }
  for(const row of d.enrollment.queue||[]){
   if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,'학적 검토 요청')
  }

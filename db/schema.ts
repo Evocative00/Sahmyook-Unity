@@ -13,6 +13,7 @@ export const tickets=sqliteTable("tickets",{
   code:text().primaryKey().notNull(), issued:integer().notNull()
 });
 export const requests=sqliteTable("requests",{
+  riskCheckedAt:integer(),
   id:text().primaryKey().notNull(), student:text().notNull(), code:text().notNull().unique(),
   inbound:integer().notNull(), outbound:integer().notNull(), amount:integer().notNull(),
   state:text().notNull(), created:integer().notNull(), changed:integer().notNull(),
@@ -72,3 +73,17 @@ export const reconciliationLog=sqliteTable('reconciliation_log',{
   id:text().notNull(), version:integer().notNull(), checked:integer().notNull(),
   amount:integer().notNull(), at:integer().notNull()
 },t=>[uniqueIndex('reconciliation_version').on(t.id,t.version)])
+
+export const disputes=sqliteTable('disputes',{
+ id:text().primaryKey().notNull(),ref:text().notNull(),parent:text().notNull(),
+ amount:integer().notNull(),student:text().notNull(),donor:text().notNull(),
+ role:text().notNull(),category:text().notNull(),detail:text().notNull(),
+ state:text().notNull().default('open'),version:integer().notNull().default(1),
+ opened:integer().notNull(),reviewed:integer().notNull().default(0),closed:integer().notNull().default(0),
+ studentAnswer:text().notNull().default(''),donorAnswer:text().notNull().default(''),
+ studentAt:integer().notNull().default(0),donorAt:integer().notNull().default(0),
+ resolution:text().notNull().default('')
+},t=>[
+ uniqueIndex('one_live_dispute').on(t.ref).where(sql`state IN ('open','review')`),
+ index('student_disputes').on(t.student,t.opened),index('donor_disputes').on(t.donor,t.opened)
+])
