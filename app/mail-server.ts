@@ -9,6 +9,8 @@ const saved=()=>q("SELECT secret,enabled,rev FROM mail_service WHERE id=1").firs
 const response=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:error?status:200,headers:{'Cache-Control':'private, no-store'}})
 const value=(a:unknown)=>typeof a==='string'?a.trim():''
 const base=(a:Uint8Array)=>btoa(Array.from(a,n=>String.fromCharCode(n)).join(''))
+const schoolMail=/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/
+const personalMail=/^[a-z0-9][a-z0-9._%+-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/
 const keyReady=()=>!!env.MAIL_KEY&&/^[a-f0-9]{64}$/i.test(env.MAIL_KEY)
 // Preserve the existing address mapping so a second device cannot re-register an address.
 async function addressId(email:string){
@@ -66,8 +68,9 @@ export async function emailActionProject(){
 export async function mailState(user:string|null,admin:boolean):Promise<MailState>{
  const cfg=await config(),p=provider(cfg)
  const open=!!(p&&cfg.enabled&&keyReady())
- const verified=!!user&&!!await q('SELECT 1 FROM student_mail WHERE student=?',user).first()
- const data:MailState={open,verified}
+ const school=user?await q('SELECT school FROM student_mail WHERE student=?',user).first<number>('school'):null
+ const data:MailState={open,verified:school!==null}
+ if(school!==null)data.school=!!school
  if(p&&keyReady())data.apiKey=p.apiKey
  if(admin){
   const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
@@ -103,7 +106,7 @@ async function manage(b:Payload,cfg:Config){
 async function confirmMail(b:Payload,cfg:Config,p:Provider){
  const token=value(b.idToken)
  if(b.consent!==true||token.length>8192||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))return response('삼육동행 계정으로 로그인하고 인증 안내를 확인하세요.')
- let email:string,uid:string
+ let email:string,uid:string,school:boolean
  try{
   // Firebase validates the token. The current verified status comes exclusively from
   // the account lookup, even when the token predates the verification link click.
@@ -114,7 +117,7 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   if(!r.ok)return response('인증을 확인할 수 없습니다. 다시 로그인해 주세요.',401)
   const info=await r.json() as {users?:{localId:string;email?:string;emailVerified?:boolean;disabled?:boolean;tenantId?:string}[]}
   const u=info.users?.[0]
-  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==true)return response('학교 메일함에서 인증 링크를 먼저 열어 주세요.',403)
+  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==true)return response('가입한 이메일의 받은편지함에서 인증 링크를 먼저 열어 주세요.',403)
   const claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
   if(claims.aud!==p.project||claims.iss!=='https://securetoken.google.com/'+p.project||claims.sub!==u.localId||claims.firebase?.sign_in_provider!=='password')
    return response('삼육동행에서 만든 이메일 계정으로 다시 로그인하세요.',403)
@@ -123,12 +126,16 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   const now=Math.floor(Date.now()/1000)
   if(value(claims.email).toLowerCase()!==email||!Number.isInteger(claims.exp)||claims.exp<=now||
     !Number.isInteger(claims.auth_time)||claims.auth_time>now+60||claims.auth_time<now-3600)
-   return response('학교 계정에 다시 로그인해 주세요.',401)
-  if(!/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/.test(email)||email.includes('..')||email.includes('.@'))return response('삼육대 학교 이메일 계정만 사용할 수 있습니다.',403)
+   return response('사용 중인 계정에 다시 로그인해 주세요.',401)
+  school=schoolMail.test(email)
+  if(!school&&(email.length>254||!personalMail.test(email))||email.includes('..')||email.includes('.@'))return response('사용할 수 없는 이메일 주소입니다. 다른 주소로 가입해 주세요.',403)
  }catch{return response('Firebase 인증을 확인할 수 없습니다. 잠시 후 다시 시도하세요.',502)}
  // Use the verified address to find a pre-upgrade student, then pin that row
  // to the Firebase project + UID. A new account never inherits a guest key.
  const [address,account]=await Promise.all([addressId(email),addressId('firebase:'+p.project+':'+uid)])
+ // A personal address signs in to its existing alumni account, or creates one only on request.
+ if(!school&&b.kind!=='alumni'&&!await q('SELECT 1 FROM student_mail WHERE address=? AND account=?',address,account).first())
+  return response('재학생은 삼육대 학교 이메일로 가입해 주세요. 개인 이메일은 동문 회원가입에서 사용할 수 있습니다.',403)
  const now=Date.now(),expiresAt=now+12*60*60*1000
  const session=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
  const digest=await sessionHash(session)
@@ -137,18 +144,18 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
  // the same student without moving records or rotating the other session.
  const results=await env.DB!.batch([
   q("DELETE FROM student_sessions WHERE expires<=?",now),
-  q("UPDATE OR IGNORE student_mail SET account=? WHERE address=? AND account IS NULL AND "+live,account,address,cfg.rev),
-  q("INSERT OR IGNORE INTO student_mail(student,address,code,account) SELECT ?,?,?,? FROM mail_service WHERE id=1 AND enabled=1 AND rev=?",
-   'student:'+crypto.randomUUID(),address,'mail:'+crypto.randomUUID().replace(/-/g,''),account,cfg.rev),
+  q("UPDATE OR IGNORE student_mail SET account=?,school=? WHERE address=? AND account IS NULL AND "+live,account,+school,address,cfg.rev),
+  q("INSERT OR IGNORE INTO student_mail(student,address,code,account,school) SELECT ?,?,?,?,? FROM mail_service WHERE id=1 AND enabled=1 AND rev=?",
+   'student:'+crypto.randomUUID(),address,'mail:'+crypto.randomUUID().replace(/-/g,''),account,+school,cfg.rev),
   q("INSERT INTO student_sessions(digest,student,expires) SELECT ?,student,? FROM student_mail WHERE address=? AND account=? AND "+live,
    digest,expiresAt,address,account,cfg.rev)
  ])
  if(!results[3].meta.changes){
   if((await config()).rev!==cfg.rev)return response('인증 설정이 변경되었습니다. 새로고침하세요.',409)
-  if(!cfg.enabled)return response('사전 인증이 닫혀 있어 이전에 인증을 마친 학생만 로그인할 수 있습니다.',403)
+  if(!cfg.enabled)return response('회원가입이 닫혀 있어 이전에 가입을 마친 회원만 로그인할 수 있습니다.',403)
   return response('기존에 인증한 계정 정보와 일치하지 않습니다. 운영자에게 문의해 주세요.',409)
  }
- return Response.json({ok:true,session,expiresAt,masked:email.slice(0,1)+'***@syuin.ac.kr'},{headers:{'Cache-Control':'private, no-store'}})
+ return Response.json({ok:true,session,expiresAt,masked:email.slice(0,1)+'***'+email.slice(email.indexOf('@'))},{headers:{'Cache-Control':'private, no-store'}})
 }
 async function sessionHash(session:string){
  return base(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('student-session:'+session))))
@@ -165,6 +172,6 @@ export async function mailAction(b:Payload,admin:boolean){
  const cfg=await config()
  if(b.action!=='mailConfirm')return admin?manage(b,cfg):response('운영자 전용입니다.',403)
  const p=provider(cfg)
- if(!p||!keyReady())return response('학교 메일 로그인을 사용할 수 없습니다. 운영자에게 문의해 주세요.',409)
+ if(!p||!keyReady())return response('이메일 로그인을 사용할 수 없습니다. 운영자에게 문의해 주세요.',409)
  return confirmMail(b,cfg,p)
 }

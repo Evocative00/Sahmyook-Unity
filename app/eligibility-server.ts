@@ -1,10 +1,11 @@
 // All recipient queries use this same rule, including conditional writes.
-// student_mail.account is bound by a verified school-email Firebase session.
+// Both alumni and students can have a verified Firebase session.
 // Approvals issued before the SU-WINGs check are not proof of enrollment.
 export const wingsHints="('suwings','suwings-auto')"
 export const eligibleAccounts=`SELECT sm.student,sm.code FROM student_mail sm
  JOIN enrollments en ON en.student=sm.student
- WHERE sm.account IS NOT NULL AND en.state='approved' AND en.hint IN ${wingsHints}`
+ WHERE sm.account IS NOT NULL AND sm.school=1 AND en.kind='student'
+ AND en.state='approved' AND en.hint IN ${wingsHints}`
 
 // Only internal SQL identifiers or placeholders are interpolated here.
 export const eligibleStudent=(field:'?'|'r.student'|'requests.student'|'m.student'|'tp.student')=>

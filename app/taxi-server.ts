@@ -147,9 +147,12 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
    ?await q("INSERT OR IGNORE INTO taxi_settlements(id,trip,team,leader,confirmed) SELECT ?,m.trip,m.team,m.student,0 "+
      "FROM members m JOIN trips t ON t.id=m.trip WHERE m.student=? AND m.trip=? AND m.stamp=? AND t.state<>'ended' AND "+eligibleStudent('m.student')+" "+
      "AND (SELECT COUNT(*) FROM members n WHERE n.trip=m.trip AND n.team=m.team) BETWEEN 2 AND 4 "+
-     "AND NOT EXISTS(SELECT 1 FROM taxi_passengers p WHERE p.student=m.student)",id(),user,trip,stamp).run()
+     "AND NOT EXISTS(SELECT 1 FROM taxi_passengers p WHERE p.student=m.student) "+
+     "AND NOT EXISTS(SELECT 1 FROM enrollments e WHERE e.student=m.student AND e.state='alumni')",id(),user,trip,stamp).run()
    :await q("DELETE FROM taxi_settlements WHERE id=? AND leader=? AND trip=? AND confirmed=0 "+
      "AND EXISTS(SELECT 1 FROM members m WHERE m.trip=taxi_settlements.trip AND m.team=taxi_settlements.team AND m.student=? AND m.stamp=?)",text(b.settlementId),user,trip,user,stamp).run()
+  if(!r.meta.changes&&b.leader&&await q("SELECT 1 FROM enrollments WHERE student=? AND state='alumni'",user).first())
+   return result('동문 인증 회원은 공동 택시비를 신청할 수 없어 대표를 맡을 수 없습니다. 다른 조원이 대표를 맡아 주세요.')
   return r.meta.changes?ok():result('대표자 또는 조 구성이 변경되었습니다. 새로고침 후 확인하세요.')
  }
  if(action==='taxiMove'){

@@ -4,6 +4,7 @@ import {CarTaxiFront,MapPin,UsersRound,Check,ShieldCheck,UserRound,Clock3,Search
 import {MailLink} from './Mail'
 import {Field,Note,Agree,type Run} from './Ride'
 import {showCode,type Dashboard,type TeamInfo,type TripSlot} from './data'
+import {areasIn,directionOf,directions,otherDirection} from './taxi-areas'
 import './taxi-search.css'
 
 type Props={data:Dashboard;run:Run}
@@ -35,6 +36,13 @@ function useTripTime(data:Dashboard){
  return now
 }
 
+function AreaCard({name,slots,now,pressed,pick}:{name:string;slots:TripSlot[];now:number;pressed:boolean;pick:()=>void}){
+ const count=(state:string)=>slots.filter(t=>phase(t,now)===state).length
+ const open=count('모집 중'),soon=count('모집 예정')
+ return <button type="button" className={open?'has-open':''} aria-pressed={pressed} onClick={pick}>
+  <b>{name}</b><span>{open?'모집 중 '+open+'개':soon?'모집 예정 '+soon+'개':slots.length?'모집 마감':'회차 없음'}</span>
+ </button>
+}
 function DepartureOption({slot:t,now,checked,select}:{slot:TripSlot;now:number;checked:boolean;select:()=>void}){
  const status=phase(t,now),open=status==='모집 중'
  const seats=t.occupancy||0,full=t.fullTeams||0,departed=t.confirmedTeams||0
@@ -76,11 +84,11 @@ function Settlement({data}:{data:Dashboard}){
    <p><UsersRound size={18}/>본인 포함 {bill.size}명 · {bill.leader?'대표 결제자':'동승자'}</p>
    <div className="row team"><span>조별 정산 번호</span><strong>{showCode(bill.id)}</strong></div>
   </div>
-  {bill.leader?<>{filed?<p className="success"><Check/>우리 조의 택시비 신청을 접수했어요.</p>:<>
+  {bill.leader&&!data.taxi.verified&&!filed?<Note>공동 택시비를 신청하려면 조원 모두 <a href="#verify" className="link">재학 인증</a>을 마쳐야 해요. 이전에 참여한 계정으로 인증할 수 없다면 운영진에게 문의하세요.</Note>:bill.leader?<>{filed?<p className="success"><Check/>우리 조의 택시비 신청을 접수했어요.</p>:<>
    <p>도착 후 택시비 영수증을 올리고 실제 부담한 금액을 신청하세요. 회차가 종료돼도 교통비 접수 기간까지 신청할 수 있어요.</p>
    <Note>개인 교통비와 대표 택시비를 합쳐 1인 지원 한도가 적용됩니다. 지원은 보장되지 않아요.</Note>
    {data.config.accepting?<a className="btn main" href="#apply">대표 택시비 신청하기</a>:<p className="small">현재 교통비 신청이 닫혀 있습니다. 접수 일정을 확인하세요.</p>}
-  </>}</>:<p>같은 택시비는 대표 결제자 한 명만 신청해요. 직접 결제한 다른 구간의 개인 교통비는 따로 신청할 수 있어요.</p>}
+  </>}</>:<p>같은 택시비는 대표 결제자 한 명만 신청해요. 공동 정산에는 조원 모두의 재학 인증이 필요해요. 직접 결제한 다른 구간은 재학 인증 후 따로 신청할 수 있어요.</p>}
   <p className="small">한 행사에서 한 조만 확정할 수 있습니다. 잘못된 배정이나 안전 문제는 운영진에게 알려 주세요.<br/>문의　{data.config.contact}</p>
  </section>
 }
@@ -88,9 +96,18 @@ export function MyTaxi({data,run}:Props){
  const t=data.taxi.current
  if(data.taxi.settlement)return <Settlement data={data}/>
  if(!t)return null
- if(!data.mail.verified||data.enrollment.state!=='approved')return <MailLink data={data}/>
  if(t.confirmed)return <Note>출발이 확정됐습니다. 새로고침해 조별 정산 번호를 확인하세요.</Note>
  const ref={trip:t.id,stamp:t.stamp}
+ const leave=<button className="link danger" onClick={()=>{if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? 기존 자리가 다른 학생에게 배정될 수 있습니다.'))run('taxiLeave',ref,'동행에서 나왔습니다.','taxi')}}>동행 나가기</button>
+ const release=<button className="link" onClick={()=>{if(confirm('대표 역할을 내려놓을까요? 다른 조원이 다시 대표를 맡을 수 있어요.'))run('taxiLead',{...ref,leader:false,settlementId:t.settlementId},'대표 역할을 해제했습니다.')}}>대표 역할 내려놓기</button>
+ // Before departure, participants from the previous verification flow can still free their seats.
+ if(!data.mail.verified||!data.mail.school||data.enrollment.state!=='approved')return <section className="box stack">
+  <h2>{t.destination} · {t.team}조</h2>
+  <Note>출발하려면 조원 모두 학교 메일과 수윙스 재학 인증을 마쳐야 해요. 참여하지 않으면 동행에서 나가 주세요.</Note>
+  <MailLink data={data}/>
+  {t.leader&&release}
+  {leave}
+ </section>
  const closed=phase(t,data.serverNow)!=='모집 중'
  return <section className="box stack ticket">
   <div className="row"><h2>내 택시 동행</h2><span className={'tag '+(t.size<2?'pending':'')}>{t.size>=2?'동행 연결됨':closed?'일행 없음':'동행 기다리는 중'}</span></div>
@@ -113,27 +130,32 @@ export function MyTaxi({data,run}:Props){
    {!t.hasLeader&&<button className="btn soft" onClick={()=>{if(confirm('우리 조의 대표로 택시비를 결제하고 도착 후 직접 신청할까요? 개인 교통비와 합산해 한도가 적용됩니다.'))run('taxiLead',{...ref,leader:true},'대표 결제자로 등록했습니다.')}}>제가 대표로 결제할게요</button>}
    {t.leader&&<>
     <Depart group={{...t,trip:t.id}} stamp={t.stamp} run={run}/>
-    <button className="link" onClick={()=>{if(confirm('대표 역할을 내려놓을까요? 다른 조원이 다시 대표를 맡을 수 있어요.'))run('taxiLead',{...ref,leader:false,settlementId:t.settlementId},'대표 역할을 해제했습니다.')}}>대표 역할 내려놓기</button>
+    {release}
    </>}
   </div>}
-  <button className="link danger" onClick={()=>{if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? 기존 자리가 다른 학생에게 배정될 수 있습니다.'))run('taxiLeave',ref,'동행에서 나왔습니다.','taxi')}}>동행 나가기</button>
+  {leave}
  </section>
 }
 
 export function Taxi({data,run}:Props){
  const {slots,current}=data.taxi
- const verified=data.mail.verified&&data.enrollment.state==='approved'
+ const verified=data.mail.verified&&data.mail.school===true&&data.enrollment.state==='approved'
  const [selected,select]=useState('')
- const [query,search]=useState(''),[region,filter]=useState('')
+ const [query,search]=useState(''),[direction,setDirection]=useState(''),[area,setArea]=useState('')
  const now=useTripTime(data)
  const visible=slots.filter(t=>t.departure>now&&t.state==='open')
- const regions=Array.from(new Set(visible.map(t=>t.region||''))).filter(Boolean)
+ const used=visible.map(t=>t.region||'')
+ const names=[...directions.map(d=>d.name),...(direction===otherDirection||used.some(r=>directionOf(r)===otherDirection)?[otherDirection]:[])]
  const keyword=searchKey(query)
- const results=visible.filter(t=>(!region||region===t.region)&&searchKey(t.destination).includes(keyword))
+ const matches=visible.filter(t=>(!direction||directionOf(t.region||'')===direction)&&searchKey(t.destination).includes(keyword))
+ const results=matches.filter(t=>!area||t.region===area)
+ // Areas with trips come first; the rest keep the listed order.
+ const areas=areasIn(direction,used).map(name=>({name,slots:matches.filter(t=>t.region===name)})).sort((a,b)=>+!a.slots.length-+!b.slots.length)
  const available=results.filter(t=>phase(t,now)==='모집 중')
  const choice=available.find(x=>x.id===selected)
  useEffect(()=>{if(!choice&&selected)select('')},[choice,selected])
- const clear=()=>{search('');filter('');select('')}
+ const head=(name:string)=>{setDirection(name);setArea('')}
+ const clear=()=>{search('');head('');select('')}
  const submit=(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault()
   const f=new FormData(e.currentTarget)
@@ -143,19 +165,25 @@ export function Taxi({data,run}:Props){
   {current||data.taxi.settlement?<MyTaxi data={data} run={run}/>:<>
    <div className="night"><div><span>택시 동행 · 2~4명</span><h2>같은 역까지<br/>함께 가요</h2></div><img src="/ride-night.svg" alt=""/></div>
    {!verified&&<MailLink data={data}/>}
-   {!data.mail.verified&&data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">이미 가입했어요 · 학생 로그인</a>}
+   {!data.mail.verified&&data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">이미 가입했어요 · 로그인</a>}
    {visible.length?<section className="box stack">
     <div><h2>어디까지 가세요?</h2><p className="small">도착지와 출발 시각이 같은 학생끼리 한 조가 돼요.</p></div>
     <label className="trip-search"><Search size={19} aria-hidden="true"/>
      <input aria-label="도착지 검색" type="search" inputMode="search" maxLength={60} placeholder="역 이름 또는 도착지 검색" value={query} onChange={e=>search(e.target.value)}/>
     </label>
-    {(regions.length>0||region)&&<div className="trip-areas" role="group" aria-label="권역 선택">
-     <button type="button" aria-pressed={!region} onClick={()=>filter('')}>전체</button>
-     {regions.map(name=><button type="button" key={name} aria-pressed={name===region} onClick={()=>filter(name)}>{name}</button>)}
-    </div>}
+    <h3 id="trip-direction">방향으로 고르기</h3>
+    <div className="trip-directions" role="group" aria-labelledby="trip-direction">
+     {['',...names].map(name=><button type="button" key={name} aria-pressed={name===direction} onClick={()=>head(name)}>{name||'전체'}</button>)}
+    </div>
+    {direction&&<>
+     {!matches.some(t=>phase(t,now)==='모집 중')&&<p className="trip-empty">지금 모집 중인 {direction} 회차가 없어요.</p>}
+     <div className="trip-areas" role="group" aria-label={direction+' 세부 지역'}>
+      {areas.map(({name,slots})=><AreaCard key={name} name={name} slots={slots} now={now} pressed={name===area} pick={()=>setArea(name===area?'':name)}/>)}
+     </div>
+    </>}
     <div className="row trip-summary">
-     <span className="small" role="status">회차 {results.length}개 · 모집 중 {available.length}개 · 한국 시간</span>
-     {(query||region)&&<button type="button" className="link" onClick={clear}>전체 보기</button>}
+     <span className="small" role="status">{area||direction?(area||direction)+' · ':''}회차 {results.length}개 · 모집 중 {available.length}개 · 한국 시간</span>
+     {(query||direction)&&<button type="button" className="link" onClick={clear}>전체 보기</button>}
     </div>
     {results.length?<form className="stack" onSubmit={submit}>
      <fieldset className="trip-options" aria-label="도착지와 출발 시각 선택">
@@ -171,7 +199,7 @@ export function Taxi({data,run}:Props){
      <button className="btn main" disabled={!choice}><UsersRound/>동행 신청하기</button>
     </>:<a className="btn soft" href="#verify">동행 신청 전 재학 인증하기</a>}
      </div>:<p>지금은 선택할 수 있는 회차가 없어요. 모집 시간을 확인해 주세요.</p>}
-    </form>:<p className="trip-empty">일치하는 회차가 없어요. 다른 역 이름으로 검색하거나 권역을 바꿔 보세요.</p>}
+    </form>:<p className="trip-empty">조건에 맞는 회차가 없어요. 다른 지역을 고르거나 전체 보기를 눌러 보세요.</p>}
    </section>:<div className="box stack"><div><h2>지금은 모집 중인 회차가 없어요</h2><p>운영자가 회차를 열면 이곳에서 도착지와 출발 시각을 고를 수 있어요.</p></div>{verified&&<p className="success"><ShieldCheck/>재학 인증 완료</p>}</div>}
   </>}
   <section className="box stack steps"><h2>안전하게 만나는 방법</h2>
@@ -187,15 +215,21 @@ export function TaxiManager({data,run}:Props){
  const {slots,groups}=data.taxi
  const c=data.config
  const now=useTripTime(data)
+ const [region,setRegion]=useState(''),custom=region==='custom'
  async function create(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=e.currentTarget,f=new FormData(form)
-  if(await run('taxiCreate',{...Object.fromEntries(f),checked:f.has('consent')},'회차를 만들었습니다. 내용을 확인한 뒤 모집을 열어 주세요.'))form.reset()
+  if(await run('taxiCreate',{...Object.fromEntries(f),checked:f.has('consent')},'회차를 만들었습니다. 내용을 확인한 뒤 모집을 열어 주세요.')){form.reset();setRegion('')}
  }
  return <div className="stack">
   <form className="box stack" onSubmit={create}><h2>귀가 동행 회차 만들기</h2>
    <Note>행사 날짜와 공개 문의처를 먼저 저장하세요. 회차를 만든 뒤 아래에서 ‘모집 열기’를 눌러야 학생에게 표시됩니다. 모든 시각은 한국 시간입니다.</Note>
-   <Field label="권역 (선택)"><input name="region" maxLength={20} placeholder="예시 서울 동북권, 경기 북부"/><span className="muted">권역명이 같은 회차를 학생이 모아볼 수 있어요.</span></Field>
+   <Field label="지역 (선택)"><select name={custom?undefined:'region'} value={region} onChange={e=>setRegion(e.target.value)}>
+    <option value="">지정하지 않음</option>
+    {directions.map(d=><optgroup label={d.name} key={d.name}>{d.areas.map(name=><option key={name}>{name}</option>)}</optgroup>)}
+    <option value="custom">직접 입력</option>
+   </select><span className="muted">지역을 고르면 학생이 방향별 지역 카드에서 이 회차를 찾을 수 있어요.</span></Field>
+   {custom&&<Field label="지역 이름"><input name="region" maxLength={20} required placeholder="예시 강원 춘천"/><span className="muted">서울, 경기, 인천으로 시작하면 해당 방향에, 나머지는 기타에 표시돼요.</span></Field>}
    <div className="pair"><Field label="공통 하차 지점 (공개)"><input name="destination" maxLength={40} placeholder="예시 화랑대역 1번 출구" required/></Field><Field label="출발 일시 (한국 시간)"><input name="departure" type="datetime-local" required defaultValue={c.date?c.date+'T21:00':''}/></Field></div>
    <Field label="집결 장소 (참여자에게만 공개)"><input name="meeting" maxLength={70} placeholder="운영진이 있는 교내 안내소 등" required/></Field>
    <div className="pair">

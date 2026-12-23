@@ -9,9 +9,8 @@
 .op-home .row {gap: 4px 12px}
 .op-event {
   padding: 14px var(--op-pad) 12px;
-  background: linear-gradient(115deg, var(--navy), #174e88);
-  border-radius: 19px;
-  color: white;
+  background: white;
+  border-radius: 16px;
 }
 .op-event button, .op-grid span, .op-funds dt {
   display: flex;
@@ -19,22 +18,22 @@
   gap: 7px;
   font-size: .925rem;
 }
-.op-event button {min-height: 44px; font-weight: 600; border-radius: 7px}
+.op-event button {min-height: 44px; font-weight: 600; border-radius: 8px}
 .op-event button:hover {text-decoration: underline; text-underline-offset: 4px}
-.op-event button:focus-visible {outline-color: var(--gold)}
-.op-stage {color: var(--gold); font-weight: 700; font-size: .95rem}
+.op-event button:focus-visible {outline-color: var(--primary)}
+.op-stage {color: var(--green); font-weight: 700; font-size: .95rem}
 .op-event h2 {font-size: 1.46rem; margin: 0 0 17px}
 .op-channels {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 12px;
-  border-top: 1px solid #ffffff40;
+  border-top: 1px solid var(--line);
   padding-top: 5px;
 }
-.op-channels button {color: #dceaff}
-.op-channels b {color: #fff}
-.op-channels b[data-open=true] {color: var(--gold)}
+.op-channels button {color: var(--body)}
+.op-channels b {color: var(--muted)}
+.op-channels b[data-open=true] {color: var(--green)}
 .op-grid {
   margin: 16px 0 12px;
   display: grid;
@@ -51,13 +50,13 @@
   border: 1px solid transparent;
   border-radius: 12px;
   color: var(--muted);
-  background: #f3f6f9;
+  background: #f2f4f6;
   text-align: left;
   font-weight: 600;
 }
 .op-grid button[data-tone=open] {background: var(--mint); color: var(--green)}
-.op-grid button[data-tone=danger] {background: #fff0ec; color: #923729}
-.op-grid button[data-tone=warn] {background: #fff5d9; color: #775006}
+.op-grid button[data-tone=danger] {background: #ffeeee; color: #d22030}
+.op-grid button[data-tone=warn] {background: #fff3e0; color: var(--warn)}
 .op-grid button:hover {border-color: currentColor}
 .op-grid strong {font-size: 1.25rem}
 .op-funds .link {font-size: .925rem; padding-inline: 0}
@@ -73,7 +72,7 @@
   display: flex;
   border-radius: 8px;
   height: 14px;
-  background: #e7edf4;
+  background: #e5e8eb;
   overflow: hidden;
 }
 .op-funds dl {

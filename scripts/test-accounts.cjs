@@ -3,7 +3,7 @@ const { Miniflare, Response: Resp } = require('miniflare'), assert = require('no
 // No customer credentials are read. The outbound handler below intercepts every fetch.
 const root = path.resolve("dist/server"), cfg = require('../dist/server/wrangler.json'), outbox = [];
 const sessions = {}, seconds = () => Math.floor(Date.now() / 1000);
-const addr = uid => (uid === 'duplicate' ? 'u1' : uid) + (uid === 'outsider' ? '@example.test' : '@syuin.ac.kr');
+const addr = uid => (uid === 'duplicate' ? 'u1' : uid) + (['outsider', 'grad', 'grad2'].includes(uid) ? '@example.test' : '@syuin.ac.kr');
 const makeToken = (uid = 'u1', extra = {}) => 'test.' + Buffer.from(JSON.stringify({ aud: 'demo-school', iss: 'https://securetoken.google.com/demo-school', sub: uid, email: addr(uid), exp: seconds() + 3600, auth_time: seconds(), firebase: { sign_in_provider: 'password' }, ...extra })).toString('base64url') + '.signature';
 let isVerified = true;
 const mf = new Miniflare({ compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
@@ -140,7 +140,7 @@ const admin = 'organizer';
     assert.equal((await send('stu')).config.urgent, '');
     const id = (await org()).enrollment.queue[0].id;
     await send('phone', 'apply', bill, 403);
-    const evidence = async (who) => (await mf.dispatchFetch(base + '/api?evidence=' + id, { headers: identity(who) })).status;
+    const evidence = async (who, proofId = id) => (await mf.dispatchFetch(base + '/api?evidence=' + proofId, { headers: identity(who) })).status;
     assert.equal(await evidence('stu'), 403);
     assert.equal(await evidence(admin), 200);
     const review = { id, number: proof.number, academicStatus: '재학' };
@@ -187,7 +187,66 @@ const admin = 'organizer';
         await send(actor, 'mailConfirm', auth(actor));
         const capture = { number, suwings: fixture(number).toString('base64'), consent: true };
         assert.equal((await send(actor, 'enroll', capture)).state, 'approved');
+        return capture;
     }
+    async function checkAlumni() {
+        const personal = uid => ({ ...auth(uid), kind: 'alumni' });
+        const diploma = { number: '20150001', image: jpeg(61), consent: true, hint: 'match', kind: 'alumni' };
+        const queue = async () => (await org()).enrollment.queue.filter(r => r.state === 'pending');
+        // A personal address needs the alumni path. School membership comes from the address, not the client.
+        await send('grad', 'mailConfirm', auth('grad'), 403);
+        await send('grad', 'mailConfirm', personal('grad'));
+        const joined = await send('grad');
+        assert(joined.mail.verified);
+        assert.equal(joined.mail.school, false);
+        assert.equal((await send('stu')).mail.school, true);
+        const number = String(++nextNumber);
+        const capture = { number, suwings: fixture(number).toString('base64'), consent: true };
+        await send('grad', 'enroll', { ...capture, kind: 'student' }, 403);
+        await send('grad', 'enroll', capture, 403);
+        await send('grad', 'enroll', { ...diploma, kind: 'owner' }, 400);
+        await send('fresh', 'enroll', diploma, 409);
+        assert.equal((await send('fresh')).enrollment.state, 'approved');
+        assert.equal((await queue()).length, 0);
+        await send('grad', 'enroll', diploma);
+        const [row] = await queue();
+        assert.equal(row.kind, 'alumni');
+        await send('grad', 'enrollApprove', { id: row.id, number: diploma.number }, 403);
+        await send(admin, 'enrollApprove', { id: row.id, number: '20150002' }, 400);
+        await send(admin, 'enrollApprove', { id: row.id, number: diploma.number });
+        const graduate = await send('grad');
+        assert.equal(graduate.enrollment.state, 'alumni');
+        assert(!graduate.taxi.verified);
+        // Alumni never gain student benefits. Old field codes are tested below.
+        await send('grad', 'apply', { ...bill, photos: [jpeg(62)] }, 403);
+        // One diploma verifies one account.
+        await send('grad2', 'mailConfirm', personal('grad2'));
+        await send('grad2', 'apply', { ...bill, photos: [jpeg(63)] }, 403);
+        await send('grad2', 'enroll', diploma);
+        const [copy] = await queue();
+        await send(admin, 'enrollApprove', { id: copy.id, number: diploma.number }, 409);
+        await send(admin, 'enrollReject', { id: copy.id, note: '이미 인증된 번호입니다' });
+        assert.equal((await send('grad2')).enrollment.state, 'rejected');
+        // A graduate who still has a school mailbox may choose the alumni path.
+        await send('oldboy', 'mailConfirm', { ...auth('u9'), kind: 'alumni' });
+        assert.equal((await send('oldboy')).mail.school, true);
+        await send('oldboy', 'enroll', { ...diploma, number: '20160001' });
+        const [school] = await queue();
+        await send(admin, 'enrollApprove', { id: school.id, number: '20160001' });
+        assert.equal((await send('oldboy')).enrollment.state, 'alumni');
+        await send('oldboy', 'apply', { ...bill, photos: [jpeg(64)] }, 403);
+        await send('oldboy', 'enroll', capture, 409);
+        assert.equal((await send('oldboy')).enrollment.state, 'alumni');
+        // Signing in again does not need the kind.
+        await send('gradPhone', 'mailConfirm', auth('grad'));
+        assert.equal((await send('gradPhone')).enrollment.state, 'alumni');
+        // Pending diplomas are capped so open signup cannot fill the shared proof storage.
+        await db.prepare("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100) INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT 'cap'||i,'cap'||i,'cap'||i,'pending','cap'||i,'','',1,'alumni' FROM n").run();
+        await send('grad2', 'enroll', { ...diploma, number: '20170001' }, 409);
+        await db.prepare("DELETE FROM enrollments WHERE id LIKE 'cap%'").run();
+        console.log('Alumni signup, diploma review, duplicate number, queue cap and student-only benefits passed');
+    }
+    await checkAlumni();
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
     async function checkTaxiSchedule() {
         const scheduled = { ...tripForm, destination: '태릉입구역', region: '서울 동북권',
@@ -250,6 +309,86 @@ const admin = 'organizer';
         console.log('Regional schedules, admission windows, next team seats, privacy and departure after intake closed passed');
     }
     await checkTaxiSchedule();
+    async function checkAlumniLeader(destination, payout, offset) {
+        const current = async who => (await send(who)).taxi.current;
+        const lead = 'lead' + offset, mate = 'mate' + offset;
+        await send(admin, 'taxiCreate', { ...tripForm, destination });
+        const trip = (await org()).taxi.slots.find(t => t.destination === destination).id;
+        await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
+        const crew = {};
+        for (const [i, who] of [lead, mate].entries()) {
+            const capture = await verifyStudent(who);
+            await send(who, 'taxiJoin', { trip, consent: true });
+            const { stamp } = await current(who);
+            const student = await db.prepare('SELECT student FROM members WHERE trip=? AND stamp=?').bind(trip, stamp).first('student');
+            const diploma = { number: String(20140001 + offset + i), image: jpeg(71 + offset + i), consent: true, kind: 'alumni' };
+            crew[who] = { student, capture, diploma };
+        }
+        // Prior releases admitted riders by code before they submitted a diploma.
+        // Recreate that pending review only in the fixture. Current student
+        // approvals cannot be replaced by an alumni application through the API.
+        async function reviewLegacyDiploma(who, settled = false) {
+            const { student, capture, diploma } = crew[who];
+            await send(who, 'enroll', diploma, 409);
+            const changed = await db.prepare("UPDATE enrollments SET state='rejected' WHERE student=? AND state='approved' AND kind='student'").bind(student).run();
+            assert.equal(changed.meta.changes, 1);
+            await send(who, 'enroll', diploma);
+            const { id } = (await org()).enrollment.queue.find(r => r.state === 'pending' && r.kind === 'alumni');
+            const result = await send(admin, 'enrollApprove', { id, number: diploma.number }, settled ? 200 : 409);
+            if (settled) {
+                assert.equal((await send(who)).enrollment.state, 'alumni');
+            } else {
+                assert.match(result.error, /택시/);
+                assert.equal(await evidence(admin, id), 200);
+                await send(admin, 'enrollReject', { id, note: '공동 정산 전 재학 인증 필요' });
+                assert.equal((await send(who, 'enroll', capture)).state, 'approved');
+            }
+            assert.equal(await evidence(admin, id), 404);
+        }
+        await send(lead, 'taxiLead', { trip, stamp: (await current(lead)).stamp, leader: true });
+        await reviewLegacyDiploma(lead);
+        for (const who of [lead, mate]) await send(who, 'taxiArrive', { trip, stamp: (await current(who)).stamp, arrived: true });
+        const group = await current(lead);
+        await send(lead, 'taxiConfirm', { trip, stamp: group.stamp, team: group.team, size: 2, consent: true, settlementId: group.settlementId });
+        await send(admin, 'taxiState', { trip, previous: 'open', state: 'ended' });
+        await reviewLegacyDiploma(mate);
+        const settlement = (await send(lead)).taxi.settlement.id;
+        const configRev = (await org()).config.rev;
+        const fare = n => ({ ...bill, configRev, photos: [jpeg(n + offset)], settlement, inbound: 0, outbound: 9000 });
+        const first = await send(lead, 'apply', fare(73));
+        await reviewLegacyDiploma(lead);
+        await send(admin, 'reject', { id: first.id, rev: 1, note: '영수증 재확인' });
+        await reviewLegacyDiploma(lead);
+        const second = await send(lead, 'apply', fare(74));
+        const entry = (await org()).queue.find(r => r.id === second.id);
+        await send(admin, 'approve', { ...ref(entry), riskConfirmed: true });
+        // A reviewed request can still be cancelled. The representative must be able to reapply.
+        const reviewed = (await org()).queue.find(r => r.id === second.id);
+        assert.equal(reviewed.state, 'ready');
+        await reviewLegacyDiploma(lead);
+        await send(lead, 'cancel', ref(reviewed));
+        await reviewLegacyDiploma(lead);
+        await send(mate, 'apply', fare(74), 403);
+        const retry = await send(lead, 'apply', fare(74));
+        await send(admin, 'approve', { id: retry.id, rev: 1, riskConfirmed: true });
+        const claim = async () => (await send(lead)).mine.find(r => r.id === retry.id);
+        const donor = 'taxi-donor' + offset;
+        const contribution = await send(donor, 'match', { ...match, max: payout });
+        const share = async () => (await claim()).parts.find(p => p.id === contribution.id);
+        await send(lead, 'accept', { ...ref(await share()), ...creds });
+        await send(donor, 'send', ref(await share()));
+        await reviewLegacyDiploma(lead);
+        await send(lead, 'receive', ref(await share()));
+        if (payout < 9000) {
+            await reviewLegacyDiploma(lead);
+            await send(admin, 'closePartial', ref(await claim()));
+        }
+        assert.equal((await claim()).state, payout < 9000 ? 'partial' : 'done');
+        await reviewLegacyDiploma(lead, true);
+        await reviewLegacyDiploma(mate, true);
+        await send(lead, 'apply', { ...bill, photos: [jpeg(76)] }, 403);
+        console.log('Taxi cancellation, retry and alumni approval after final settlement passed:', (await claim()).state);
+    }
     await send(admin, 'taxiCreate', tripForm);
     const trip = (await org()).taxi.slots[0].id;
     await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
@@ -261,6 +400,10 @@ const admin = 'organizer';
     await db.prepare('INSERT INTO tickets(code,issued) VALUES(?,?)').bind(code, Date.now()).run();
     await send('friend', 'taxiJoin', { ...join, code }, 403);
     await send('alt', 'taxiJoin', { ...join, code }, 403);
+    await send('grad', 'apply', { ...bill, code }, 403);
+    await send('grad', 'taxiJoin', { ...join, code }, 403);
+    await send('oldboy', 'taxiJoin', { ...join, code }, 403);
+    await send('oldboy', 'taxiLead', { trip, leader: true }, 403);
     await verifyStudent('friend');
     await send('friend', 'taxiJoin', join);
     const taxi = async (w) => (await send(w)).taxi;
@@ -416,7 +559,13 @@ const admin = 'organizer';
     await send('friend', 'apply', { ...bill, photos: [jpeg(54)] });
     const another = (await org()).queue.find(x => x.state === 'pending');
     await send(admin, 'approve', { ...ref(another), riskConfirmed: true });
+    const alum = await send('grad', 'match', { ...match, max: 1000 });
+    assert.equal((await send('friend')).mine[0].parts.find(p => p.id === alum.id).alumni, true);
+    assert.equal((await send('grad')).giving[0].alumni, true);
+    assert(!JSON.stringify((await send('friend')).mine).includes('@example.test'));
+    await send('grad', 'release', ref((await send('grad')).giving[0]));
     let sub = await send('w', 'match', match);
+    assert(!(await send('friend')).mine[0].parts.some(p => p.alumni));
     await checkBoard([1000], [3000], [4000]);
     const part = async () => (await send('w')).giving[0];
     await send('friend', 'accept', { ...ref(await part()), ...creds });
@@ -753,6 +902,8 @@ const admin = 'organizer';
         console.log('Urgent notice permissions, text limit, revision and clearing passed');
     }
     await checkUrgentNotice();
+    await checkAlumniLeader('별내역', 9000, 0);
+    await checkAlumniLeader('갈매역', 3000, 10);
     await send(admin, 'save', { ...cfg, stage: 'closed', accepting: 0, funding: 0, rev: (await org()).config.rev });
     await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
     await send('closedNew', 'mailConfirm', auth('u3'), 403);
@@ -802,7 +953,7 @@ const admin = 'organizer';
     assert.equal((await org()).matchOps.expired, 0);
     await send('desk', null, {}, 401);
     await send('desk', 'mailConfirm', auth(), 403);
-    assert.equal((await org()).stats.total, 7000);
+    assert.equal((await org()).stats.total, 7000 + 9000 + 3000);
     assert.equal((await org()).queue.length, 0);
     assert(!JSON.stringify(outbox).includes('student@') && !JSON.stringify(outbox).includes('테스트'));
     assert(outbox.length >= 5);

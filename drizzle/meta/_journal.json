@@ -99,6 +99,13 @@
       "when": 1798049361074,
       "tag": "0013_owner_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798051842924,
+      "tag": "0014_alumni",
+      "breakpoints": true
     }
   ]
 }

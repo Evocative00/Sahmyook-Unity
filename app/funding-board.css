@@ -17,10 +17,6 @@
 .funding-tabs {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
-  gap: 4px;
-  background: #e9eff5;
-  padding: 4px;
-  border-radius: 14px;
 }
 .funding-tabs button {
   display: flex;
@@ -33,13 +29,7 @@
   line-height: 1.4;
   color: var(--muted);
   font-size: .94rem;
-  font-weight: 650;
-  border-radius: 10px;
-}
-.funding-tabs button[aria-pressed=true] {
-  color: var(--green);
-  background: white;
-  box-shadow: 0 2px 7px #152a4d16;
+  font-weight: 600;
 }
 .funding-board table {
   width: 100%;

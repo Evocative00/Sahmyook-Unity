@@ -21,7 +21,7 @@ function Settings({cfg,run}:{cfg:Config;run:Run}){
  }
  return <form onSubmit={save} className="box stack">
  <h2>행사 설정</h2>
- <Field label="현재 행사 단계"><select name="stage" defaultValue={cfg.stage}>{Object.entries(phases).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><span className="muted">홈의 제목과 주요 버튼을 바꿉니다. 신청·후원·동행·학생 인증은 각각 직접 열고 닫으세요.</span></Field>
+ <Field label="현재 행사 단계"><select name="stage" defaultValue={cfg.stage}>{Object.entries(phases).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><span className="muted">홈의 제목과 주요 버튼을 바꿉니다. 신청·후원·동행·회원 인증은 각각 직접 열고 닫으세요.</span></Field>
  <Field label="행사명"><input required maxLength={70} name="name" defaultValue={cfg.name}/></Field>
  <Field label="첫 화면 공지 (선택)"><input name="notice" maxLength={240} defaultValue={cfg.notice} placeholder="신청 일정, 집결 장소, 마감 안내 등"/></Field>
  <UrgentField value={cfg.urgent}/>
@@ -117,7 +117,7 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  const flagged=d.queue.filter(r=>r.risk?.length).length
  const tabs:[string,string,number?][]=[
   ['overview','운영 현황'],['review','신청 관리',pending],['disputes','신고 관리',cases],['settle','정산 관리',checks.unchecked],
-  ['mail','학생 인증',d.enrollment.queue?.filter(e=>e.state==='pending').length],['taxi','택시 동행'],
+  ['mail','회원 인증',d.enrollment.queue?.filter(e=>e.state==='pending').length],['taxi','택시 동행'],
   ['settings','행사 설정'],['end','마감 관리']
  ]
  const go=(key:string,value='',id='')=>{
@@ -153,7 +153,7 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  <button className="link" type="button" onClick={()=>go('settle')}>정산 확인 및 엑셀 다운로드</button></div>
  {!!cases&&<button type="button" className="btn soft" onClick={()=>go('disputes','open')}>미종결 신고 {cases}건 확인</button>}
  <p>삭제하면 신고·답변·처리 이력과 신청별 정산 및 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
- <Note>학생 인증과 양쪽 접수를 닫고 학생 인증 검토를 모두 마친 뒤 택시 동행 회차를 모두 종료한 다음, 모든 진행 건과 이의 신청을 처리한 뒤 사용하세요. 개인 조회키 연결, 메일 및 재학 인증 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
+ <Note>회원 인증과 양쪽 접수를 닫고 재학·졸업 증빙 검토를 모두 마친 뒤 택시 동행 회차를 모두 종료한 다음, 모든 진행 건과 이의 신청을 처리한 뒤 사용하세요. 개인 조회키 연결, 메일 및 재학·졸업 인증 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
  <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>
  <button className="btn danger soft" disabled={!!(d.config.accepting||d.config.funding||cases)}>개인별 정보 삭제</button></form></section>}

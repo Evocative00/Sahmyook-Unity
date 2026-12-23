@@ -40,7 +40,7 @@ async function identity(req:Request){
  const session=req.headers.get('x-ride-session')
  if(session!==null){
   const user=await sessionUser(session)
-  check(user,'로그인 시간이 만료되었습니다. 학교 계정으로 다시 로그인해 주세요.',401)
+  check(user,'로그인 시간이 만료되었습니다. 다시 로그인해 주세요.',401)
   return {user,admin,legacyKey:false}
  }
  const key=req.headers.get('x-ride-receipt')
@@ -125,7 +125,7 @@ export async function GET(req:Request){
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
-   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
+   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
    disputeQuery(false,user)
   ]
   const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
@@ -142,7 +142,7 @@ export async function GET(req:Request){
   }
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
-   const v={...basic(p),paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined}:{})}
+   const v={...basic(p),paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
    if(!operator&&p.donor===user)giving.push(v)
    const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
   }
@@ -165,7 +165,8 @@ export async function GET(req:Request){
  // Show instructions in their existing notice UI before another full upload.
  // Do not modify event settings, hide an organizer notice or block v1 crops.
  const legacyTab=!operator&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-enrollment')&&
-  mail.verified&&mail.open&&(enrollment.state==='none'||enrollment.state==='rejected')&&!config.urgent
+  mail.verified&&mail.school&&mail.open&&enrollment.kind!=='alumni'&&
+  (enrollment.state==='none'||enrollment.state==='rejected')&&!config.urgent
  const displayConfig=legacyTab?{...config,urgentId:'suwings-upload-v1',
   urgent:'‘학적 증빙 제출’ 화면에서는 사진을 올리지 마세요. 브라우저에서 이 탭을 새로고침(F5)해 주세요. 이미 ‘수윙스 캡처 선택’이 보이면 그대로 진행하세요.'}:config
  if(legacyKey)mail.legacyKey=true
@@ -175,7 +176,7 @@ export async function GET(req:Request){
  }catch(e){return error(e)}
 }
 
-const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'학생 인증 검토 요청',taxiConfirm:'동행 출발 확정'}
+const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'회원 인증 검토 요청',taxiConfirm:'동행 출발 확정'}
 async function notify(action:string){
  const event=events[action];if(!event)return
  try{
@@ -204,7 +205,7 @@ export async function POST(req:Request){
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
  if(a.startsWith('mail'))return await mailAction(b,admin)
  if(a.startsWith('enroll')){
-  if(a==='enroll')check(req.headers.has('x-ride-session'),'학교 이메일로 먼저 로그인해 주세요.',403)
+  if(a==='enroll')check(req.headers.has('x-ride-session'),'이메일로 먼저 로그인해 주세요.',403)
   return await enrollAction(b,user,admin,()=>notify('enroll'))
  }
  if(a==='alertSave'){
@@ -225,6 +226,8 @@ export async function POST(req:Request){
  }
  const cfg=await settings()
  const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
+ if(a==='apply'||a==='taxiJoin')
+  check(!await sql("SELECT 1 FROM student_mail m WHERE m.student=? AND (m.school=0 OR EXISTS(SELECT 1 FROM enrollments e WHERE e.student=m.student AND e.state='alumni'))",user).first(),'교통비 신청과 택시 동행은 재학생만 이용할 수 있습니다. 재학생이라면 학교 이메일 계정으로 로그인해 주세요.',403)
  if(a.startsWith('taxi')){const r=await taxiAction(b,user,admin);if(r.ok&&a==='taxiConfirm')await notify(a);return r}
  if(a==='save'){
   requireAdmin()
@@ -330,11 +333,11 @@ export async function POST(req:Request){
   check(result.meta.changes,'수령액 또는 대조 상태가 달라졌습니다. 마감 여부와 최신 금액을 다시 확인해 주세요.',409)
  }else if(a==='archive'){
   requireAdmin(); check(!cfg.accepting&&!cfg.funding&&b.confirm==='마감 후 삭제','두 접수를 모두 닫고 확인 문구를 입력하세요.')
-  check(!await mailOpen(),'먼저 학교 메일 사전 인증을 닫아 주세요.')
+  check(!await mailOpen(),'먼저 회원가입과 인증 접수를 닫아 주세요.')
   check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
   check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
-  check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'학생 인증 검토를 먼저 완료해 주세요.')
+  check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'회원 인증 검토를 먼저 완료해 주세요.')
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await deleteProofs([p.image])
   const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
