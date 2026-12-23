@@ -213,3 +213,14 @@ article.box article.box .note{background:#eaf3ff}
 @media(max-width:740px){.bar .personal,.signin-link{margin-left:auto}.bar .signin-link+.personal{margin-left:0}.account-summary{padding:20px 19px 0}.account-totals b{font-size:1.26rem}.account-summary h2{font-size:1.1rem}.account-exit{padding:7px 10px}.account-tabs button{font-size:.89rem;gap:4px}}
 @media(max-width:420px){.bar{gap:6px}.bar .personal{padding:8px;font-size:.86rem}.signin-link{font-size:.86rem}.bar .hamburger{width:33px}.bar .brand{gap:6px;font-size:1.14rem}.bar .brand img{width:28px;height:28px}.account-totals div+div{padding-left:10%}}
 @media(max-width:355px){.bar .personal svg,.account-tabs span{display:none}.account-tabs button{font-size:.8rem}.account-summary{padding-inline:14px}.account-totals b{font-size:1.08rem}.bar .brand{font-size:1.05rem}.bar .brand img{width:24px;height:24px}}
+.offer-clock{padding:14px 16px;background:var(--mint);color:var(--green);border-radius:14px}
+.offer-clock.urgent{color:#99400c;background:#fff2d8}
+.offer-clock>div{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.offer-clock strong{margin-left:auto;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.offer-clock p{font-size:.9rem;margin-top:4px;color:inherit}
+article[id^=record-]{scroll-margin-top:12px}
+article:focus{outline:2px solid var(--green);outline-offset:3px}
+@media(min-width:741px) and (max-width:860px){.bar:has(.inbox-bell) nav{gap:9px;font-size:.85rem}.bar:has(.inbox-bell) .signin-link{margin-left:0}.bar:has(.inbox-bell) .brand{font-size:1.14rem}}
+@media(max-width:740px){.bar nav+.inbox-bell{margin-left:auto}.bar .inbox-bell~.personal{margin-left:0}}
+@media(max-width:390px){.bar:has(.inbox-bell) .personal svg{display:none}.bar:has(.inbox-bell) .personal{gap:3px;padding-inline:5px}}
+@media(max-width:355px){.bar:has(.inbox-bell) .signin-link{display:none}.bar:has(.inbox-bell) .inbox-bell{margin-left:auto}}

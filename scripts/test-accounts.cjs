@@ -55,7 +55,11 @@ const admin = 'organizer';
     const proof = { number: '20300001', image: fakePhoto, consent: true, hint: 'match' };
     const org = () => send(admin), mine = async () => (await send('stu')).mine;
     assert((await org()).mail.open);
+    assert.equal((await org()).config.responseMinutes, 30);
+    for (const responseMinutes of [4, 181, 5.5])
+        await send(admin, 'save', { ...cfg, responseMinutes }, 400);
     await send(admin, 'save', cfg);
+    assert.equal((await org()).config.responseMinutes, 30);
     await send('stu', 'alertSave', { url: '', consent: true }, 403);
     await send(admin, 'alertSave', { url: 'https://discord.com/api/webhooks/' + '1'.repeat(18) + '/' + 'x'.repeat(50), consent: true });
     await send('stu', 'enroll', proof, 403);
@@ -129,6 +133,23 @@ const admin = 'organizer';
     const snapshot = await send('phone');
     assert.equal(snapshot.mine.length, 2);
     assert.equal(snapshot.mine.find(r => r.id === personal.id).parts.length, 2);
+    const notice = (dashboard, ref, kind, role) => {
+        const found = dashboard.inbox.filter(n => n.ref === ref && n.kind === kind);
+        assert.equal(found.length, 1, 'Expected exactly one ' + kind + ' for ' + ref);
+        const n = found[0];
+        assert.match(n.id, /^[0-9a-f]{32}$/);
+        assert.equal(n.role, role);
+        assert(Number.isSafeInteger(n.at) && n.at > 0);
+        assert.equal(typeof n.read, 'boolean');
+        return n;
+    };
+    assert.equal(notice(snapshot, personal.id, 'approved', 'student').amount, 4000);
+    assert.equal(notice(snapshot, group.id, 'rejected', 'student').amount, 26000);
+    for (const x of list) {
+        const p = snapshot.mine.find(r => r.id === personal.id).parts.find(p => p.id === x.id);
+        assert.equal(x.expiresAt, p.created + 30 * 60000);
+        assert.equal(p.expiresAt, x.expiresAt);
+    }
     assert.equal(snapshot.enrollment.state, 'approved');
     assert.equal((await send('alt')).mine.length, 0);
     assert.equal((await send('alt')).giving.length, 0);
@@ -146,6 +167,13 @@ const admin = 'organizer';
         await send('stu', 'receive', ref(await get(x.id)));
     }
     assert.equal((await parent()).state, 'done');
+    const paid = await send('phone');
+    for (const x of list) {
+        assert.equal(notice(paid, x.id, 'sent', 'student').amount, x.amount);
+        const donor = await send(x.w);
+        assert.equal(notice(donor, x.id, 'accepted', 'donor').amount, x.amount);
+        assert.equal(notice(donor, x.id, 'received', 'donor').amount, x.amount);
+    }
     assert.equal((await org()).stats.total, 4000);
     assert(!JSON.stringify(await send('')).includes('잘 들어가세요'));
     console.log('Parallel shares, account access and consent per share, student total passed');
@@ -158,6 +186,9 @@ const admin = 'organizer';
     await send('friend', 'report', { ...ref(await part()), note: '미입금' });
     await send('w2', 'match', match, 409);
     await send(admin, 'resolve', { ...ref(await part()), confirm: true, result: 'ready', note: '양측 취소 확인' });
+    const dispute = await send('w');
+    notice(dispute, sub.id, 'reported', 'donor');
+    notice(dispute, sub.id, 'resolved', 'donor');
     assert.equal((await org()).stats.waiting, 1);
     await send('stu', 'match', match);
     const signedPart = (await send('phone')).giving[0];
@@ -168,7 +199,110 @@ const admin = 'organizer';
     await send('alt', 'reveal', ref(authorized), 403);
     await send('friend', 'receive', ref(authorized));
     await send(admin, 'closePartial', ref((await send('friend')).mine[0]));
-    await send(admin, 'save', { ...cfg, stage: 'closed', accepting: 0, funding: 0, rev: 1 });
+
+    // Separate claim and unspent field ticket. No additional payments enter the archive totals.
+    async function checkOfferDeadlines() {
+        const guest = 'deadline-student', sibling = 'other-sponsor', protectedDonor = 'account-shared';
+        const initial = await org();
+        assert.equal(initial.matchOps.expired, 0);
+        const request = await send(guest, 'apply', { ...bill, configRev: initial.config.rev, code: tix[1] });
+        await send(admin, 'approve', { id: request.id, rev: 1 });
+        const claim = async () => (await send(guest)).mine.find(r => r.id === request.id);
+        const share = async id => (await claim()).parts.find(p => p.id === id);
+        const changeWindow = async responseMinutes => {
+            await send(admin, 'save', { ...cfg, rev: (await org()).config.rev, responseMinutes });
+            const { config } = await org();
+            assert.equal(config.responseMinutes, responseMinutes);
+            return config.rev;
+        };
+        const minutes = 60000;
+        const setDeadline = async (id, time) => {
+            const result = await db.prepare("UPDATE parts SET expiresAt=? WHERE id=?").bind(time, id).run();
+            assert.equal(result.meta.changes, 1);
+        };
+        const longRev = await changeWindow(180);
+        await send('stu', 'match', { ...match, configRev: initial.config.rev }, 409);
+        assert.equal((await claim()).remaining, 4000);
+        const offer = { ...match, max: 1000, configRev: longRev };
+        const expiring = await send('stu', 'match', offer);
+        const other = await send(sibling, 'match', offer);
+        const consented = await send(protectedDonor, 'match', { ...offer, max: 2000 });
+        const stale = ref(await share(expiring.id));
+        const shortRev = await changeWindow(5);
+        const before = await claim();
+        assert.equal(before.remaining, 0);
+        for (const row of [expiring, other, consented]) {
+            const item = before.parts.find(p => p.id === row.id);
+            assert.equal(row.expiresAt, item.created + 180 * minutes);
+            assert.equal(item.expiresAt, row.expiresAt);
+        }
+        await send(guest, 'accept', { ...ref(await share(consented.id)), ...creds });
+
+        // Shared event, independent per-role read markers, synchronized across student devices.
+        const studentView = await send(guest), donorView = await send('phone');
+        assert(Number.isSafeInteger(studentView.serverNow) && studentView.serverNow > 0);
+        assert.equal(studentView.matchOps, undefined);
+        assert.equal(donorView.matchOps, undefined);
+        const incoming = notice(studentView, expiring.id, 'matched', 'student');
+        const outgoing = notice(donorView, expiring.id, 'matched', 'donor');
+        assert.equal(incoming.amount, 1000);
+        assert(!incoming.read && !outgoing.read);
+        assert(!(await send('stranger')).inbox.some(n => n.ref === expiring.id));
+        await send('stranger', 'readNotices', { ids: [outgoing.id] });
+        assert(!notice(await send('stu'), expiring.id, 'matched', 'donor').read);
+        await send('stu', 'readNotices', { ids: [outgoing.id] });
+        assert(notice(await send('phone'), expiring.id, 'matched', 'donor').read);
+        assert(!notice(await send(guest), expiring.id, 'matched', 'student').read);
+        await send(guest, 'readNotices', { ids: [incoming.id] });
+        assert(notice(await send(guest), expiring.id, 'matched', 'student').read);
+        for (const ids of [[], ['not-an-id'], Array(41).fill(incoming.id)])
+            await send(guest, 'readNotices', { ids }, 400);
+
+        // Advance only the selected D1 deadlines, never the machine clock.
+        assert(!studentView.inbox.some(n => n.ref === expiring.id && n.kind === 'reminder'));
+        await setDeadline(expiring.id, studentView.serverNow + 4 * minutes);
+        await Promise.all([send(guest), send('phone'), org()]);
+        const warning = notice(await send(guest), expiring.id, 'reminder', 'student');
+        assert.equal(notice(await send(guest), expiring.id, 'reminder', 'student').id, warning.id);
+        notice(await send('stu'), expiring.id, 'reminder', 'donor');
+        assert.equal((await claim()).remaining, 0);
+        const past = (await org()).serverNow - 1000;
+        await setDeadline(expiring.id, past);
+        // Even a stale deadline cannot clear an account the student already shared.
+        await setDeadline(consented.id, past);
+        await Promise.all([send(guest), send('phone'), org()]);
+        const after = await claim();
+        assert.equal(after.remaining, 1000);
+        assert.equal(after.parts.length, 2);
+        assert.equal((await share(other.id)).state, 'offered');
+        assert.equal((await share(consented.id)).state, 'authorized');
+        assert.equal((await send(protectedDonor, 'reveal', ref(await share(consented.id)))).account, creds.account);
+        assert.equal((await org()).matchOps.expired, 1);
+        const expiredView = await send(guest), expiredDonor = await send('phone');
+        assert.equal(notice(expiredView, expiring.id, 'expired', 'student').amount, 1000);
+        notice(expiredDonor, expiring.id, 'expired', 'donor');
+        assert(!expiredView.inbox.some(n => n.ref === expiring.id && n.kind === 'reminder'));
+        assert(!expiredDonor.giving.some(p => p.id === expiring.id || p.state === 'offered'));
+        await send(guest, 'accept', { ...stale, ...creds }, 409);
+        await send('stu', 'release', stale, 409);
+        assert.equal((await org()).matchOps.expired, 1);
+
+        const retry = await send('phone', 'match', { ...match, configRev: shortRev });
+        assert.notEqual(retry.id, expiring.id);
+        assert.equal(retry.amount, 1000);
+        assert.equal(retry.expiresAt, (await share(retry.id)).created + 5 * minutes);
+        assert.equal((await claim()).remaining, 0);
+        await send('stu', 'release', ref(await share(retry.id)));
+        notice(await send(guest), retry.id, 'released', 'student');
+        await send(sibling, 'release', ref(await share(other.id)));
+        await send(guest, 'report', { ...ref(await share(consented.id)), note: '미송금 확인' });
+        await send(admin, 'resolve', { ...ref(await share(consented.id)), confirm: true, result: 'ready', note: '양측 취소 확인' });
+        assert.equal((await claim()).remaining, 4000);
+        await send(admin, 'cancel', ref(await claim()));
+        console.log('Offer deadlines, per-role inbox, idempotent reminders, expiry, preserved consent and retry passed');
+    }
+    await checkOfferDeadlines();
+    await send(admin, 'save', { ...cfg, stage: 'closed', accepting: 0, funding: 0, rev: (await org()).config.rev });
     await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
     await send('closedNew', 'mailConfirm', auth('u3'), 403);
     assert((await send('')).mail.apiKey);
@@ -203,6 +337,9 @@ const admin = 'organizer';
     console.log('Legacy upgrade, two concurrent sign-ins and retired receipt passed');
     await send(admin, 'archive', { confirm: '마감 후 삭제' });
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM student_sessions").first('n'), 0);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM match_events").first('n'), 0);
+    assert.deepEqual((await send('deadline-student')).inbox, []);
+    assert.equal((await org()).matchOps.expired, 0);
     await send('desk', null, {}, 401);
     await send('desk', 'mailConfirm', auth(), 403);
     assert.equal((await org()).stats.total, 7000);

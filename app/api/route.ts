@@ -4,6 +4,7 @@ import {isOwner} from '../operator';
 import {mark,parseScan,warnings,enrollmentState,enrollAction} from '../review-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {taxiState,taxiAction,boundCode} from '../taxi-server';
+import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
 import {phases,defaults, type Config, type RecordView, type State} from '../data';
 
 export const dynamic='force-dynamic';
@@ -18,7 +19,7 @@ function str(v:unknown,max=100,required=true) {
 }
 function integer(v:unknown,min=0,max=1000000){check(typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max);return v}
 const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length?db.prepare(q).bind(...values):db.prepare(q)};
-const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage FROM settings WHERE id=1").first<Config>()||defaults;
+const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage,responseMinutes FROM settings WHERE id=1").first<Config>()||defaults;
 async function identity(req:Request){
  const u=await getChatGPTUser(),admin=isOwner(u)
  const session=req.headers.get('x-ride-session')
@@ -60,7 +61,7 @@ function error(e:unknown){
  if(e instanceof Error && /UNIQUE constraint/i.test(e.message))return json({error:'이미 접수된 신청 또는 진행 중인 연결이 있습니다. 내역을 확인해 주세요.'},409);
  return json({error:'처리하지 못했습니다. 새로고침하여 진행 상태를 먼저 확인해 주세요.'},500)
 }
-const basic=(r:Entry):RecordView=>({id:r.id,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed});
+const basic=(r:Entry):RecordView=>({id:r.id,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed,expiresAt:r.state==='offered'?r.expiresAt:undefined});
 const paths=(r:Entry):string[]=>r.proof?JSON.parse(r.proof):[];
 const review=(r:Entry)=>({...basic(r),verifiedCode:!r.code.startsWith('direct:'),byMail:r.code.startsWith('mail:'),inbound:r.inbound,outbound:r.outbound,note:r.note||'',proof:paths(r).length});
 async function cleanup(r:Entry){
@@ -90,7 +91,8 @@ export async function GET(req:Request){
   const path=paths(r)[integer(Number(query.get('n')),0,1)];check(path,'증빙이 없습니다.',404)
   return await imageResponse(path)
  }
- const config=await settings()
+ await settleDeadlines()
+ const serverNow=Date.now(),config=await settings()
  const stats=await sql("SELECT (SELECT COUNT(*) FROM ("+availability+") WHERE available>0) waiting, COUNT(CASE WHEN state IN ('offered','authorized','sent','hold') OR (state='ready' AND EXISTS(SELECT 1 FROM parts p WHERE p.parent=requests.id)) THEN 1 END) progress,COUNT(CASE WHEN state IN ('done','partial') THEN 1 END) done,COALESCE(SUM(CASE WHEN state='done' THEN amount ELSE received END),0) total FROM requests").first()
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
  let tickets:string[]=[]
@@ -116,7 +118,9 @@ export async function GET(req:Request){
  const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
  if(legacyKey)mail.legacyKey=true
- return json({config,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ const notices=user&&!operator?await inbox(user):[]
+ const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
+ return json({config,serverNow,inbox:notices,matchOps,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
 
@@ -158,6 +162,12 @@ export async function POST(req:Request){
   }else await sql('DELETE FROM alerts').run()
   return json({ok:true})
  }
+ await settleDeadlines()
+ if(a==='readNotices'){
+  check(user,'개인 내역을 먼저 불러오세요.',401)
+  check(Array.isArray(b.ids)&&b.ids.length>0&&b.ids.length<=40&&b.ids.every((id:unknown)=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)),'알림을 다시 선택해 주세요.')
+  await markRead(user,b.ids);return json({ok:true})
+ }
  const cfg=await settings()
  const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
  if(a.startsWith('taxi')){const r=await taxiAction(b,user,admin);if(r.ok&&a==='taxiConfirm')await notify(a);return r}
@@ -169,12 +179,13 @@ export async function POST(req:Request){
   check(!(open||fund)||(date&&place&&contact&&cap),'접수 시작 전 날짜, 장소, 한도, 문의처를 입력해 주세요.')
   check(rev===cfg.rev,stale,409)
   const notice=str(b.notice??'',240,false)
+  const responseMinutes=integer(b.responseMinutes??cfg.responseMinutes,5,180)
   const requireCode=integer(b.requireCode??cfg.requireCode,0,1)
   const stage=str(b.stage??cfg.stage,12);check(Object.hasOwn(phases,stage),'행사 단계를 선택하세요.')
   const kakao=str(b.kakao??cfg.kakao,32,false)
   check(!kakao||/^[a-f0-9]{32}$/i.test(kakao),'카카오 JavaScript 키 32자를 확인해 주세요.')
   if(!date||!contact)check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'택시 동행 회차가 남아 있습니다. 행사 날짜와 문의처를 유지해 주세요.')
-  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,rev).run()
+  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,rev).run()
   check(res.meta.changes,stale,409)
  }else if(a==='issue'){
   requireAdmin();const codes=Array.from({length:integer(b.count,1,50)},rng)
@@ -228,11 +239,14 @@ export async function POST(req:Request){
   const split=b.split===true
   const min=split?1000:1
   check(max>=min,'분할 후원은 1,000원부터 가능합니다.')
-  const row=await sql("INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev) "+
-    "SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1 FROM ("+availability+") "+
+  check(b.configRev===undefined||b.configRev===cfg.rev,'후원 기준이 바뀌었습니다. 시간을 확인하고 다시 연결해 주세요.',409)
+  const partId='P'+rng().slice(1),created=Date.now(),expiresAt=created+cfg.responseMinutes*60000
+  const [matched]=await env.DB!.batch([sql("INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt) "+
+    "SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1,? FROM ("+availability+") "+
     "WHERE available>0 AND student<>? AND (available<=? OR ?=1) AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?) "+
     "AND NOT EXISTS(SELECT 1 FROM requests WHERE donor=? AND state IN ('offered','authorized','sent','hold')) "+
-    "ORDER BY created,id LIMIT 1 RETURNING id,amount",'P'+rng().slice(1),user,max,now,now,sender,cheer||null,user,max,+split,cfg.rev,user).first()
+    "ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt",partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,user),matchNotice(partId)])
+  const row=matched.results[0]
   check(row,'현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
   return json(row)
  }else if(a==='archive'){
@@ -244,11 +258,11 @@ export async function POST(req:Request){
   for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await env.BUCKET!.delete(p.image)
   const safe=" NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
+  const result=await env.DB!.batch([...['match_events','parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
-  check(r&&r.rev===b.rev,stale,409)
+  check(r&&r.rev===b.rev,['accept','release'].includes(a)?'동의 시간이 지났거나 연결 상태가 바뀌었어요. 새 내역을 확인해 주세요.':stale,409)
   const student=!!user&&r.student===user,donor=!!user&&r.donor===user
   check(admin||student||donor,'요청 권한이 없습니다.',403)
   const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
@@ -283,15 +297,19 @@ export async function POST(req:Request){
   }
   const sender=owner&&['authorized','sent','hold'].includes(next)?r.sender||null:null
 
+  const changed=Date.now(),notices=changeNotices(a,r,changed)
   if(part){
    check(['accept','reveal','release','send','receive','report','resolve'].includes(a),'분할 후원 상태를 확인해 주세요.')
-   const change=owner?sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,rev=rev+1 WHERE id=? AND rev=? AND state=?',next,now,note,payment,sender,id,r.rev,r.state):sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?',id,r.rev,r.state)
+   const change=owner?
+    sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?'+guardDeadline,next,changed,note,payment,sender,id,r.rev,r.state,changed):
+    sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
    // Keep the parent summary and the per-donor transition in one transaction.
    const paid="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='done'),0)"
-   const result=await env.DB!.batch([change,sql("UPDATE requests SET received="+paid+",state=CASE WHEN amount="+paid+" THEN 'done' ELSE 'ready' END,changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()>0",now,r.parent)])
+   const result=await env.DB!.batch([change,...notices,sql("UPDATE requests SET received="+paid+",state=CASE WHEN amount="+paid+" THEN 'done' ELSE 'ready' END,changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()>0",changed,r.parent)])
    check(result[0].meta.changes,stale,409)
   }else{
-   const result=await sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)",next,now,note,payment,owner,email,sender,owner?r.cheer||null:null,id,r.rev,r.state,next).run()
+   const change=sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)"+guardDeadline,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,id,r.rev,r.state,next,changed)
+   const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)
    if(r.proof)await cleanup(r)
   }
