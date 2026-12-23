@@ -25,7 +25,7 @@ export function OperationsHome({data, go}:Props){
     t.state==='open' && (t.opensAt||0)<=serverNow && (t.closesAt||t.departure)>serverNow
   ).length
   const actions = [
-    {label:'학적 검토', count:enrollment.queue?.filter(e=>e.state==='pending').length||0, icon:GraduationCap, tab:'mail'},
+    {label:'회원 증빙 검토', count:enrollment.queue?.filter(e=>e.state==='pending').length||0, icon:GraduationCap, tab:'mail'},
     {label:'영수증 검토', count:queue.filter(r=>r.state==='pending').length, icon:ReceiptText, tab:'review', filter:'pending'},
     {label:'입금 문제 신고', count:matches.filter(p=>p.state==='hold').length, icon:AlertCircle, tab:'disputes', filter:'open', tone:'danger'},
     {label:'동의 만료 5분 이내', count:matches.filter(p=>matchStatus(p,serverNow).soon).length, icon:Timer, tab:'review', filter:'soon', tone:'warn'},

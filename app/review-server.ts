@@ -1,5 +1,5 @@
 import {env} from 'cloudflare:workers'
-import type {Evidence,EnrollmentState} from './data'
+import type {Evidence,EnrollmentState,MemberKind} from './data'
 import {mailState} from './mail-server'
 import {ProofUpload,deleteProofs} from './proof-store'
 const q=(s:string,...args:unknown[])=>env.DB!.prepare(s).bind(...args)
@@ -8,27 +8,30 @@ const json=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:
 const random=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase()
 const enc=new TextEncoder()
 const hex=(data:ArrayBuffer)=>Array.from(new Uint8Array(data),x=>x.toString(16).padStart(2,'0')).join('')
-async function fingerprint(no:string){
+async function fingerprint(no:string,kind:MemberKind){
  const secret=env.MAIL_KEY
  if(!secret||!/^\d{6,14}$/.test(no))return ''
  const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
- return hex(await crypto.subtle.sign('HMAC',key,enc.encode('enrollment:'+no)))
+ return hex(await crypto.subtle.sign('HMAC',key,enc.encode((kind==='alumni'?'alumni:':'enrollment:')+no)))
 }
 export async function enrollmentState(user:string|null,admin:boolean):Promise<EnrollmentState>{
- const my=user?await q("SELECT state,note FROM enrollments WHERE student=?",user).first<EnrollmentState>():null
+ const my=user?await q("SELECT state,note,kind FROM enrollments WHERE student=?",user).first<EnrollmentState>():null
  const data:EnrollmentState=my||{state:'none'}
- if(admin)data.queue=(await q("SELECT id,state,updated,hint,note FROM enrollments WHERE image IS NOT NULL ORDER BY updated").all<Evidence>()).results
+ if(admin)data.queue=(await q("SELECT id,state,updated,hint,note,kind FROM enrollments WHERE image IS NOT NULL ORDER BY updated").all<Evidence>()).results
  return data
 }
 export async function enrollAction(b:Record<string,unknown>,user:string|null,admin:boolean){
  const now=Date.now()
  if(b.action==='enroll'){
-  if(!user)return json('먼저 학교 메일을 확인하세요.',403)
+  if(!user)return json('먼저 이메일을 확인하세요.',403)
+  const kind=b.kind===undefined?'student':b.kind
+  if(kind!=='student'&&kind!=='alumni')return json('재학생과 동문 중에서 선택하세요.')
   const mail=await mailState(user,false)
-  if(!mail.open||!mail.verified)return json('학교 메일 인증 및 접수 상태를 확인하세요.',403)
-  const numberKey=await fingerprint(str(b.number))
+  if(!mail.open||!mail.verified)return json('이메일 인증 및 접수 상태를 확인하세요.',403)
+  if(kind==='student'&&!mail.school)return json('재학생 인증은 삼육대 학교 이메일 계정으로만 할 수 있습니다.',403)
+  const numberKey=await fingerprint(str(b.number),kind)
   const photo=str(b.image)
-  if(!numberKey||b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('학번과 증빙 사진, 동의 여부를 확인하세요.')
+  if(!numberKey||b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('번호와 증빙 사진, 동의 여부를 확인하세요.')
   const bytes=Uint8Array.from(atob(photo.slice(23)),c=>c.charCodeAt(0))
   if(bytes[0]!==255||bytes[1]!==216||bytes.at(-1)!==217||bytes.at(-2)!==255)return json('증빙 사진 형식을 확인하세요.')
   const id=random(),upload=new ProofUpload('enrollment',id)
@@ -36,27 +39,36 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   const hint=['status','match'].includes(str(b.hint))?str(b.hint):'manual'
   try{
    // Re-check the opening at the database write.
-   const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) SELECT ?,?,?,'pending',?,'',?,? FROM student_mail WHERE student=? AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
-    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state='pending',image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated WHERE enrollments.state='rejected' AND enrollments.image IS NULL",id,user,numberKey,path,hint,now,user))
-   if(!r.meta.changes){await upload.cancel();return json('접수가 닫혔거나 이미 제출한 증빙입니다. 새로고침해 주세요.',409)}
+   const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT ?,?,?,'pending',?,'',?,?,? FROM student_mail WHERE student=? AND (school=1 OR ?='alumni') AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
+    // Anyone with an email address can reach the alumni form. Keep it from filling the shared proof storage.
+    "AND (?<>'alumni' OR (SELECT COUNT(*) FROM enrollments WHERE kind='alumni' AND state='pending')<100) "+
+    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state='pending',image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated,kind=excluded.kind WHERE enrollments.state='rejected' AND enrollments.image IS NULL",id,user,numberKey,path,hint,now,kind,user,kind,kind))
+   if(!r.meta.changes){await upload.cancel();return json(kind==='alumni'?'접수가 닫혔거나 이미 제출했거나 검토 대기가 많습니다. 새로고침한 뒤 잠시 후 다시 시도해 주세요.':'접수가 닫혔거나 이미 제출한 증빙입니다. 새로고침해 주세요.',409)}
   }catch(e){await upload.cancel();throw e}
   return json()
  }
  if(!admin)return json('운영자 전용입니다.',403)
  const id=str(b.id)
- const row=await q('SELECT state,image,numberKey FROM enrollments WHERE id=?',id).first<{state:string;image:string;numberKey:string}>()
+ const row=await q('SELECT state,image,numberKey,kind FROM enrollments WHERE id=?',id).first<{state:string;image:string;numberKey:string;kind:MemberKind}>()
  if(!row?.image)return json('이미 처리한 증빙입니다.',409)
  if(b.action==='enrollClean'){
   if(row.state==='pending')return json('먼저 검토를 완료하세요.')
  }else{
   if(!['enrollApprove','enrollReject'].includes(str(b.action)))return json('작업을 확인하세요.')
-  const approve=b.action==='enrollApprove',note=approve?'':str(b.note)
-  if(approve&&row.numberKey!==await fingerprint(str(b.number)))return json('제출한 학번과 다릅니다. 증빙을 확인하세요.')
+  const approve=b.action==='enrollApprove',graduating=approve&&row.kind==='alumni',note=approve?'':str(b.note)
+  if(approve&&row.numberKey!==await fingerprint(str(b.number),row.kind))return json('제출한 번호와 다릅니다. 증빙을 확인하세요.')
   if(!approve&&(!note||note.length>120))return json('보완 요청 사유를 작성하세요.')
+  // A reviewed fare can still be cancelled. Keep the representative eligible to reapply until settlement is final.
+  const fareOpen="EXISTS(SELECT 1 FROM taxi_settlements s WHERE s.leader=enrollments.student AND (s.confirmed=0 OR NOT EXISTS("+
+   "SELECT 1 FROM requests r WHERE r.settlement=s.id AND r.student=s.leader AND r.state IN ('done','partial'))))"
   try{
-   const r=await q("UPDATE enrollments SET state=?,updated=?,note=? WHERE id=? AND state='pending'",approve?'approved':'rejected',now,note,id).run()
-   if(!r.meta.changes)return json('다른 화면에서 검토했습니다.',409)
-  }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 학번입니다. 중복 여부를 확인하세요.',409);throw e}
+   const r=await q("UPDATE enrollments SET state=?,updated=?,note=? WHERE id=? AND state='pending' AND kind=? AND (?=0 OR NOT "+fareOpen+")",approve?graduating?'alumni':'approved':'rejected',now,note,id,row.kind,+graduating).run()
+   if(!r.meta.changes){
+    if(graduating&&await q("SELECT 1 FROM enrollments WHERE id=? AND state='pending' AND "+fareOpen,id).first())
+     return json('택시 조 대표의 동문 승인을 보류합니다. 출발 확정 전에는 대표를 해제하고, 확정 후에는 공동 택시비 전액 수령 확인 또는 일부 수령 마감 후 승인해 주세요.',409)
+    return json('다른 화면에서 검토했습니다.',409)
+   }
+  }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 번호입니다. 중복 여부를 확인하세요.',409);throw e}
  }
  await deleteProofs([row.image],q("UPDATE enrollments SET image=NULL WHERE id=? AND state<>'pending'",id))
  return json()

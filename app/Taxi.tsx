@@ -141,7 +141,7 @@ export function Taxi({data,run}:Props){
   {current||data.taxi.settlement?<MyTaxi data={data} run={run}/>:<>
    <div className="night"><div><span>택시 동행 · 2~4명</span><h2>같은 역까지<br/>함께 가요</h2></div><img src="/ride-night.svg" alt=""/></div>
    {!verified&&(data.mail.open||data.mail.verified)&&<MailLink data={data}/>}
-   {!data.mail.verified&&!data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">학생 로그인으로 내 택시 동행 확인하기</a>}
+   {!data.mail.verified&&!data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">로그인해서 내 택시 동행 확인하기</a>}
    {visible.length?<section className="box stack">
     <div><h2>어디까지 가세요?</h2><p className="small">도착지와 출발 시각이 같은 학생끼리 한 조가 돼요.</p></div>
     <label className="trip-search"><Search size={19} aria-hidden="true"/>

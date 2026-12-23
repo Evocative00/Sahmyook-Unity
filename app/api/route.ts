@@ -122,7 +122,7 @@ export async function GET(req:Request){
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
-   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
+   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
    disputeQuery(false,user)
   ]
   const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
@@ -139,7 +139,7 @@ export async function GET(req:Request){
   }
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
-   const v={...basic(p),paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined}:{})}
+   const v={...basic(p),paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
    if(!operator&&p.donor===user)giving.push(v)
    const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
   }
@@ -212,6 +212,8 @@ export async function POST(req:Request){
  }
  const cfg=await settings()
  const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
+ if(a==='apply'||a==='taxiJoin')
+  check(!await sql("SELECT 1 FROM student_mail m WHERE m.student=? AND (m.school=0 OR EXISTS(SELECT 1 FROM enrollments e WHERE e.student=m.student AND e.state='alumni'))",user).first(),'교통비 신청과 택시 동행은 재학생만 이용할 수 있습니다. 재학생이라면 학교 이메일 계정으로 로그인해 주세요.',403)
  if(a.startsWith('taxi')){const r=await taxiAction(b,user,admin);if(r.ok&&a==='taxiConfirm')await notify(a);return r}
  if(a==='save'){
   requireAdmin()
