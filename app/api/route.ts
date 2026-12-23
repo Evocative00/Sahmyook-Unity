@@ -1,0 +1,290 @@
+import {env} from 'cloudflare:workers';
+import {getChatGPTUser} from '../chatgpt-auth';
+import {isOwner} from '../operator';
+import {mark,parseScan,warnings,enrollmentState,enrollAction} from '../review-server'
+import {mailState,mailAction,mailOpen} from '../mail-server'
+import {taxiState,taxiAction,boundCode} from '../taxi-server';
+import {phases,defaults, type Config, type RecordView, type State} from '../data';
+
+export const dynamic='force-dynamic';
+type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null}
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
+class Alert extends Error {constructor(message:string,readonly status=400){super(message)}}
+function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asserts v {if(!v)throw new Alert(msg,code)}
+const stale="다른 작업으로 상태가 바뀌었습니다. 새로고침 후 확인해 주세요.";
+function str(v:unknown,max=100,required=true) {
+ check(typeof v==='string' && v.trim().length<=max && (!required||v.trim()) && !/[\u0000-\u001f]/.test(v));return v.trim()
+}
+function integer(v:unknown,min=0,max=1000000){check(typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max);return v}
+const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length?db.prepare(q).bind(...values):db.prepare(q)};
+const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage FROM settings WHERE id=1").first<Config>()||defaults;
+async function identity(req:Request){
+ const u=await getChatGPTUser(),admin=isOwner(u)
+ const key=req.headers.get('x-ride-receipt')
+ if(!key)return {user:null,admin}
+ check(/^[0-9a-f]{40}$/.test(key),'조회키의 형식을 확인해 주세요.')
+ const digest=await crypto.subtle.digest('SHA-256',enc.encode('ride:v1:'+key))
+ return {user:'guest:'+base(new Uint8Array(digest)),admin}
+}
+const rng=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+const bytes=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const base=(v:Uint8Array)=>btoa(Array.from(v,n=>String.fromCharCode(n)).join(''));
+const enc =new TextEncoder();
+async function key(){
+ const k=env.PAYMENT_KEY;
+ check(k&&/^[0-9a-f]{64}$/i.test(k),'운영자에게 송금 정보 보안 설정을 요청해 주세요.',503);
+ return crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g)!,v=>parseInt(v,16)),{name:'AES-GCM'},false,['encrypt','decrypt'])
+}
+async function lock(aad:string,payload:unknown) {
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const buf=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad)},await key(),enc.encode(JSON.stringify(payload)));
+ return base(iv)+'.'+base(new Uint8Array(buf))
+}
+async function unlock(aad:string,text:string) {
+ const [iv,cipher]=text.split('.');
+ const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv),additionalData:enc.encode(aad)},await key(),bytes(cipher));
+ return JSON.parse(new TextDecoder().decode(raw))
+}
+function error(e:unknown){
+ if(e instanceof Alert)return json({error:e.message},e.status);
+ if(e instanceof Error && /UNIQUE constraint/i.test(e.message))return json({error:'이미 접수된 신청 또는 진행 중인 연결이 있습니다. 내역을 확인해 주세요.'},409);
+ return json({error:'처리하지 못했습니다. 새로고침하여 진행 상태를 먼저 확인해 주세요.'},500)
+}
+const basic=(r:Entry):RecordView=>({id:r.id,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed});
+const paths=(r:Entry):string[]=>r.proof?JSON.parse(r.proof):[];
+const review=(r:Entry)=>({...basic(r),verifiedCode:!r.code.startsWith('direct:'),byMail:r.code.startsWith('mail:'),inbound:r.inbound,outbound:r.outbound,note:r.note||'',proof:paths(r).length});
+async function cleanup(r:Entry){
+ if(!r.proof)return;
+ await env.BUCKET!.delete(paths(r));
+ await sql('UPDATE requests SET proof=NULL WHERE id=? AND proof=?',r.id,r.proof).run()
+}
+
+const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold')"
+const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
+async function imageResponse(path:string){
+ const img=await env.BUCKET!.get(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
+ return new Response(img.body,{headers:{...headers,'Content-Type':'image/jpeg','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}})
+}
+export async function GET(req:Request){
+ try{
+ const {user,admin}=await identity(req), query=new URL(req.url).searchParams,operator=operatorView(req,admin)
+ if(query.has('evidence')){
+  check(admin,'열람 권한이 없습니다.',403)
+  const image=await sql("SELECT image FROM enrollments WHERE state='pending' AND id=?",query.get('evidence')).first<string>('image')
+  check(image,'이미 처리한 증빙입니다.',404);return await imageResponse(image)
+ }
+ if(query.has('proof')){
+  check(admin,'열람 권한이 없습니다.',403)
+  const r=await sql("SELECT * FROM requests WHERE id=? AND state='pending'",query.get('proof')).first<Entry>()
+  check(r,'이미 검토가 끝난 증빙입니다.',404)
+  const path=paths(r)[integer(Number(query.get('n')),0,1)];check(path,'증빙이 없습니다.',404)
+  return await imageResponse(path)
+ }
+ const config=await settings()
+ const stats=await sql("SELECT (SELECT COUNT(*) FROM ("+availability+") WHERE available>0) waiting, COUNT(CASE WHEN state IN ('offered','authorized','sent','hold') OR (state='ready' AND EXISTS(SELECT 1 FROM parts p WHERE p.parent=requests.id)) THEN 1 END) progress,COUNT(CASE WHEN state IN ('done','partial') THEN 1 END) done,COALESCE(SUM(CASE WHEN state='done' THEN amount ELSE received END),0) total FROM requests").first()
+ const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
+ let tickets:string[]=[]
+ if(user||operator){
+  const rows=(await (operator?sql("SELECT * FROM requests WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC"):sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user)).all<Entry>()).results
+  const parts=(await (operator?sql('SELECT p.*,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC'):sql('SELECT p.*,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR r.student=? ORDER BY p.changed DESC',user,user)).all<Entry>()).results
+  const grouped=new Map<string,RecordView[]>()
+  for(const p of parts){
+   const v={...basic(p),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined}:{})}
+   if(!operator&&p.donor===user)giving.push(v)
+   const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
+  }
+  const scans=operator?rows.filter(r=>r.scan&&!['rejected','cancelled'].includes(r.state)).map(r=>({id:r.id,marks:parseScan(r.scan)})):[]
+  for(const r of rows){
+   const children=grouped.get(r.id)||[]
+   const info={...review(r),parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
+   if(operator)queue.push({...info,warnings:r.state==='pending'?warnings(r.id,parseScan(r.scan),scans):undefined})
+   else if(r.student===user)mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
+   else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
+  }
+ }
+ if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
+ const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
+ const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
+ return json({config,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ }catch(e){return error(e)}
+}
+
+const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'학적 검토 요청',taxiConfirm:'동행 출발 확정'}
+async function notify(action:string){
+ const event=events[action];if(!event)return
+ try{
+  const cipher=await sql("SELECT hook FROM alerts WHERE id=1").first<string>('hook')
+  if(!cipher)return
+  const url=await unlock('alerts:discord',cipher)
+  if(!validUrl(url))return
+  await fetch(url,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(3000),headers:{'Content-Type':'application/json'},body:JSON.stringify({content:'삼육동행 · '+event+' · <t:'+Math.floor(Date.now()/1000)+':t>',allowed_mentions:{parse:[]}})})
+ }catch{ /* External notification failures must not undo a successful operation. */ }
+}
+function validUrl(s:string){return /^https:\/\/discord\.com\/api\/webhooks\/\d{15,24}\/[\w.-]{30,180}$/.test(s)}
+async function readBody(req:Request){
+ const reader=req.body?.getReader();check(reader);
+ const d=new TextDecoder();let total=0,raw='';
+ while(true){const chunk=await reader.read();if(chunk.done)break;total+=chunk.value.length;check(total<=4_500_000,'첨부한 사진이 너무 큽니다.');raw+=d.decode(chunk.value,{stream:true})}
+ try{return JSON.parse(raw+d.decode())}catch{throw new Alert('올바르지 않은 요청입니다.')}
+}
+export async function POST(req:Request){
+ try{
+ check(req.headers.get('x-ride')==='1'&&req.headers.get('content-type')?.startsWith('application/json')&&(!req.headers.get('sec-fetch-site')||req.headers.get('sec-fetch-site')==='same-origin'),'이 사이트에서 다시 시도해 주세요.',403);
+ const {user,admin}=await identity(req)
+ const b=await readBody(req);check(b&&typeof b==='object');const a=str(b.action,24),now=Date.now()
+ if(['save','issue','revoke','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
+ if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
+ if(a.startsWith('mail'))return await mailAction(b,user,admin)
+ if(a.startsWith('enroll')){const r=await enrollAction(b,user,admin);if(r.ok&&a==='enroll')await notify(a);return r}
+ if(a==='alertSave'){
+  check(admin&&b.consent===true,'운영자 전용입니다.',403)
+  const url=str(b.url,320,false)
+  if(url){
+   check(validUrl(url),'Discord 웹후크 주소를 확인하세요.')
+   await sql('INSERT OR REPLACE INTO alerts(id,hook) VALUES(1,?)',await lock('alerts:discord',url)).run()
+  }else await sql('DELETE FROM alerts').run()
+  return json({ok:true})
+ }
+ const cfg=await settings()
+ const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
+ if(a.startsWith('taxi')){const r=await taxiAction(b,user,admin);if(r.ok&&a==='taxiConfirm')await notify(a);return r}
+ if(a==='save'){
+  requireAdmin()
+  const date=str(b.date,10,false),name=str(b.name,70),place=str(b.place,100,false),contact=str(b.contact,100,false)
+  const cap=integer(b.cap),rev=integer(b.rev,0,1e8),open=integer(b.accepting,0,1),fund=integer(b.funding,0,1)
+  check(!date||(/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date),'총회 날짜를 확인해 주세요.')
+  check(!(open||fund)||(date&&place&&contact&&cap),'접수 시작 전 날짜, 장소, 한도, 문의처를 입력해 주세요.')
+  check(rev===cfg.rev,stale,409)
+  const notice=str(b.notice??'',240,false)
+  const requireCode=integer(b.requireCode??cfg.requireCode,0,1)
+  const stage=str(b.stage??cfg.stage,12);check(Object.hasOwn(phases,stage),'행사 단계를 선택하세요.')
+  const kakao=str(b.kakao??cfg.kakao,32,false)
+  check(!kakao||/^[a-f0-9]{32}$/i.test(kakao),'카카오 JavaScript 키 32자를 확인해 주세요.')
+  if(!date||!contact)check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'택시 동행 회차가 남아 있습니다. 행사 날짜와 문의처를 유지해 주세요.')
+  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,rev).run()
+  check(res.meta.changes,stale,409)
+ }else if(a==='issue'){
+  requireAdmin();const codes=Array.from({length:integer(b.count,1,50)},rng)
+  await env.DB!.batch(codes.map(c=>sql('INSERT INTO tickets VALUES (?,?)',c,now)))
+  return json({codes})
+ }else if(a==='revoke'){
+  requireAdmin();const c=str(b.code,12)
+  const res=await sql("DELETE FROM tickets WHERE code=? AND NOT EXISTS(SELECT 1 FROM requests WHERE code=?) AND NOT EXISTS(SELECT 1 FROM members WHERE code=?)",c,c,c).run();check(res.meta.changes,stale,409)
+ }else if(a==='apply'){
+
+  check(cfg.accepting&&cfg.rev===b.configRev,'신청이 닫혔거나 기준이 바뀌었습니다. 새로고침해 주세요.',409)
+  const settlement=str(b.settlement??'',12,false)||null
+  const inbound=integer(b.inbound),outbound=integer(b.outbound)
+  const byMail=!!await sql("SELECT 1 FROM student_mail m JOIN enrollments e ON e.student=m.student WHERE e.state='approved' AND m.student=?",user).first()
+  const code=settlement?'taxi:'+settlement+':'+rng():byMail?'mail:'+crypto.randomUUID():cfg.requireCode?(b.code?str(b.code,20).replace(/[\s-]/g,'').toUpperCase():await boundCode(user!)||''):'direct:'+crypto.randomUUID()
+  check(inbound+outbound>0&&b.consent===true,'실부담액과 동의 항목을 확인해 주세요.')
+  if(settlement){
+   check(!inbound&&b.photos?.length===1,'확정된 조의 공동 택시비 영수증 한 장만 첨부하세요.')
+   check(await sql('SELECT 1 FROM taxi_settlements s JOIN taxi_passengers p ON p.settlement=s.id AND p.student=s.leader WHERE s.id=? AND s.leader=? AND s.confirmed=1',settlement,user).first(),'출발을 확정한 조 대표자만 정산할 수 있습니다.',403)
+  }else if(cfg.requireCode&&!byMail)check(await sql("SELECT 1 FROM tickets WHERE code=?",code).first(),'메일과 학적 확인을 마치거나 현장 코드를 입력하세요.',409)
+  check(!await sql("SELECT 1 FROM requests WHERE code=? OR (student=? AND settlement IS ? AND state NOT IN ('rejected','cancelled'))",code,user,settlement).first(),'이미 접수한 신청입니다. 내역을 확인해 주세요.',409)
+  check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
+  const usedSql="SELECT COALESCE(SUM(CASE WHEN state='partial' THEN received ELSE amount END),0) used FROM requests WHERE student=? AND state NOT IN ('rejected','cancelled')"
+  const used=Number(await sql(usedSql,user).first<number>('used'))
+  const amount=Math.min(cfg.cap-used,inbound+outbound)
+  check(amount>0,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
+  const id=rng(),files:string[]=[],marks=[]
+  try{
+   for(const photo of b.photos){
+    check(typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')&&photo.length<2_200_000,'JPEG 증빙 크기를 확인하세요.')
+    const buf=bytes(photo.slice(23))
+    check(buf[0]===255&&buf[1]===216&&buf[buf.length-2]===255&&buf[buf.length-1]===217,'사진을 다시 선택하세요.')
+    marks.push(await mark(buf,b.scan?.[files.length]))
+    const path='proof/'+crypto.randomUUID()+'.jpg';await env.BUCKET!.put(path,buf);files.push(path)
+   }
+   const gate=settlement?"EXISTS(SELECT 1 FROM taxi_settlements WHERE id=? AND leader=? AND confirmed=1)":
+    "(requireCode=0 OR (?=1 AND EXISTS(SELECT 1 FROM enrollments WHERE student=? AND state='approved')) OR (EXISTS(SELECT 1 FROM tickets WHERE code=?) AND NOT EXISTS (SELECT 1 FROM members WHERE code=? AND student<>?)))"
+   const args=settlement?[settlement,user]:[+byMail,user,code,code,user]
+   const res=await sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate,id,user,code,inbound,outbound,amount,now,now,JSON.stringify(files),settlement,JSON.stringify(marks),cfg.rev,user,used,...args).run()
+   check(res.meta.changes,stale,409)
+  }catch(e){if(files.length)await env.BUCKET!.delete(files);throw e}
+  await notify(a);return json({id})
+ }else if(a==='match'){
+  check(cfg.funding,'후원 연결이 닫혀 있습니다.')
+  check(b.consent===true,'표시명 제공 동의를 확인해 주세요.')
+  const max=integer(b.max,1,1e6),sender=str(b.sender,12)
+  check(/^[가-힣A-Za-z0-9 ]{2,12}$/.test(sender),'표시명은 한글, 영문, 숫자 2~12자로 입력하세요.')
+  const cheer=str(b.cheer??'',100,false)
+  check(!/(https?:|www\.|@|\d[\d .-]{5,}\d)/i.test(cheer),'응원에 연락처, 계좌, 링크를 포함하지 마세요.')
+
+  const split=b.split===true
+  const min=split?1000:1
+  check(max>=min,'분할 후원은 1,000원부터 가능합니다.')
+  const row=await sql("INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev) "+
+    "SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1 FROM ("+availability+") "+
+    "WHERE available>0 AND student<>? AND (available<=? OR ?=1) AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?) "+
+    "AND NOT EXISTS(SELECT 1 FROM requests WHERE donor=? AND state IN ('offered','authorized','sent','hold')) "+
+    "ORDER BY created,id LIMIT 1 RETURNING id,amount",'P'+rng().slice(1),user,max,now,now,sender,cheer||null,user,max,+split,cfg.rev,user).first()
+  check(row,'현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
+  return json(row)
+ }else if(a==='archive'){
+  requireAdmin(); check(!cfg.accepting&&!cfg.funding&&b.confirm==='마감 후 삭제','두 접수를 모두 닫고 확인 문구를 입력하세요.')
+  check(!await mailOpen(),'먼저 학교 메일 사전 인증을 닫아 주세요.')
+  check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
+  check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
+  check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'학적 검토를 먼저 완료해 주세요.')
+  for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
+  for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await env.BUCKET!.delete(p.image)
+  const safe=" NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
+  const result=await env.DB!.batch([...['parts','enrollments','taxi_passengers','taxi_settlements','mail_challenges','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,scan=NULL,settlement=NULL WHERE"+safe)])
+  check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
+ }else{
+  const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
+  check(r&&r.rev===b.rev,stale,409)
+  const student=!!user&&r.student===user,donor=!!user&&r.donor===user
+  check(admin||student||donor,'요청 권한이 없습니다.',403)
+  const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
+  let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
+  switch(a){
+   case 'closePartial':
+    requireAdmin();at('ready');check(!part&&r.received&&r.received>0&&r.received<r.amount,'수령 금액을 확인하세요.');next='partial';break
+   case 'approve':case 'reject':
+    requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
+    if(a==='reject')note=str(b.note,160);break;
+   case 'cancel':
+    check(student||admin);at('pending','ready','offered');next='cancelled';owner=null;email=null;break;
+   case 'release':
+    check(student||donor||admin);at('offered');next='ready';owner=null;email=null;break;
+   case 'accept':{
+    check(student&&b.consent===true);at('offered');
+    const account=str(b.account,30).replace(/[- ]/g,'');check(/^\d{7,20}$/.test(account),'계좌번호를 확인해 주세요.')
+    payment=await lock(id+':'+owner,{bank:str(b.bank,24),account,holder:str(b.holder,32)})
+    email=null;next='authorized';break}
+   case 'reveal':
+    check(donor&&r.payment,'송금 정보를 볼 수 없습니다.',403);at('authorized')
+    return json(await unlock(r.id+':'+user,r.payment))
+   case 'send':check(donor);at('authorized');next='sent';payment=null;break;
+   case 'receive':check(student);at('sent','authorized','hold');next='done';payment=null;break;
+   case 'report':
+    check(student||donor||admin);at('authorized','sent');note=str(b.note,160);next='hold';payment=null;break;
+   case 'resolve':
+    requireAdmin();at('hold');check(b.confirm===true);
+    check(['cancelled','ready'].includes(b.result));next=b.result;note=str(b.note,160);owner=null;email=null;payment=null;break;
+   case 'cleanup':requireAdmin();check(r.state!=='pending');await cleanup(r);return json({ok:true})
+   default:throw new Alert('처리할 수 없는 작업입니다.')
+  }
+  const sender=owner&&['authorized','sent','hold'].includes(next)?r.sender||null:null
+
+  if(part){
+   check(['accept','reveal','release','send','receive','report','resolve'].includes(a),'분할 후원 상태를 확인해 주세요.')
+   const change=owner?sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,rev=rev+1 WHERE id=? AND rev=? AND state=?',next,now,note,payment,sender,id,r.rev,r.state):sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?',id,r.rev,r.state)
+   // Keep the parent summary and the per-donor transition in one transaction.
+   const paid="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='done'),0)"
+   const result=await env.DB!.batch([change,sql("UPDATE requests SET received="+paid+",state=CASE WHEN amount="+paid+" THEN 'done' ELSE 'ready' END,changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()>0",now,r.parent)])
+   check(result[0].meta.changes,stale,409)
+  }else{
+   const result=await sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)",next,now,note,payment,owner,email,sender,owner?r.cheer||null:null,id,r.rev,r.state,next).run()
+   check(result.meta.changes,stale,409)
+   if(r.proof)await cleanup(r)
+  }
+  if(a==='report')await notify(a)
+ }
+ return json({ok:true})
+ }catch(e){return error(e)}
+}

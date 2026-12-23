@@ -1,0 +1,53 @@
+import { text, integer, sqliteTable, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+
+export const settings = sqliteTable("settings", {
+  id: integer().primaryKey(), name: text().notNull(), date: text().notNull(), place: text().notNull(),
+  cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),
+  funding: integer().notNull(), rev: integer().notNull(), notice:text().notNull().default(''),
+  requireCode:integer().notNull().default(0), kakao:text().notNull().default(''),stage:text().notNull().default('pre')
+});
+export const tickets=sqliteTable("tickets",{
+  code:text().primaryKey().notNull(), issued:integer().notNull()
+});
+export const requests=sqliteTable("requests",{
+  id:text().primaryKey().notNull(), student:text().notNull(), code:text().notNull().unique(),
+  inbound:integer().notNull(), outbound:integer().notNull(), amount:integer().notNull(),
+  state:text().notNull(), created:integer().notNull(), changed:integer().notNull(),
+  donor:text(), email:text(), payment:text(), proof:text(), note:text(), rev:integer().notNull(), sender:text(), cheer:text(),settlement:text(),scan:text(),received:integer().notNull().default(0)
+},t=>[
+  uniqueIndex("one_personal").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled')`),
+  uniqueIndex("one_taxi_claim").on(t.settlement).where(sql`settlement IS NOT NULL AND state NOT IN ('rejected','cancelled')`),
+  uniqueIndex("one_match").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),
+  index("queue").on(t.state,t.created)
+]);
+export const trips=sqliteTable("trips",{
+ id:text().primaryKey().notNull(), destination:text().notNull(), meeting:text().notNull(),
+ departure:integer().notNull(), state:text().notNull(), sign:text().notNull()
+},t=>[uniqueIndex('one_departure').on(t.destination,t.departure).where(sql`state<>'ended'`)]);
+export const members=sqliteTable("members",{
+ student:text().primaryKey().notNull(), code:text().notNull().unique(),
+ trip:text(), team:integer().notNull(), arrived:integer().notNull(), stamp:text().notNull()
+},t=>[index('team_members').on(t.trip,t.team)]);
+export const mailService=sqliteTable("mail_service",{
+ id:integer().primaryKey(), secret:text().notNull(), enabled:integer().notNull(), rev:integer().notNull()
+});
+export const studentMail=sqliteTable("student_mail",{
+ student:text().primaryKey().notNull(), address:text().notNull().unique(), code:text().notNull().unique()
+});
+export const challenges=sqliteTable("mail_challenges",{
+ id:text().primaryKey().notNull(), student:text().notNull(), address:text().notNull(), digest:text().notNull(),
+ created:integer().notNull(), attempts:integer().notNull(), sent:integer().notNull()
+},t=>[index('mail_time').on(t.created),index('mail_recipient').on(t.address,t.created),index('mail_owner').on(t.student,t.created)]);
+export const taxiSettlements=sqliteTable("taxi_settlements",{
+ id:text().primaryKey().notNull(),trip:text().notNull(),team:integer().notNull(),leader:text().notNull(),confirmed:integer().notNull().default(0)
+},t=>[uniqueIndex('trip_team').on(t.trip,t.team)])
+export const taxiPassengers=sqliteTable("taxi_passengers",{student:text().primaryKey().notNull(),settlement:text().notNull()})
+export const enrollments=sqliteTable("enrollments",{
+ id:text().primaryKey().notNull(),student:text().notNull().unique(),numberKey:text().notNull(),state:text().notNull(),image:text(),note:text().notNull(),hint:text().notNull(),updated:integer().notNull()
+},t=>[uniqueIndex("one_enrollment").on(t.numberKey).where(sql`state='approved'`)])
+export const parts=sqliteTable("parts",{
+ id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
+ state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
+},t=>[uniqueIndex("one_active_part").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),index("parent_parts").on(t.parent,t.state)])
+export const alerts=sqliteTable("alerts",{id:integer().primaryKey(),hook:text().notNull()})

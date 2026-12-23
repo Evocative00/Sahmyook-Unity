@@ -6,6 +6,19 @@
 
 학생·동문·시민이 자율 운영하는 비공식 프로젝트입니다. 학생과 후원자 모두 ChatGPT 로그인 없이 접속할 수 있습니다. 행사 일정, 지원 한도, 신청과 후원 접수 여부는 홈페이지에서 확인하세요.
 
+## 개발 시작하기
+
+**[로컬 실행 가이드](docs/LOCAL_SETUP.md)** 에서 운영 계정 없이 신청부터 후원까지 테스트하는 방법을 확인할 수 있습니다. Git과 Node.js 22.13 이상을 준비하세요. Node.js 24와 npm 11에서 실행을 확인했습니다.
+
+```sh
+git clone https://github.com/Evocative00/Sahmyook-Unity.git
+cd Sahmyook-Unity
+npm ci
+npm run dev
+```
+
+처음에 데이터베이스 변경 여부를 묻는다면 대상이 **local**인지 확인하고 `y`를 입력합니다. [참여자 화면](http://127.0.0.1:5173/)과 [로컬 운영자 화면](http://127.0.0.1:5173/admin)은 별도 브라우저 프로필에서 여세요. 실행 중인 사이트와 이 개발 환경은 데이터와 로그인 정보를 공유하지 않습니다.
+
 ## 어떻게 참여하나요?
 
 | 참여자 | 이용 순서 |
@@ -34,11 +47,11 @@
 
 ## 두 명이 함께 개발하는 방법
 
-> 현재 이 저장소에는 프로젝트 설명만 있습니다. 배포 중인 앱의 소스와 실행 설정은 별도로 관리하므로 이 저장소만 복제해서는 앱을 실행할 수 없습니다.
+이 저장소는 삼육동행의 앱 소스와 로컬 개발 설정을 담고 있습니다. GitHub의 `main`에 병합해도 운영 사이트에는 자동 배포되지 않습니다.
 
 ### 역할 분담 예시
 
-| 작업 영역 | 담당 범위 | 현재 앱 소스에서 참고할 파일 |
+| 작업 영역 | 담당 범위 | 관련 파일 |
 | --- | --- | --- |
 | 화면과 사용자 경험 | 모바일 신청서, 합승 화면, 후원 내역, 운영자 화면 | `app/Ride.tsx`, `app/Taxi.tsx`, `app/Administration.tsx` |
 | 서버와 데이터 | 인증과 권한, 중복 신청 방지, 후원 잔액 계산, 정산 상태 | `app/api/route.ts`, `app/mail-server.ts`, `db/schema.ts` |
@@ -49,7 +62,7 @@
 
 1. [이슈](https://github.com/Evocative00/Sahmyook-Unity/issues)에 바꿀 동작과 완료 조건을 적고 담당자를 정합니다.
 2. 작업마다 `feat/taxi-arrival`, `fix/donation-balance`처럼 별도 브랜치를 만듭니다. 화면과 서버가 함께 바뀌면 `app/data.ts`의 공통 자료형과 상태 이름부터 합의합니다.
-3. [풀 리퀘스트](https://github.com/Evocative00/Sahmyook-Unity/pulls)에 변경 이유, 재현 방법, 테스트 결과를 적습니다. 다른 한 명이 직접 확인한 뒤 `main`에 병합합니다.
+3. [풀 리퀘스트](https://github.com/Evocative00/Sahmyook-Unity/pulls)에 변경 이유, 재현 방법, 테스트 결과를 적습니다. `npm run check`와 `npm run build`로 확인하고, 다른 한 명이 검토한 뒤 `main`에 병합합니다.
 
 ### 병합 전 확인할 항목
 
@@ -59,3 +72,8 @@
 - [ ] 운영자 전용 증빙과 학생이 동의하지 않은 계좌 정보가 다른 사용자에게 보이지 않는가?
 
 **공개 저장소에는 가상 데이터만 사용하세요.** 실제 학번, 학교 이메일, 증빙 사진, 계좌번호, 개인 조회키, 인증 토큰, 웹후크 주소는 커밋·이슈·화면 캡처에 포함하지 않습니다. 로컬 환경 파일과 데이터 폴더도 공유 대상에서 제외합니다.
+
+## 자료와 라이선스
+
+- 대학 마크와 캐릭터의 권리는 삼육대학교에 있습니다. [대학 마크](https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/)와 [수야·수호](https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/)의 사용 범위는 학교에 확인하세요. 이 프로젝트는 학교의 공식 사업을 뜻하지 않습니다.
+- 로컬 인증에 사용하는 Sites 플러그인의 [MIT 라이선스](scripts/vite/sites-vite-plugin.LICENSE)와 [OCR 구성 요소별 출처 및 라이선스](public/ocr/v6/NOTICE.txt)를 보존합니다.

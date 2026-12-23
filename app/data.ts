@@ -1,0 +1,20 @@
+export const siteUrl=import.meta.env.DEV?"http://127.0.0.1:5173/":"https://samyook-donghaeng.joony1024.chatgpt.site/"
+export type Config = {name:string; place:string; date:string; contact:string; cap:number; accepting:number; funding:number; rev:number; notice:string;requireCode:number;kakao:string;stage:string}
+export const defaults:Config = {name:"삼육대학교 학생총회", date:"",place:"",cap:0,contact:"", accepting:0,funding:0,rev:0,notice:"",requireCode:1,kakao:"",stage:'pre'};
+export type TripSlot={id:string;destination:string;departure:number;state:'open'|'paused';meeting?:string;sign?:string}
+export type TeamInfo={trip:string;team:number;size:number;present:number;leader?:boolean;hasLeader?:boolean;confirmed?:boolean;settlementId?:string|null}
+export type MyTrip=TripSlot&Omit<TeamInfo,'trip'>&{stamp:string;arrived:number;meeting:string;sign:string;waitingTeam?:number|null}
+export type TaxiState={slots:TripSlot[];verified:boolean;current:MyTrip|null;groups:TeamInfo[];settlement?:{id:string;leader:boolean;destination:string}|null}
+export const states = {pending:"증빙 검토 중", ready:"후원 대기", offered:"학생 동의 대기",authorized:"송금 대기",sent:"수령 확인 중",hold:"확인 필요",done:"수령 완료",rejected:"반려",cancelled:"취소",partial:"일부 수령 마감"} as const;
+export type State=keyof typeof states
+export type RecordView = {id:string; created:number; changed:number; state:State; amount:number; rev:number; inbound?:number; outbound?:number; proof?:number; note?:string; sender?:string;verifiedCode?:boolean;byMail?:boolean;cheer?:string;settlement?:string;warnings?:string[];received?:number;remaining?:number;parts?:RecordView[];parent?:string;fullAmount?:number}
+export type MailState={open:boolean;verified:boolean;apiKey?:string;manager?:{connected:boolean;rev:number;total:number;project:string;legacy:boolean;preset?:boolean}}
+export type Evidence={id:string;state:'pending'|'approved'|'rejected';updated:number;note:string;hint:string;cleanup?:boolean}
+export type EnrollmentState={state:'none'|Evidence['state'];note?:string;queue?:Evidence[]}
+export const phases={pre:'사전 인증',event:'총회 당일',return:'귀가 동행',settle:'후원·정산',closed:'행사 종료'} as const
+export type Phase=keyof typeof phases
+export type Dashboard={config:Config; admin:boolean; stats:{waiting:number; total:number; done:number;progress:number}; mine:RecordView[]; giving:RecordView[]; queue:RecordView[]; tickets:string[];taxi:TaxiState;mail:MailState;enrollment:EnrollmentState;alerts?:boolean}
+export const empty:Dashboard={config:defaults,admin:false,stats:{waiting:0,total:0,done:0,progress:0},mine:[],giving:[],queue:[],tickets:[],taxi:{slots:[],verified:false,current:null,groups:[]},mail:{open:false,verified:false},enrollment:{state:'none'}}
+export const won=(amount:number)=>amount.toLocaleString('ko-KR')+'원'
+export const showCode=(str:string)=>str.toUpperCase().match(/.{1,4}/g)?.join('-')
+export const privacy="삼육동행 자율 운영진은 신청과 후원 연결에 개인 조회키의 변환값, 현장 코드, 금액, 가린 증빙과 후원자 표시명을 사용합니다. 선택 사항인 응원 글은 연결된 학생과 작성자에게만 보입니다. 동행에는 학생 확인 기록, 회차, 조 번호와 집결지 도착 여부를 사용합니다. 조원끼리는 참여·도착 인원, 대표 선정 여부와 확정된 정산 번호를 볼 수 있습니다. 학교 메일 인증 시 Firebase Authentication에서 계정과 이메일을 처리합니다. 삼육동행은 메일 및 학번을 변환한 값, 학적 확인 상태, 영수증 중복 확인용 특징값과 조별 정산 기록을 사용합니다. 제출한 학적 증빙과 영수증은 운영자만 열람하고 검토 후 삭제합니다. 신청 학생이 건별로 동의한 후원자만 수취 계좌를 확인할 수 있습니다. 송금 알림·수령 확인·분쟁 접수 시 계좌 정보를 삭제합니다. 마감 후 이의 처리가 끝나면 운영자가 개인별 정보를 삭제하고 합계만 남깁니다. Firebase 계정 삭제는 별도로 요청해 주세요. 동의를 거부할 수 있으며 필수 정보 없이는 진행할 수 없습니다. 조회키는 이 브라우저에 저장됩니다. 정정·취소·삭제 요청은 운영 문의처로 연락해 주세요."

@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `requireCode` integer DEFAULT 0 NOT NULL;

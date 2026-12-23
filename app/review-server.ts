@@ -1,0 +1,94 @@
+import {env} from 'cloudflare:workers'
+import type {Evidence,EnrollmentState} from './data'
+import {mailState} from './mail-server'
+const q=(s:string,...args:unknown[])=>env.DB!.prepare(s).bind(...args)
+const str=(x:unknown)=>typeof x==='string'?x.trim():''
+const json=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:error?status:200,headers:{'Cache-Control':'no-store'}})
+const random=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase()
+const enc=new TextEncoder()
+const hex=(data:ArrayBuffer)=>Array.from(new Uint8Array(data),x=>x.toString(16).padStart(2,'0')).join('')
+async function fingerprint(no:string){
+ const secret=env.MAIL_KEY
+ if(!secret||!/^\d{6,14}$/.test(no))return ''
+ const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+ return hex(await crypto.subtle.sign('HMAC',key,enc.encode('enrollment:'+no)))
+}
+export async function enrollmentState(user:string|null,admin:boolean):Promise<EnrollmentState>{
+ const my=user?await q("SELECT state,note FROM enrollments WHERE student=?",user).first<EnrollmentState>():null
+ const data:EnrollmentState=my||{state:'none'}
+ if(admin)data.queue=(await q("SELECT id,state,updated,hint,note FROM enrollments WHERE image IS NOT NULL ORDER BY updated").all<Evidence>()).results
+ return data
+}
+export async function enrollAction(b:Record<string,unknown>,user:string|null,admin:boolean){
+ const now=Date.now()
+ if(b.action==='enroll'){
+  if(!user)return json('먼저 학교 메일을 확인하세요.',403)
+  const mail=await mailState(user,false)
+  if(!mail.open||!mail.verified)return json('학교 메일 인증 및 접수 상태를 확인하세요.',403)
+  const numberKey=await fingerprint(str(b.number))
+  const photo=str(b.image)
+  if(!numberKey||b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('학번과 증빙 사진, 동의 여부를 확인하세요.')
+  const bytes=Uint8Array.from(atob(photo.slice(23)),c=>c.charCodeAt(0))
+  if(bytes[0]!==255||bytes[1]!==216||bytes.at(-1)!==217||bytes.at(-2)!==255)return json('증빙 사진 형식을 확인하세요.')
+  const id=random(),path='enrollment/'+crypto.randomUUID()+'.jpg'
+  await env.BUCKET!.put(path,bytes)
+  const hint=['status','match'].includes(str(b.hint))?str(b.hint):'manual'
+  try{
+   const r=await q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) SELECT ?,?,?,'pending',?,'',?,? FROM student_mail WHERE student=? "+
+    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state='pending',image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated WHERE enrollments.state='rejected' AND enrollments.image IS NULL",id,user,numberKey,path,hint,now,user).run()
+   if(!r.meta.changes){await env.BUCKET!.delete(path);return json('이미 제출했거나 사용 중인 증빙입니다. 새로고침해 주세요.',409)}
+  }catch(e){await env.BUCKET!.delete(path);throw e}
+  return json()
+ }
+ if(!admin)return json('운영자 전용입니다.',403)
+ const id=str(b.id)
+ const row=await q('SELECT state,image,numberKey FROM enrollments WHERE id=?',id).first<{state:string;image:string;numberKey:string}>()
+ if(!row?.image)return json('이미 처리한 증빙입니다.',409)
+ if(b.action==='enrollClean'){
+  if(row.state==='pending')return json('먼저 검토를 완료하세요.')
+ }else{
+  if(!['enrollApprove','enrollReject'].includes(str(b.action)))return json('작업을 확인하세요.')
+  const approve=b.action==='enrollApprove',note=approve?'':str(b.note)
+  if(approve&&row.numberKey!==await fingerprint(str(b.number)))return json('제출한 학번과 다릅니다. 증빙을 확인하세요.')
+  if(!approve&&(!note||note.length>120))return json('보완 요청 사유를 작성하세요.')
+  try{
+   const r=await q("UPDATE enrollments SET state=?,updated=?,note=? WHERE id=? AND state='pending'",approve?'approved':'rejected',now,note,id).run()
+   if(!r.meta.changes)return json('다른 화면에서 검토했습니다.',409)
+  }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 학번입니다. 중복 여부를 확인하세요.',409);throw e}
+ }
+ await env.BUCKET!.delete(row.image)
+ await q("UPDATE enrollments SET image=NULL WHERE id=? AND state<>'pending'",id).run()
+ return json()
+}
+
+const flags={unpaid:'미결제·취소 문구',estimate:'예상 요금 가능성',amount:'신청액과 영수증 금액 대조 필요',unclear:'결제 내역 확인 필요',unreadable:'직접 판독 필요',duplicate:'같은 사진 반복'}
+type ImageMark={digest:string;hash:string;checks:string[]}
+export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flags?:string[]}):Promise<ImageMark>{
+ const digest=hex(await crypto.subtle.digest('SHA-256',buf))
+ const hash=/^[a-f0-9]{16}$/.test(str(entry?.hash))?str(entry?.hash):''
+ const checks=entry&&Array.isArray(entry.flags)?Object.entries(flags).filter(([k])=>entry.flags?.includes(k)).map(([,desc])=>desc):[flags.unreadable]
+ return {digest,hash,checks}
+}
+export function parseScan(scan?:string|null):ImageMark[]{return scan?JSON.parse(scan):[]}
+const bits=[0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4]
+function similar(a:string,b:string){
+ if(!a||!b)return false
+ let differences=0
+ for(let i=0;i<16;i++){differences+=bits[parseInt(a[i],16)^parseInt(b[i],16)];if(differences>3)return false}
+ return true
+}
+export function warnings(id:string,marks:ImageMark[],others:{id:string;marks:ImageMark[]}[]){
+ const out=new Set<string>()
+ if(!marks.length)out.add('기존 신청 · 직접 검토')
+ for(const [i,m] of marks.entries()){
+  for(const c of m.checks)out.add(c)
+  if(marks.slice(0,i).some(other=>other.digest===m.digest))out.add('동일한 사진 반복')
+  for(const row of others){
+   if(row.id===id)continue
+   if(row.marks.some(s=>s.digest===m.digest))out.add('동일한 사진 · '+row.id)
+   else if(row.marks.some(s=>similar(s.hash,m.hash)))out.add('비슷한 사진 · '+row.id)
+   if(out.size>=8)break
+  }
+ }
+ return [...out]
+}

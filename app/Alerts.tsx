@@ -1,0 +1,100 @@
+'use client'
+import {useEffect,useRef,useState,type FormEvent} from 'react'
+import {Bell,X} from 'lucide-react'
+import type {Dashboard} from './data'
+import type {Run} from './Ride'
+
+function activeEvents(d:Dashboard){
+ const events=new Map<string,string>()
+ for(const r of d.queue){
+  if(r.state==='pending')events.set('fare:'+r.id,'교통비 신청')
+  const disputes=r.parts?.filter(p=>p.state==='hold')||[]
+  for(const p of disputes)events.set('part:'+r.id+':'+p.id,'입금 문제 신고')
+  if(!disputes.length&&r.state==='hold')events.set('hold:'+r.id,'입금 문제 신고')
+ }
+ for(const row of d.enrollment.queue||[]){
+  if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,'학적 검토 요청')
+ }
+ for(const g of d.taxi.groups){
+  if(g.confirmed)events.set('taxi:'+g.trip+':'+g.team,'택시 출발 확정')
+ }
+ return events
+}
+
+export function Alerts({data,run}:{data:Dashboard;run:Run}){
+ const previous=useRef<Map<string,string>|null>(null)
+ const [notice,setNotice]=useState('')
+ const [desktop,setDesktop]=useState(false)
+ const [info,setInfo]=useState('')
+ const [error,setError]=useState('')
+ useEffect(()=>{
+  if(!data.admin){previous.current=null;return}
+  const before=previous.current
+  const next=activeEvents(data)
+  previous.current=next
+  if(!before)return
+  const counts=new Map<string,number>()
+  for(const [id,label] of next)if(!before.has(id))counts.set(label,(counts.get(label)||0)+1)
+  if(!counts.size)return
+  const line=[...counts].map(([label,n])=>label+' '+n+'건').join(' · ')
+  setNotice(line)
+  if(desktop){
+   try{
+    if(!('Notification' in window)||Notification.permission!=='granted')throw Error()
+    const toast=new Notification('삼육동행 운영 알림',{body:line,tag:'samyook-operator'})
+    toast.onclick=()=>{window.focus();toast.close()}
+   }catch{
+    setDesktop(false)
+    setInfo('브라우저 알림을 표시하지 못해 화면 알림만 유지합니다.')
+   }
+  }
+ },[data,desktop])
+ async function toggle(){
+  setInfo('')
+  if(desktop){setDesktop(false);return}
+  try{
+   if(!('Notification' in window))throw Error()
+   const permission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission
+   if(permission==='granted')setDesktop(true)
+   else setInfo('브라우저에서 이 사이트의 알림을 허용해 주세요.')
+  }catch{setInfo('이 브라우저에서 알림을 켤 수 없습니다. 화면 알림은 계속 표시됩니다.')}
+ }
+ async function save(e:FormEvent<HTMLFormElement>){
+  e.preventDefault()
+  const form=e.currentTarget,f=new FormData(form)
+  const url=String(f.get('webhook')||'').trim()
+  if(!/^https:\/\/discord\.com\/api\/webhooks\/[0-9]+\/[A-Za-z0-9._-]+$/.test(url)){
+   setError('Discord 채널에서 복사한 웹후크 주소를 확인하세요.')
+   return
+  }
+  if(!f.has('consent'))return
+  setError('')
+  form.reset()
+  await run('alertSave',{url,consent:true},'Discord 운영 알림을 연결했습니다.')
+ }
+ if(!data.admin)return null
+ return <>
+  {notice&&<div role="status" className="toast" style={{top:14,bottom:'auto'}}><Bell size={20}/><span>{notice}</span>
+   <button type="button" aria-label="운영 알림 닫기" onClick={()=>setNotice('')}><X/></button></div>}
+  <details style={{marginBottom:14}}>
+   <summary>운영 알림 설정　<span className="small" style={{display:'inline'}}>화면 알림 켜짐{desktop?' · 브라우저 켜짐':''}{data.alerts?' · Discord 연결됨':''}</span></summary>
+   <div className="box stack" style={{marginTop:8}}>
+    <h3>운영자 화면 알림</h3>
+    <p className="small">이 화면을 열어 두면 교통비 신청, 학적 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
+    <button type="button" className="btn soft" aria-pressed={desktop} onClick={toggle}><Bell/>{desktop?'브라우저 알림 끄기':'이 탭에서 브라우저 알림 켜기'}</button>
+    {info&&<span className="small" role="status">{info}</span>}
+    <div className="row"><h3>Discord 알림 선택 설정</h3><span className={'tag '+(data.alerts?'':'off')}>{data.alerts?'연결됨':'미연결'}</span></div>
+    <form className="stack" onSubmit={save} autoComplete="off">
+     <label className="field"><span>{data.alerts?'새 웹후크 주소':'채널 웹후크 주소'}</span>
+      <input name="webhook" type="password" autoComplete="new-password" required maxLength={512} placeholder="https://discord.com/api/webhooks/…"/>
+     </label>
+     <span className="small">운영진만 보는 채널을 사용하세요. 저장한 주소는 다시 표시하지 않습니다.</span>
+     <label className="agree"><input type="checkbox" name="consent" required/><span>저장 이후 교통비 신청, 학적 검토 요청, 입금 문제 신고, 택시 출발 확정 사실이 이 Discord 채널에 자동 전송되는 데 동의합니다. 개인 정보와 증빙 사진은 보내지 않습니다.</span></label>
+     {error&&<span className="error" role="alert">{error}</span>}
+     <button className="btn main">{data.alerts?'웹후크 교체':'Discord 알림 연결'}</button>
+    </form>
+    {data.alerts&&<button type="button" className="link danger" onClick={()=>{if(confirm('자동 발송을 중지하고 저장된 웹후크 주소를 삭제할까요?')){setError('');run('alertSave',{url:'',consent:true},'Discord 알림을 해제했습니다.')}}}>연결 해제 및 주소 삭제</button>}
+   </div>
+  </details>
+ </>
+}
