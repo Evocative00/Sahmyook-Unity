@@ -1,16 +1,16 @@
-.urgent-banner,.urgent-modal h2{display:flex;align-items:center;gap:8px;color:#8c4200}
-.urgent-banner{width:100%;background:#fff3da;border-radius:14px;text-align:left;padding:13px 17px;margin-bottom:18px;font-size:.94rem}
+.urgent-banner,.urgent-modal h2{display:flex;align-items:center;gap:8px;color:var(--warn)}
+.urgent-banner{width:100%;background:#fff3e0;border-radius:14px;text-align:left;padding:13px 17px;margin-bottom:18px;font-size:.94rem}
 .urgent-banner b{flex:none}
-.urgent-banner span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#663400}
-.urgent-modal{width:min(92vw,440px);background:white;color:var(--navy);border:0;border-radius:20px;padding:22px;max-height:86dvh;box-shadow:0 18px 64px #10254730;word-break:keep-all}
-.urgent-modal::backdrop{background:#071e3b8c}
+.urgent-banner span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--warn)}
+.urgent-modal{width:min(92vw,440px);background:white;color:var(--navy);border:0;border-radius:16px;padding:22px;max-height:86dvh;word-break:keep-all}
+.urgent-modal::backdrop{background:#191f2880}
 .urgent-modal h2{font-size:1.22rem}
 .urgent-modal p{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:16px 0 22px}
 .urgent-modal .row button{display:grid;place-items:center;width:36px;height:36px}
 .urgent-modal>.btn,.urgent-modal>.link{width:100%}
 .urgent-modal>.link{display:block;margin-top:10px}
 .urgent-editor{display:grid;gap:7px;border-block:1px solid var(--line);padding:14px 0}
-.urgent-editor label{font-weight:650}
-.urgent-editor textarea{font:inherit;box-sizing:border-box;width:100%;min-width:0;color:var(--ink);border:1px solid #afc3d4;padding:10px 13px;border-radius:12px;resize:vertical}
+.urgent-editor label{font-weight:600}
+.urgent-editor textarea{font:inherit;box-sizing:border-box;width:100%;min-width:0;color:var(--ink);border:1px solid #d1d6db;padding:10px 13px;border-radius:12px;resize:vertical}
 .urgent-editor button:disabled{cursor:default}
 body:has(.urgent-modal[open]){overflow:hidden}

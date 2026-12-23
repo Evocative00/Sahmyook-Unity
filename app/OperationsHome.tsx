@@ -33,11 +33,11 @@ export function OperationsHome({data, go}:Props){
     {label:'정산 미대조', count:summary.unchecked, icon:ClipboardCheck, tab:'settle', filter:'unchecked'},
   ]
   const amounts = [
-    {label:'수령 확인', amount:summary.received, color:'#14559c'},
-    {label:'연결 진행', amount:summary.active, color:'#57a6ed'},
-    {label:'후원 대기', amount:summary.waiting, color:'#9dc4dd'},
-    {label:'배정 보류', amount:summary.blocked, color:'#e8a53b'},
-    {label:'마감 잔액', amount:summary.shortfall, color:'#8893a7'},
+    {label:'수령 확인', amount:summary.received, color:'#1b64da'},
+    {label:'연결 진행', amount:summary.active, color:'#64a8ff'},
+    {label:'후원 대기', amount:summary.waiting, color:'#c9e2ff'},
+    {label:'배정 보류', amount:summary.blocked, color:'#ffa927'},
+    {label:'마감 잔액', amount:summary.shortfall, color:'#b0b8c1'},
   ]
   const rate = summary.approved ? Math.floor(1000*summary.received/summary.approved)/10 : 0
   return <div className="op-home">

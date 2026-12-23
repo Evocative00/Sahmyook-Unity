@@ -13,10 +13,10 @@
 }
 .ops-filters button {
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 14px;
   padding: 14px;
   text-align: left;
-  background: #f5f9ff;
+  background: #f9fafb;
   color: var(--navy);
   font-size: .91rem;
 }
@@ -29,8 +29,8 @@
 .ops-filters button:hover {border-color: var(--green)}
 .ops-filters button[aria-pressed=true] {
   color: white;
-  background: var(--navy);
-  border-color: var(--navy);
+  background: #333d4b;
+  border-color: #333d4b;
 }
 .ops-time {
   display: flex;
@@ -39,14 +39,14 @@
   justify-content: space-between;
   gap: 5px 12px;
   padding: 12px 14px;
-  border-radius: 11px;
+  border-radius: 10px;
   font-size: .92rem;
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
-  background: #f1f6fd;
+  background: #f2f4f6;
   color: var(--navy);
 }
-.ops-time.ops-due {background: #fff4d5; color: #775006}
+.ops-time.ops-due {background: #fff3e0; color: var(--warn)}
 .ops-time p {flex-basis: 100%; color: inherit}
 @media (max-width: 660px) {
   .ops-filters {grid-template-columns: repeat(2,minmax(0,1fr))}

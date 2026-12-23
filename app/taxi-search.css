@@ -2,11 +2,11 @@
 .trip-search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);pointer-events:none}
 .trip-search input[type=search]{padding-left:43px;color:var(--ink)}
 .trip-areas{display:flex;flex-wrap:wrap;gap:7px}
-.trip-areas button{border-radius:22px;background:var(--light);padding:9px 16px;min-height:44px;color:var(--ink);font-size:.95rem;font-weight:650}
-.trip-areas button[aria-pressed=true]{background:var(--navy);color:white}
+.trip-areas button{border-radius:20px;background:var(--light);padding:9px 16px;min-height:44px;color:var(--ink);font-size:.95rem;font-weight:600}
+.trip-areas button[aria-pressed=true]{background:#333d4b;color:white}
 .trip-summary{gap:5px}
 .trip-summary .link{padding:3px 0;font-size:.92rem}
-.trip-empty,.trip-choice{border-radius:13px;padding:14px 16px;background:var(--light)}
+.trip-empty,.trip-choice{border-radius:14px;padding:14px 16px;background:var(--light)}
 .trip-choice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 10px;color:var(--green);background:var(--mint)}
 .trip-choice span{font-size:.93rem}
 .trip-options{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
@@ -17,18 +17,19 @@
 .trip-card .tag{white-space:nowrap;font-size:.81rem}
 .trip-place,.trip-departure,.trip-seats{display:flex;align-items:center;gap:8px;min-width:0}
 .trip-place b{font-size:1.08rem}
-.trip-check{width:19px;height:19px;border-radius:50%;border:1px solid #93abc4;display:grid;place-items:center;flex-shrink:0}
+.trip-check{width:19px;height:19px;border-radius:50%;border:1px solid #8b95a1;display:grid;place-items:center;flex-shrink:0}
 .trip-option input:enabled+.trip-card{cursor:pointer}
-.trip-option input:enabled+.trip-card:hover{border-color:#699bca}
+.trip-option input:enabled+.trip-card:hover{border-color:#3182f6}
 .trip-option input:focus-visible+.trip-card{outline:3px solid var(--green);outline-offset:3px}
-.trip-option input:checked+.trip-card{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green);background:#f6faff}
-.trip-option input:checked+.trip-card .trip-check{color:white;background:var(--green);border-color:var(--green)}
-.trip-option input:disabled+.trip-card{background:#f8fafc}
-.trip-departure{font-size:.96rem;color:var(--navy);font-weight:550}
+.trip-option input:checked+.trip-card{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green);background:#e8f3ff}
+.trip-option input:checked+.trip-card .trip-check{color:white;background:var(--primary);border-color:var(--green)}
+.trip-option input:checked+.trip-card .tag{background:white}
+.trip-option input:disabled+.trip-card{background:#f9fafb}
+.trip-departure{font-size:.96rem;color:var(--navy);font-weight:500}
 .trip-seats{flex-wrap:wrap;font-size:.93rem;padding-top:5px;gap:6px 12px;color:var(--green)}
 .trip-card .seats{gap:4px}
-.trip-card .seats span{width:25px;height:27px;border-radius:7px}
-.trip-card .seats .taken{background:var(--green);color:white}
+.trip-card .seats span{width:25px;height:27px;border-radius:8px}
+.trip-card .seats .taken{background:var(--primary);color:white}
 .trip-card .small{font-size:.87rem}
 @media(max-width:440px){
  .trip-card{padding:13px}

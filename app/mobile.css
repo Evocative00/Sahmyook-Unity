@@ -1,3 +1,4 @@
+@media(max-width:740px){.bar .brand{margin-right:auto}}
 nav.mobile-nav{display:none}
 @media(max-width:740px){
  html:has(.mobile-nav){--dock-height:calc(65px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:calc(var(--dock-height) + 12px)}
@@ -11,22 +12,19 @@ nav.mobile-nav{display:none}
   position:fixed;inset:auto 0 0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
   align-items:stretch;gap:0;min-height:var(--dock-height);background:white;
   padding:3px max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left));
-  border-top:1px solid var(--line);box-shadow:0 -4px 20px #102d550b;
+  border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;
  }
  .mobile-nav a{
   display:flex;flex-direction:column;justify-content:center;gap:2px;align-items:center;padding:3px 0 6px;
-  font-size:clamp(.7rem,3.16vw,.82rem);line-height:1.32;font-weight:620;color:var(--muted);text-decoration:none;
+  font-size:clamp(.7rem,3.16vw,.82rem);line-height:1.32;font-weight:600;color:var(--muted);text-decoration:none;
  }
- .mobile-nav a span{display:grid;place-items:center;position:relative;width:45px;height:29px;border-radius:30px}
- .mobile-nav i{position:absolute;width:9px;height:9px;top:1px;right:5px;border-radius:50%;background:#ea702f;border:1.5px solid #fff}
- .mobile-nav a[aria-current]{font-weight:800;color:var(--green)}
- .mobile-nav a[aria-current] span{background:#e3f0ff}
+ .mobile-nav a span{display:grid;place-items:center;position:relative;width:45px;height:27px;border-radius:30px}
+ .mobile-nav i{position:absolute;width:9px;height:9px;top:1px;right:5px;border-radius:50%;background:#f04452;border:1.5px solid #fff}
+ .mobile-nav a[aria-current]{font-weight:700;color:var(--ink)}
  .mobile-nav a[aria-current] svg{stroke-width:2.15}
  .mobile-nav a:focus-visible{outline-offset:-3px}
  .mobile-nav~footer{padding-bottom:calc(var(--dock-height) + 24px)}
- .mobile-nav+main{padding-top:11px;padding-bottom:31px}
- .mobile-nav+main .heading{margin:1px 0 13px}
- .mobile-nav+main .heading h1{font-size:1.45rem}
+ .mobile-nav+main{padding-top:0;padding-bottom:31px}
  .mobile-nav+main .toast{bottom:calc(var(--dock-height) + 10px);padding:9px 10px 9px 15px;font-size:.92rem;gap:6px}
  .mobile-nav+main .toast button{min-width:44px;min-height:44px;justify-content:center}
  .mobile-nav+main .working{top:8px}
