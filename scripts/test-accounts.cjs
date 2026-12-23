@@ -54,6 +54,28 @@ const admin = 'organizer';
     const auth = (uid) => ({ idToken: makeToken(uid), consent: true });
     const proof = { number: '20300001', image: fakePhoto, consent: true, hint: 'match' };
     const org = () => send(admin), mine = async () => (await send('stu')).mine;
+    // The public board has no application IDs, payment details or per-donor records.
+    async function checkBoard(waiting = [], progress = [], done = []) {
+        const { fundingBoard } = await send('');
+        assert.deepEqual(Object.keys(fundingBoard).sort(), ['done', 'progress', 'waiting']);
+        for (const [key, amounts] of Object.entries({ waiting, progress, done })) {
+            const expected = new Map();
+            for (const amount of amounts) {
+                const range = amount < 5000 ? 'under5' : amount < 10000 ? '5to10' : amount < 20000 ? '10to20' : 'over20';
+                const row = expected.get(range) || { range, count: 0, amount: 0 };
+                row.count++;
+                row.amount += amount;
+                expected.set(range, row);
+            }
+            assert(Array.isArray(fundingBoard[key]));
+            for (const row of fundingBoard[key]) {
+                assert(['under5', '5to10', '10to20', 'over20'].includes(row.range));
+                assert.deepEqual(row, expected.get(row.range) || { range: row.range, count: 0, amount: 0 });
+                expected.delete(row.range);
+            }
+            assert.equal(expected.size, 0, 'Missing public amount group in ' + key);
+        }
+    }
     assert((await org()).mail.open);
     assert.equal((await org()).config.responseMinutes, 30);
     for (const responseMinutes of [4, 181, 5.5])
@@ -92,6 +114,67 @@ const admin = 'organizer';
     await send(admin, 'enrollReject', { id: id2, note: '다시 확인하세요' });
     console.log('Firebase auth, owner evidence access, number duplicate and erasure passed');
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
+    async function checkTaxiSchedule() {
+        const scheduled = { ...tripForm, destination: '태릉입구역', region: '서울 동북권',
+            opensAt: '2090-03-13T20:00', closesAt: '2090-03-13T20:45' };
+        await send('stu', 'taxiCreate', scheduled, 403);
+        for (const bad of [
+            { region: '가'.repeat(21) }, { opensAt: '2090-02-31T09:00' },
+            { opensAt: scheduled.closesAt }, { closesAt: '2090-03-13T19:59' },
+            { closesAt: '2090-03-13T21:01' }
+        ]) await send(admin, 'taxiCreate', { ...scheduled, ...bad }, 400);
+        await send(admin, 'taxiCreate', scheduled);
+        const slot = (await org()).taxi.slots[0], trip = slot.id;
+        const publicSlot = async () => (await send('')).taxi.slots.find(s => s.id === trip);
+        assert.equal(slot.state, 'paused');
+        assert.equal(await publicSlot(), undefined);
+        await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
+        const visible = await publicSlot();
+        assert.equal(visible.region, scheduled.region);
+        assert.equal(visible.opensAt, Date.parse(scheduled.opensAt + ':00+09:00'));
+        assert.equal(visible.closesAt, Date.parse(scheduled.closesAt + ':00+09:00'));
+        assert.equal(visible.meeting, undefined);
+        assert.equal(visible.sign, undefined);
+        assert.equal(visible.occupancy, 0);
+        const codes = (await send(admin, 'issue', { count: 6 })).codes;
+        const joinSeat = (index, status = 200) => send('seat' + index, 'taxiJoin', { trip, consent: true, code: codes[index] }, status);
+        await joinSeat(0, 409);
+        // Advance the isolated trip only. Avoid waiting for a real clock boundary.
+        const now = (await org()).serverNow;
+        await db.prepare('UPDATE trips SET opensAt=? WHERE id=?').bind(now - 60000, trip).run();
+        for (let i = 0; i < 4; i++) await joinSeat(i);
+        const full = await publicSlot();
+        assert.equal(full.fullTeams, 1);
+        assert.equal(full.occupancy, 0);
+        await joinSeat(4);
+        assert.equal((await publicSlot()).occupancy, 1);
+        const ticket = async index => (await send('seat' + index)).taxi.current;
+        const lead = await ticket(0), last = await ticket(4);
+        assert.notEqual(last.team, lead.team);
+        assert.equal(lead.meeting, scheduled.meeting);
+        assert.equal(lead.sign, slot.sign);
+        await send('seat3', 'taxiLeave', { trip, stamp: (await ticket(3)).stamp });
+        const reopened = await publicSlot();
+        assert.equal(reopened.occupancy, 3);
+        assert.equal(reopened.fullTeams, 0);
+        assert.deepEqual((await send('outsider')).taxi.groups, []);
+        await send('seat0', 'taxiLead', { trip, stamp: lead.stamp, leader: true });
+        await db.prepare('UPDATE trips SET closesAt=? WHERE id=?').bind(now - 1000, trip).run();
+        assert.equal((await publicSlot()).closesAt, now - 1000);
+        await joinSeat(5, 409);
+        await send('seat0', 'taxiMove', { trip, stamp: lead.stamp, team: last.team, consent: true }, 409);
+        assert(!(await ticket(0)).waitingTeam);
+        for (let i = 0; i < 3; i++)
+            await send('seat' + i, 'taxiArrive', { trip, stamp: (await ticket(i)).stamp, arrived: true });
+        const group = await ticket(0);
+        await send('seat0', 'taxiConfirm', { trip, stamp: group.stamp, team: group.team, size: 3, consent: true, settlementId: group.settlementId });
+        assert.equal((await publicSlot()).confirmedTeams, 1);
+        assert.equal((await publicSlot()).occupancy, 1);
+        await send(admin, 'taxiState', { trip, previous: 'open', state: 'ended' });
+        assert.equal(await publicSlot(), undefined);
+        console.log('Regional schedules, admission windows, next team seats, privacy and departure after intake closed passed');
+    }
+    await checkTaxiSchedule();
     await send(admin, 'taxiCreate', tripForm);
     const trip = (await org()).taxi.slots[0].id;
     await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
@@ -121,11 +204,13 @@ const admin = 'organizer';
     await send('stu', 'apply', taxiReq, 409);
     assert.equal((await mine()).find(x => x.id === group.id).amount, 26000);
     const q0 = (await org()).queue;
+    await checkBoard();
     assert(q0.find(x => x.id === personal.id).warnings.some(x => x.includes('동일한 사진')));
     assert(q0[0].warnings.some(x => x.includes('예상')));
     console.log('Team settlement after closure, no passenger or duplicate, cap, OCR flags and digest comparison passed');
     await send(admin, 'approve', { id: personal.id, rev: 1 });
     await send(admin, 'reject', { id: group.id, rev: 1, note: '테스트 종료' });
+    await checkBoard([4000]);
     const match = { max: 3000, sender: '동문', cheer: '잘 들어가세요', consent: true, split: true };
     const hits = await Promise.all([1, 2, 3].map(async (i) => { const w = 'd' + i; let r = await mf.dispatchFetch(base + '/api', { method: 'POST', headers: { ...identity(w), 'content-type': 'application/json', 'x-ride': '1' }, body: JSON.stringify({ ...match, action: 'match' }) }); return { w, status: r.status, ...await r.json() }; }));
     assert.deepEqual(hits.map(x => x.status).sort(), [200, 200, 409]);
@@ -133,6 +218,7 @@ const admin = 'organizer';
     const snapshot = await send('phone');
     assert.equal(snapshot.mine.length, 2);
     assert.equal(snapshot.mine.find(r => r.id === personal.id).parts.length, 2);
+    await checkBoard([], [4000]);
     const notice = (dashboard, ref, kind, role) => {
         const found = dashboard.inbox.filter(n => n.ref === ref && n.kind === kind);
         assert.equal(found.length, 1, 'Expected exactly one ' + kind + ' for ' + ref);
@@ -165,8 +251,10 @@ const admin = 'organizer';
         assert.equal((await send(x.w, 'reveal', ref(await get(x.id)))).account, creds.account);
         await send(x.w, 'send', ref(await get(x.id)));
         await send('stu', 'receive', ref(await get(x.id)));
+        if (x === list[0]) await checkBoard([], [list[1].amount], [x.amount]);
     }
     assert.equal((await parent()).state, 'done');
+    await checkBoard([], [], [4000]);
     const paid = await send('phone');
     for (const x of list) {
         assert.equal(notice(paid, x.id, 'sent', 'student').amount, x.amount);
@@ -181,15 +269,18 @@ const admin = 'organizer';
     const another = (await org()).queue.find(x => x.state === 'pending');
     await send(admin, 'approve', ref(another));
     let sub = await send('w', 'match', match);
+    await checkBoard([1000], [3000], [4000]);
     const part = async () => (await send('w')).giving[0];
     await send('friend', 'accept', { ...ref(await part()), ...creds });
     await send('friend', 'report', { ...ref(await part()), note: '미입금' });
+    await checkBoard([], [3000], [4000]);
     await send('w2', 'match', match, 409);
     await send(admin, 'resolve', { ...ref(await part()), confirm: true, result: 'ready', note: '양측 취소 확인' });
     const dispute = await send('w');
     notice(dispute, sub.id, 'reported', 'donor');
     notice(dispute, sub.id, 'resolved', 'donor');
     assert.equal((await org()).stats.waiting, 1);
+    await checkBoard([4000], [], [4000]);
     await send('stu', 'match', match);
     const signedPart = (await send('phone')).giving[0];
     assert.equal(signedPart.amount, 3000);
@@ -198,7 +289,9 @@ const admin = 'organizer';
     assert.equal((await send('phone', 'reveal', ref(authorized))).account, creds.account);
     await send('alt', 'reveal', ref(authorized), 403);
     await send('friend', 'receive', ref(authorized));
+    await checkBoard([1000], [], [4000, 3000]);
     await send(admin, 'closePartial', ref((await send('friend')).mine[0]));
+    await checkBoard([], [], [4000, 3000]);
 
     // Separate claim and unspent field ticket. No additional payments enter the archive totals.
     async function checkOfferDeadlines() {
@@ -274,6 +367,7 @@ const admin = 'organizer';
         const after = await claim();
         assert.equal(after.remaining, 1000);
         assert.equal(after.parts.length, 2);
+        await checkBoard([1000], [3000], [4000, 3000]);
         assert.equal((await share(other.id)).state, 'offered');
         assert.equal((await share(consented.id)).state, 'authorized');
         assert.equal((await send(protectedDonor, 'reveal', ref(await share(consented.id)))).account, creds.account);
@@ -302,6 +396,44 @@ const admin = 'organizer';
         console.log('Offer deadlines, per-role inbox, idempotent reminders, expiry, preserved consent and retry passed');
     }
     await checkOfferDeadlines();
+    async function checkPublicRanges() {
+        const amounts = [4999, 5000, 9999, 10000, 19999, 20000, 30000];
+        const codes = (await send(admin, 'issue', { count: amounts.length })).codes;
+        const configRev = (await org()).config.rev;
+        const created = [];
+        for (const [i, inbound] of amounts.entries()) {
+            const { id } = await send('band' + i, 'apply', { ...bill, code: codes[i], configRev, inbound, outbound: 0 });
+            await send(admin, 'approve', { id, rev: 1 });
+            created.push(id);
+        }
+        await checkBoard(amounts, [], [4000, 3000]);
+        const rows = (await org()).queue.filter(r => created.includes(r.id));
+        for (const row of rows) await send(admin, 'cancel', ref(row));
+        await checkBoard([], [], [4000, 3000]);
+        console.log('Public board amount boundaries, split progress, disputed balance and partial receipts passed');
+    }
+    await checkPublicRanges();
+    async function checkUrgentNotice() {
+        const save = async (urgent, notice = '', status = 200) =>
+            send(admin, 'save', { ...cfg, rev: (await org()).config.rev, urgent, notice }, status);
+        await send('stu', 'save', { ...cfg, rev: (await org()).config.rev, urgent: '권한 검사' }, 403);
+        await save('가'.repeat(241), '', 400);
+        const message = '가'.repeat(240);
+        await save(message);
+        const first = (await send('')).config;
+        assert.equal(first.urgent, message);
+        assert(first.urgentId);
+        await save(message, '일반 공지만 변경');
+        assert.equal((await send('')).config.urgentId, first.urgentId);
+        await save('집결지 변경');
+        const revised = (await send('')).config;
+        assert.equal(revised.urgent, '집결지 변경');
+        assert(revised.urgentId && revised.urgentId !== first.urgentId);
+        await save('');
+        assert.equal((await send('')).config.urgent, '');
+        console.log('Urgent notice permissions, text limit, revision and clearing passed');
+    }
+    await checkUrgentNotice();
     await send(admin, 'save', { ...cfg, stage: 'closed', accepting: 0, funding: 0, rev: (await org()).config.rev });
     await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
     await send('closedNew', 'mailConfirm', auth('u3'), 403);

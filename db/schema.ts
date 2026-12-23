@@ -5,6 +5,7 @@ export const settings = sqliteTable("settings", {
   id: integer().primaryKey(), name: text().notNull(), date: text().notNull(), place: text().notNull(),
   cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),
   funding: integer().notNull(), rev: integer().notNull(), notice:text().notNull().default(''),
+  urgent:text().notNull().default(''),urgentId:text().notNull().default(''),
   responseMinutes:integer().notNull().default(30),
   requireCode:integer().notNull().default(0), kakao:text().notNull().default(''),stage:text().notNull().default('pre')
 });
@@ -25,6 +26,7 @@ export const requests=sqliteTable("requests",{
 ]);
 export const trips=sqliteTable("trips",{
  id:text().primaryKey().notNull(), destination:text().notNull(), meeting:text().notNull(),
+ region:text().notNull().default(''), opensAt:integer(), closesAt:integer(),
  departure:integer().notNull(), state:text().notNull(), sign:text().notNull()
 },t=>[uniqueIndex('one_departure').on(t.destination,t.departure).where(sql`state<>'ended'`)]);
 export const members=sqliteTable("members",{

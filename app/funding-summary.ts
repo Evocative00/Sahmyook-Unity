@@ -1,0 +1,38 @@
+import {env} from 'cloudflare:workers'
+import type {FundingRange,FundingSummary} from './data'
+
+// Group the shares per claim before bucketing. A claim can have money in all
+// three states, but each won is counted once. Never return a claim identifier.
+export async function fundingSummary(){
+ const query=`WITH shares AS (
+   SELECT parent,SUM(amount) assigned,
+          SUM(CASE WHEN state<>'done' THEN amount ELSE 0 END) outstanding,
+          MAX(CASE WHEN state='hold' THEN 1 ELSE 0 END) blocked
+   FROM parts GROUP BY parent
+ ), totals AS (
+   SELECT
+     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0
+       THEN r.amount-COALESCE(s.assigned,0) ELSE 0 END waiting,
+     CASE WHEN r.state IN ('offered','authorized','sent','hold') THEN r.amount
+          WHEN r.state='ready' THEN COALESCE(s.outstanding,0) ELSE 0 END progress,
+     CASE WHEN r.state='done' THEN r.amount ELSE r.received END done
+   FROM requests r LEFT JOIN shares s ON s.parent=r.id
+   WHERE r.state NOT IN ('pending','cancelled','rejected')
+ ), amounts AS (
+   SELECT 'waiting' phase,waiting amount FROM totals WHERE waiting>0
+   UNION ALL SELECT 'progress',progress FROM totals WHERE progress>0
+   UNION ALL SELECT 'done',done FROM totals WHERE done>0
+ )
+ SELECT phase,CASE WHEN amount<5000 THEN 'under5' WHEN amount<10000 THEN '5to10'
+        WHEN amount<20000 THEN '10to20' ELSE 'over20' END AS band,
+        COUNT(*) n,SUM(amount) total FROM amounts GROUP BY phase,band`
+ const {results}=await env.DB!.prepare(query).all<{phase:keyof FundingSummary;band:FundingRange['range'];n:number;total:number}>()
+ const fundingBoard:FundingSummary={waiting:[],progress:[],done:[]}
+ const stats={waiting:0,total:0,progress:0,done:0}
+ for(const {phase,band,n,total} of results){
+  fundingBoard[phase].push({range:band,count:n,amount:total})
+  stats[phase]+=n
+  if(phase==='done')stats.total+=total
+ }
+ return {stats,fundingBoard}
+}

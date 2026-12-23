@@ -5,6 +5,7 @@ import {mark,parseScan,warnings,enrollmentState,enrollAction} from '../review-se
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {taxiState,taxiAction,boundCode} from '../taxi-server';
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
+import {fundingSummary} from '../funding-summary'
 import {phases,defaults, type Config, type RecordView, type State} from '../data';
 
 export const dynamic='force-dynamic';
@@ -19,7 +20,7 @@ function str(v:unknown,max=100,required=true) {
 }
 function integer(v:unknown,min=0,max=1000000){check(typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max);return v}
 const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length?db.prepare(q).bind(...values):db.prepare(q)};
-const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage,responseMinutes FROM settings WHERE id=1").first<Config>()||defaults;
+const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId FROM settings WHERE id=1").first<Config>()||defaults;
 async function identity(req:Request){
  const u=await getChatGPTUser(),admin=isOwner(u)
  const session=req.headers.get('x-ride-session')
@@ -93,7 +94,7 @@ export async function GET(req:Request){
  }
  await settleDeadlines()
  const serverNow=Date.now(),config=await settings()
- const stats=await sql("SELECT (SELECT COUNT(*) FROM ("+availability+") WHERE available>0) waiting, COUNT(CASE WHEN state IN ('offered','authorized','sent','hold') OR (state='ready' AND EXISTS(SELECT 1 FROM parts p WHERE p.parent=requests.id)) THEN 1 END) progress,COUNT(CASE WHEN state IN ('done','partial') THEN 1 END) done,COALESCE(SUM(CASE WHEN state='done' THEN amount ELSE received END),0) total FROM requests").first()
+ const {stats,fundingBoard}=await fundingSummary()
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
  let tickets:string[]=[]
  if(user||operator){
@@ -120,7 +121,7 @@ export async function GET(req:Request){
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config,serverNow,inbox:notices,matchOps,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ return json({config,serverNow,fundingBoard,inbox:notices,matchOps,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
  }catch(e){return error(e)}
 }
 
@@ -179,13 +180,18 @@ export async function POST(req:Request){
   check(!(open||fund)||(date&&place&&contact&&cap),'접수 시작 전 날짜, 장소, 한도, 문의처를 입력해 주세요.')
   check(rev===cfg.rev,stale,409)
   const notice=str(b.notice??'',240,false)
+  const raw=b.urgent??cfg.urgent
+  check(typeof raw==='string'&&raw.length<=480,'긴급 공지는 240자 이내로 입력하세요.')
+  const urgent=raw.replace(/\r\n?/g,'\n').trim()
+  check(urgent.length<=240&&!/[\u0000-\u0009\u000b-\u001f]/.test(urgent),'긴급 공지는 240자 이내로 입력하세요.')
+  const urgentId=urgent===cfg.urgent?cfg.urgentId:urgent?rng():''
   const responseMinutes=integer(b.responseMinutes??cfg.responseMinutes,5,180)
   const requireCode=integer(b.requireCode??cfg.requireCode,0,1)
   const stage=str(b.stage??cfg.stage,12);check(Object.hasOwn(phases,stage),'행사 단계를 선택하세요.')
   const kakao=str(b.kakao??cfg.kakao,32,false)
   check(!kakao||/^[a-f0-9]{32}$/i.test(kakao),'카카오 JavaScript 키 32자를 확인해 주세요.')
   if(!date||!contact)check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'택시 동행 회차가 남아 있습니다. 행사 날짜와 문의처를 유지해 주세요.')
-  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,rev).run()
+  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,urgent=excluded.urgent,urgentId=excluded.urgentId,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev).run()
   check(res.meta.changes,stale,409)
  }else if(a==='issue'){
   requireAdmin();const codes=Array.from({length:integer(b.count,1,50)},rng)

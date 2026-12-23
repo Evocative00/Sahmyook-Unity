@@ -1,0 +1,62 @@
+.box.funding-board {
+  display: grid;
+  gap: 12px;
+  padding: 19px clamp(14px,4vw,28px);
+  font-variant-numeric: tabular-nums;
+}
+.funding-board h2 { font-size: 1.13rem }
+.funding-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--muted);
+  font-size: .87rem;
+}
+.funding-sum strong { color: var(--green); font-size: 1.15rem }
+.funding-tabs {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 4px;
+  background: #e9eff5;
+  padding: 4px;
+  border-radius: 14px;
+}
+.funding-tabs button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 3px 7px;
+  min-height: 45px;
+  padding: 7px 2px;
+  line-height: 1.4;
+  color: var(--muted);
+  font-size: .94rem;
+  font-weight: 650;
+  border-radius: 10px;
+}
+.funding-tabs button[aria-pressed=true] {
+  color: var(--green);
+  background: white;
+  box-shadow: 0 2px 7px #152a4d16;
+}
+.funding-board table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .91rem;
+  text-align: right;
+}
+.funding-board th,.funding-board td { padding: 4px 0; font-weight: 500 }
+.funding-board th:first-child { text-align: left; width: 42% }
+.funding-board thead th { color: var(--muted); font-size: .83rem }
+.funding-board tr { border-bottom: 1px solid var(--line) }
+.funding-board td:last-child { font-weight: 700; width: 37% }
+.funding-board p { font-size: .85rem; line-height: 1.55 }
+.funding-board table+p { margin-top: 9px }
+.funding-empty { text-align: center }
+@media(max-width:480px) {
+  .funding-tabs button { flex-direction: column; font-size: .86rem }
+  .funding-board table { font-size: .83rem }
+  .funding-sum strong { font-size: 1.04rem }
+}

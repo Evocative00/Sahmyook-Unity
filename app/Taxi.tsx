@@ -1,12 +1,61 @@
 'use client'
-import {useState, type FormEvent} from 'react'
-import {CarTaxiFront,MapPin,UsersRound,Check,ShieldCheck,UserRound,Clock3} from 'lucide-react'
+import {useEffect,useState, type FormEvent} from 'react'
+import {CarTaxiFront,MapPin,UsersRound,Check,ShieldCheck,UserRound,Clock3,Search} from 'lucide-react'
 import {MailLink} from './Mail'
 import {Field,Note,Agree,type Run} from './Ride'
-import {showCode,type Dashboard,type TeamInfo} from './data'
+import {showCode,type Dashboard,type TeamInfo,type TripSlot} from './data'
+import './taxi-search.css'
 
 type Props={data:Dashboard;run:Run}
-const when=(v:number)=>new Date(v).toLocaleString('ko-KR',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Seoul'})
+const localTime=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'})
+const when=(v:number)=>localTime.format(v)
+const cutoff=(t:TripSlot)=>t.closesAt||t.departure
+function phase(t:TripSlot,now:number){
+ if(cutoff(t)<=now)return '모집 마감'
+ if(t.state==='paused')return '모집 닫힘'
+ return t.opensAt&&now<t.opensAt?'모집 예정':'모집 중'
+}
+const searchKey=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'')
+
+// Update the open/closed state between periodic server refreshes.
+function useTripTime(data:Dashboard){
+ const {serverNow,taxi:{slots}}=data
+ const [at,setAt]=useState(serverNow)
+ const now=Math.max(at,serverNow)
+ const boundary=slots.reduce((next,t)=>{
+  for(const stamp of [t.opensAt,cutoff(t),t.departure])if(stamp&&stamp>now)next=Math.min(next,stamp)
+  return next
+ },Infinity)
+ useEffect(()=>{
+  const delay=boundary-now
+  if(!Number.isFinite(delay)||delay>2147483647)return
+  const timer=setTimeout(()=>setAt(boundary),delay)
+  return()=>clearTimeout(timer)
+ },[boundary,now])
+ return now
+}
+
+function DepartureOption({slot:t,now,checked,select}:{slot:TripSlot;now:number;checked:boolean;select:()=>void}){
+ const status=phase(t,now),open=status==='모집 중'
+ const seats=t.occupancy||0,full=t.fullTeams||0,departed=t.confirmedTeams||0
+ return <label className="trip-option">
+  <input type="radio" name="trip" value={t.id} disabled={!open} checked={checked} onChange={select} required/>
+  <span className="trip-card">
+   <span className="row">
+    <span className="trip-place">{open&&<span className="trip-check" aria-hidden="true">{checked&&<Check size={14}/>}</span>}<b>{t.destination}</b></span>
+    <span className={'tag '+(open?'':status==='모집 예정'?'pending':'off')}>{status}</span>
+   </span>
+   <span className="trip-departure"><Clock3 size={16}/>{when(t.departure)} 출발{t.region?' · '+t.region:''}</span>
+   {open?<span className="trip-seats">
+    <span className="seats" aria-hidden="true">{[1,2,3,4].map(i=><span className={i<=seats?'taken':''} key={i}><UserRound size={15}/></span>)}</span>
+    <span><b>{seats?'배정 예정 조':full||departed?'다음 조':'첫 조'} {seats}/4명</b> · {4-seats}자리</span>
+   </span>:null}
+   {open&&(full>0||departed>0)&&!seats&&<span className="small">앞 조는 모집을 마쳤어요. 신청하면 새 조에서 일행을 기다려요.</span>}
+   {(full>0||departed>0)&&<span className="small">{[full?'4명 모집 완료 '+full+'개 조':'',departed?'출발 확정 '+departed+'개 조':''].filter(Boolean).join(' · ')}</span>}
+   <span className="small">{status==='모집 예정'&&t.opensAt?when(t.opensAt)+' 모집 시작 · ':''}{when(cutoff(t))} 마감</span>
+  </span>
+ </label>
+}
 function Depart({group,stamp,run}:{group:TeamInfo;stamp?:string;run:Run}){
  const {trip,team,size,present,settlementId}=group
  if(!settlementId||size<2||present!==size)return null
@@ -41,7 +90,7 @@ export function MyTaxi({data,run}:Props){
  if(!t)return null
  if(t.confirmed)return <Note>출발이 확정됐습니다. 새로고침해 조별 정산 번호를 확인하세요.</Note>
  const ref={trip:t.id,stamp:t.stamp}
- const closed=t.departure<=Date.now()||t.state==='paused'
+ const closed=phase(t,data.serverNow)!=='모집 중'
  return <section className="box stack ticket">
   <div className="row"><h2>내 택시 동행</h2><span className={'tag '+(t.size<2?'pending':'')}>{t.size>=2?'동행 연결됨':closed?'일행 없음':'동행 기다리는 중'}</span></div>
   <div className="boarding">
@@ -73,28 +122,53 @@ export function MyTaxi({data,run}:Props){
 export function Taxi({data,run}:Props){
  const {slots,verified,current}=data.taxi
  const [selected,select]=useState('')
- const choice=slots.find(x=>x.id===selected)
+ const [query,search]=useState(''),[region,filter]=useState('')
+ const now=useTripTime(data)
+ const visible=slots.filter(t=>t.departure>now&&t.state==='open')
+ const regions=Array.from(new Set(visible.map(t=>t.region||''))).filter(Boolean)
+ const keyword=searchKey(query)
+ const results=visible.filter(t=>(!region||region===t.region)&&searchKey(t.destination).includes(keyword))
+ const available=results.filter(t=>phase(t,now)==='모집 중')
+ const choice=available.find(x=>x.id===selected)
+ useEffect(()=>{if(!choice&&selected)select('')},[choice,selected])
+ const clear=()=>{search('');filter('');select('')}
  const submit=(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault()
   const f=new FormData(e.currentTarget)
-  if(choice)run('taxiJoin',{trip:choice.id,code:f.get('code'),consent:f.has('consent')},'마이페이지에서 일행과 집결 장소를 확인하세요.','me')
+  if(choice&&choice.id===f.get('trip'))run('taxiJoin',{trip:choice.id,code:f.get('code'),consent:f.has('consent')},'마이페이지에서 일행과 집결 장소를 확인하세요.','me')
  }
  return <div className="stack taxi">
   {current||data.taxi.settlement?<MyTaxi data={data} run={run}/>:<>
-   <div className="night"><div><span>현장 확인 · 2~4명</span><h2>같은 역까지<br/>함께 가요</h2></div><img src="/ride-night.svg" alt=""/></div>
+   <div className="night"><div><span>택시 동행 · 2~4명</span><h2>같은 역까지<br/>함께 가요</h2></div><img src="/ride-night.svg" alt=""/></div>
    {!verified&&(data.mail.open||data.mail.verified)&&<MailLink data={data}/>}
    {!data.mail.verified&&!data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">학생 로그인으로 내 택시 동행 확인하기</a>}
-   {slots.length?<form className="box stack" onSubmit={submit}>
-    <div><h2>어디까지 가세요?</h2><p>도착지와 출발 시각이 같은 학생끼리 한 조가 돼요. 한 번에 한 회차만 신청할 수 있어요.</p></div>
-    <Field label="도착지와 출발 시각 (한국 시간)"><select name="trip" required value={choice?.id||''} onChange={e=>select(e.target.value)}>
-     <option value="">회차를 선택하세요</option>{slots.map(s=><option key={s.id} value={s.id}>{s.destination} · {when(s.departure)}</option>)}
-    </select></Field>
+   {visible.length?<section className="box stack">
+    <div><h2>어디까지 가세요?</h2><p className="small">도착지와 출발 시각이 같은 학생끼리 한 조가 돼요.</p></div>
+    <label className="trip-search"><Search size={19} aria-hidden="true"/>
+     <input aria-label="도착지 검색" type="search" inputMode="search" maxLength={60} placeholder="역 이름 또는 도착지 검색" value={query} onChange={e=>search(e.target.value)}/>
+    </label>
+    {(regions.length>0||region)&&<div className="trip-areas" role="group" aria-label="권역 선택">
+     <button type="button" aria-pressed={!region} onClick={()=>filter('')}>전체</button>
+     {regions.map(name=><button type="button" key={name} aria-pressed={name===region} onClick={()=>filter(name)}>{name}</button>)}
+    </div>}
+    <div className="row trip-summary">
+     <span className="small" role="status">회차 {results.length}개 · 모집 중 {available.length}개 · 한국 시간</span>
+     {(query||region)&&<button type="button" className="link" onClick={clear}>전체 보기</button>}
+    </div>
+    {results.length?<form className="stack" onSubmit={submit}>
+     <fieldset className="trip-options" aria-label="도착지와 출발 시각 선택">
+      {results.map(t=><DepartureOption key={t.id} slot={t} now={now} checked={t.id===choice?.id} select={()=>select(t.id)}/>)}
+     </fieldset>
+     {available.length>0?<div className="stack">
+    {choice?<div className="trip-choice"><strong>{choice.destination} 선택</strong><span>{when(choice.departure)} 출발</span></div>:<p className="small">모집 중인 회차 하나를 선택하세요. 신청 시 빈자리가 있는 조부터 자동으로 배정합니다.</p>}
     {verified?<p className="success"><ShieldCheck/>{data.enrollment.state==='approved'?'학교 메일과 학적 확인을 마쳤어요.':'현장 코드 확인을 마쳤어요.'}</p>:<Field label="현장 코드"><input name="code" required maxLength={20} autoComplete="off" placeholder="예시 1234-ABCD-5678"/><span className="muted">{!data.mail.verified&&data.mail.apiKey&&<>학적 승인을 받았다면 <a href="#login">학생 로그인</a>으로 신청하세요. </>}비회원도 행사장에서 본인 학생증을 보여 주고 받은 12자리 코드로 신청할 수 있어요.</span></Field>}
     <Note>집결지에서 같은 조인지 확인한 후 함께 탈지 결정하세요. 차량 호출·배차와 교통비 신청은 별개입니다. 택시비는 대표 결제자만 실제 부담한 만큼 신청하세요.</Note>
-    <details><summary>동행을 위한 정보 처리 안내</summary><p>자율 운영진이 학교 메일과 학적 확인 기록 또는 현장 코드, 계정 식별값 또는 비회원 개인 조회키의 변환값으로 중복 참여를 확인합니다. 같은 조에는 인원, 도착 인원, 대표 선정 여부와 출발 확정 후 정산 번호를 표시합니다. 혼자 대기할 때 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요. 회차가 끝나도 중복 지원 방지를 위해 확정한 조와 대표자 기록은 이의 처리가 끝날 때까지 보관한 뒤 운영자가 삭제합니다. 동의를 거부하면 동행을 신청할 수 없습니다.</p></details>
-    <Agree>{data.mail.verified?'동행 안내와 정보 처리에 동의합니다.':'동행 안내와 정보 처리에 동의하며 이 브라우저에 개인 조회키를 저장합니다.'}</Agree>
+    <details><summary>동행을 위한 정보 처리 안내</summary><p>자율 운영진이 학교 메일과 학적 확인 기록 또는 현장 코드, 계정 식별값 또는 비회원 개인 조회키의 변환값으로 중복 참여를 확인합니다. 회차별 배정 예정 인원과 모집 완료·출발 확정 조 수를 공개합니다. 같은 조에는 인원, 도착 인원, 대표 선정 여부와 출발 확정 후 정산 번호를 표시합니다. 혼자 대기할 때 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요. 회차가 끝나도 중복 지원 방지를 위해 확정한 조와 대표자 기록은 이의 처리가 끝날 때까지 보관한 뒤 운영자가 삭제합니다. 동의를 거부하면 동행을 신청할 수 없습니다.</p></details>
+    <Agree key={choice?.id||'select'}>{data.mail.verified?'동행 안내와 정보 처리에 동의합니다.':'동행 안내와 정보 처리에 동의하며 이 브라우저에 개인 조회키를 저장합니다.'}</Agree>
     <button className="btn main" disabled={!choice}><UsersRound/>동행 신청하기</button>
-   </form>:<div className="box stack"><div><h2>지금은 모집 중인 회차가 없어요</h2><p>운영자가 회차를 열면 이곳에서 도착지와 출발 시각을 고를 수 있어요.</p></div>{verified&&<p className="success"><ShieldCheck/>{data.enrollment.state==='approved'?'학적 확인 완료':'현장 코드 확인 완료'}</p>}</div>}
+     </div>:<p>지금은 선택할 수 있는 회차가 없어요. 모집 시간을 확인해 주세요.</p>}
+    </form>:<p className="trip-empty">일치하는 회차가 없어요. 다른 역 이름으로 검색하거나 권역을 바꿔 보세요.</p>}
+   </section>:<div className="box stack"><div><h2>지금은 모집 중인 회차가 없어요</h2><p>운영자가 회차를 열면 이곳에서 도착지와 출발 시각을 고를 수 있어요.</p></div>{verified&&<p className="success"><ShieldCheck/>{data.enrollment.state==='approved'?'학적 확인 완료':'현장 코드 확인 완료'}</p>}</div>}
   </>}
   <section className="box stack steps"><h2>안전하게 만나는 방법</h2>
    <div><b>학생 확인을 마쳐 주세요</b><p>사전에 학교 메일과 학적 확인을 마치면 현장 코드 없이 신청할 수 있어요. 그 외에는 안내소에서 학생증을 보여 주고 코드를 받으세요.</p></div>
@@ -108,6 +182,7 @@ export function Taxi({data,run}:Props){
 export function TaxiManager({data,run}:Props){
  const {slots,groups}=data.taxi
  const c=data.config
+ const now=useTripTime(data)
  async function create(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=e.currentTarget,f=new FormData(form)
@@ -115,20 +190,28 @@ export function TaxiManager({data,run}:Props){
  }
  return <div className="stack">
   <form className="box stack" onSubmit={create}><h2>귀가 동행 회차 만들기</h2>
-   <Note>행사 날짜와 공개 문의처를 먼저 저장하세요. 학교 메일과 학적 확인 또는 현장 코드로 참여합니다. 한 조에 2~4명을 배정하고 출발 시각에 새 참여를 마감합니다. 대표자를 정하고 모든 조원이 도착을 표시하면 대표자나 운영자가 출발을 확정할 수 있습니다.</Note>
+   <Note>행사 날짜와 공개 문의처를 먼저 저장하세요. 회차를 만든 뒤 아래에서 ‘모집 열기’를 눌러야 학생에게 표시됩니다. 모든 시각은 한국 시간입니다.</Note>
+   <Field label="권역 (선택)"><input name="region" maxLength={20} placeholder="예시 서울 동북권, 경기 북부"/><span className="muted">권역명이 같은 회차를 학생이 모아볼 수 있어요.</span></Field>
    <div className="pair"><Field label="공통 하차 지점 (공개)"><input name="destination" maxLength={40} placeholder="예시 화랑대역 1번 출구" required/></Field><Field label="출발 일시 (한국 시간)"><input name="departure" type="datetime-local" required defaultValue={c.date?c.date+'T21:00':''}/></Field></div>
    <Field label="집결 장소 (참여자에게만 공개)"><input name="meeting" maxLength={70} placeholder="운영진이 있는 교내 안내소 등" required/></Field>
+   <div className="pair">
+    <Field label="모집 시작 (선택)"><input type="datetime-local" name="opensAt"/></Field>
+    <Field label="모집 마감 (선택)"><input type="datetime-local" name="closesAt"/></Field>
+   </div>
+   <p className="small">비워 둔 경우 ‘모집 열기’를 누른 시점부터 출발 전까지 신청할 수 있습니다. 마감은 시작보다 늦고 출발 시각과 같거나 빨라야 합니다.</p>
    <Agree>현장 학생증 확인과 안전 안내를 준비하고, 동행 운영에 적용되는 기준을 확인했습니다. 운영진은 차량을 배차하거나 요금을 수납하지 않습니다.</Agree>
    <button className="btn main" disabled={!c.date||!c.contact}>회차 만들기</button>
   </form>
   <h2>운영 중인 회차 {slots.length}개</h2>
   {slots.map(t=>{
    const list=groups.filter(g=>g.trip===t.id)
-   const expired=t.departure<=Date.now(),open=t.state==='open'
+   const expired=cutoff(t)<=now,open=t.state==='open',status=phase(t,now)
    const change=(state:string)=>run('taxiState',{trip:t.id,previous:t.state,state},state==='ended'?'회차를 종료했습니다.':'모집 상태를 변경했습니다.')
    return <article className="box stack" key={t.id}>
-    <div className="row"><h2>{t.destination}</h2><span className={'tag '+(!open||expired?'off':'')}>{expired?'출발 시각 지남':open?'모집 중':'모집 닫힘'}</span></div>
-    <p>{when(t.departure)} 출발 · {t.meeting} 집결</p>
+    <div className="row"><h2>{t.destination}</h2><span className={'tag '+(!open||expired?'off':status==='모집 예정'?'pending':'')}>{t.departure<=now?'출발 시각 지남':status}</span></div>
+    <div><p>{t.region?t.region+' · ':''}{when(t.departure)} 출발 · {t.meeting} 집결</p>
+     <p className="small">모집 시작 {t.opensAt?when(t.opensAt):'수동'} · 마감 {when(cutoff(t))}</p>
+    </div>
     {list.length?list.map(g=><div className="row team-line" key={g.team}>
      <div><b>{t.sign} · {g.team}조</b><p className="small">{g.size===1?'1명 대기':'일행 '+g.size+'명'} · 도착 {g.present}명</p></div>
      {g.confirmed?<span className="tag">출발 확정 · {showCode(g.settlementId!)}</span>:<>

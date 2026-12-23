@@ -1,5 +1,6 @@
 'use client';
 import {useState,type FormEvent} from 'react';
+import {UrgentField} from './UrgentNotice'
 import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
 import {Alerts,matchStatus} from './Alerts'
@@ -18,6 +19,7 @@ function Settings({cfg,run}:{cfg:Config;run:Run}){
  <Field label="현재 행사 단계"><select name="stage" defaultValue={cfg.stage}>{Object.entries(phases).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><span className="muted">홈의 제목과 주요 버튼을 바꿉니다. 신청·후원·동행·학생 인증은 각각 직접 열고 닫으세요.</span></Field>
  <Field label="행사명"><input required maxLength={70} name="name" defaultValue={cfg.name}/></Field>
  <Field label="첫 화면 공지 (선택)"><input name="notice" maxLength={240} defaultValue={cfg.notice} placeholder="신청 일정, 현장 코드 배부 장소, 마감 안내 등"/></Field>
+ <UrgentField value={cfg.urgent}/>
  <div className="pair"><Field label="총회 날짜"><input name="date" type="date" defaultValue={cfg.date}/></Field><Field label="장소"><input name="place" maxLength={100} placeholder="미정" defaultValue={cfg.place}/></Field></div>
  <div className="pair"><Field label="1인 지원 한도 (원)"><input name="cap" type="number" min={1} max={1000000} placeholder="미정" defaultValue={cfg.cap||''}/></Field><Field label="공개 운영 문의처"><input name="contact" maxLength={100} placeholder="운영용 이메일 또는 전화번호" defaultValue={cfg.contact}/></Field></div>
  <Note>여기에 입력한 내용은 링크를 가진 누구나 볼 수 있습니다. 한도 변경은 새 신청부터 적용합니다. 날짜와 관계없이 아래 스위치로 직접 개폐하며, 마감해도 기존 연결과 수령 확인은 유지됩니다.</Note>
