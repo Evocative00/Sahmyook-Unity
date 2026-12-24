@@ -6,7 +6,7 @@ import './suwings-select.css'
 
 type Point={x:number;y:number}
 type Selection=[Point|null,Point|null]
-type Props={file:File;onCancel:()=>void;onSelect:(pixels:Uint8Array)=>void}
+type Props={image:HTMLCanvasElement;onCancel:()=>void;onSelect:(pixels:Uint8Array)=>void}
 const moves=[
  ['왼쪽',-1,0,ArrowLeft],['오른쪽',1,0,ArrowRight],
  ['위',0,-1,ArrowUp],['아래',0,1,ArrowDown]
@@ -15,7 +15,7 @@ const clamp=(n:number,max:number)=>Math.max(0,Math.min(max,Math.round(n)))
 
 // Only the first and seventh rows of the left column ever reach this canvas.
 // Keep the complete value and enough label space to distinguish 학적변동상태.
-function cut(image:HTMLImageElement,[a,b]:Selection){
+function cut(image:HTMLCanvasElement,[a,b]:Selection){
  if(!a||!b)return null
  const w=b.x-a.x,h=b.y-a.y
  if(w<110||h<56||w/h<1.35||w/h>2.12)return {error:'두 점 사이에 왼쪽 표 7줄과 값 칸까지 들어오도록 위치를 조절해 주세요.'}
@@ -40,30 +40,23 @@ function cut(image:HTMLImageElement,[a,b]:Selection){
  return {pixels,preview:canvas.toDataURL('image/png'),error:hasReviewCells(pixels)?'':'항목 이름과 값이 모두 선명하게 보이도록 두 점을 조절해 주세요.'}
 }
 
-export function SuwingsSelect({file,onCancel,onSelect}:Props){
- // Enrollment keys this picker by selection, even for files with the same name.
- // The full screenshot stays on this device. Only use a URL made from this File.
- const original=useRef<HTMLImageElement>(null)
- const [image,setImage]=useState<HTMLImageElement|null>(null)
- const [failed,setFailed]=useState(false)
+export function SuwingsSelect({image,onCancel,onSelect}:Props){
+ // Mount the decoded canvas directly. No second full-size copy or file URL.
+ const original=useRef<HTMLSpanElement>(null)
  useEffect(()=>{
-  const element=original.current
-  if(!element)return
-  const url=URL.createObjectURL(file)
-  element.src=url
-  return ()=>URL.revokeObjectURL(url)
- },[file])
+  original.current?.replaceChildren(image)
+  return ()=>{image.remove()}
+ },[image])
  const [points,setPoints]=useState<Selection>([null,null])
  const [active,setActive]=useState<0|1>(0)
  const [zoom,setZoom]=useState(1)
  const [confirmed,setConfirmed]=useState(false)
  const view=useRef<HTMLDivElement>(null)
  const [a,b]=points,current=points[active]
- const w=image?.naturalWidth||1,h=image?.naturalHeight||1
- const result=useMemo(()=>image&&cut(image,points),[image,points])
+ const w=image.width,h=image.height
+ const result=useMemo(()=>cut(image,points),[image,points])
  const names=['학번 왼쪽 위','상태 값 오른쪽 아래']
  function place(x:number,y:number,advance=false){
-  if(!image)return
   const point={x:clamp(x,w),y:clamp(y,h)}
   setPoints(active?[a,point]:[point,b]);setConfirmed(false)
   if(advance&&!active&&!b)setActive(1)
@@ -85,7 +78,6 @@ export function SuwingsSelect({file,onCancel,onSelect}:Props){
  return <section className="su-select" aria-label="학번과 학적상태 직접 선택">
   <h3>왼쪽 표의 두 모서리를 눌러 주세요</h3>
   <p className="small">① 파란 ‘학번’ 칸 왼쪽 위부터 ② ‘학적상태’ 옆 ‘재학’ 값 칸 오른쪽 아래까지 7줄을 맞춰 주세요. 오른쪽의 ‘학적변동상태’는 제외해 주세요.</p>
-  {failed?<p role="alert" className="suwings-error">이 사진을 열 수 없어요. 다시 캡처해 주세요.</p>:<>
    <div className="su-points">{names.map((name,i)=><button type="button" key={name} aria-pressed={active===i} disabled={i===1&&!a} onClick={()=>setActive(i===0?0:1)}>{i+1}. {name}</button>)}</div>
    <div className="su-window" ref={view}>
     <button type="button" className="su-image" style={{width:zoom*100+'%'}} aria-label={names[active]+' 위치 지정. 방향키로 이동, Shift와 함께 누르면 10픽셀 이동.'}
@@ -98,7 +90,7 @@ export function SuwingsSelect({file,onCancel,onSelect}:Props){
       const dir=moves[['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key)]
       if(dir){e.preventDefault();move(dir[1],dir[2],e.shiftKey?10:1)}
      }}>
-     <img alt="" ref={original} draggable={false} onLoad={()=>setImage(original.current)} onError={()=>setFailed(true)}/>
+     <span ref={original} aria-hidden="true"/>
      {a&&b&&a.x<b.x&&a.y<b.y&&[0,6].map(k=><span className="su-strip" key={k} style={{
       left:a.x*100/w+'%',width:(b.x-a.x)*100/w+'%',top:(a.y+(b.y-a.y)*k/7)*100/h+'%',height:(b.y-a.y)*100/7/h+'%'
      }}/>)}
@@ -117,7 +109,6 @@ export function SuwingsSelect({file,onCancel,onSelect}:Props){
     <label className="agree"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>미리보기에 학번과 학적상태만 보이고 이름, 생년월일 등 다른 정보는 없어요.</span></label>
     <button type="button" className="btn main" disabled={!confirmed} onClick={()=>onSelect(result.pixels)}>선택한 두 칸으로 계속하기</button>
    </>}
-  </>}
   <button type="button" className="btn soft" onClick={onCancel}>직접 선택 취소</button>
  </section>
 }
