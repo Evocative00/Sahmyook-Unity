@@ -76,9 +76,7 @@ async function reopen(b:Body,c:Internal,now:number){
    FROM disputes d WHERE d.id=? AND d.version=? AND d.state='unconfirmed' AND d.closed>0
     AND NOT EXISTS(SELECT 1 FROM disputes later WHERE later.ref=d.ref AND later.rowid>d.rowid)
     AND EXISTS(${connection})
-    AND COALESCE((SELECT checked FROM reconciliation_log WHERE id=d.parent ORDER BY version DESC LIMIT 1),0)=0
-    AND NOT EXISTS(SELECT 1 FROM parts WHERE donor=d.donor AND state IN ('offered','authorized','sent','hold'))
-    AND NOT EXISTS(SELECT 1 FROM requests WHERE donor=d.donor AND state IN ('offered','authorized','sent','hold'))`,
+    AND COALESCE((SELECT checked FROM reconciliation_log WHERE id=d.parent ORDER BY version DESC LIMIT 1),0)=0`,
     String(b.note).trim(),now,now,c.id,c.version)
  const hold=q(`UPDATE ${direct?'requests':'parts'} SET state='hold',changed=?,rev=rev+1
    WHERE id=? AND state='unconfirmed' AND changes()>0`,now,c.ref)
@@ -87,7 +85,7 @@ async function reopen(b:Body,c:Internal,now:number){
    state=CASE WHEN state='unconfirmed' AND amount>(SELECT SUM(amount) FROM parts WHERE parent=requests.id)
               THEN 'unconfirmed' ELSE 'ready' END WHERE id=? AND changes()>0`,now,c.parent))
  const [result]=await env.DB!.batch(batch)
- return result.meta.changes?complete():fail('최신 종료 건인지 확인하세요. 대조 완료는 취소하고, 후원자의 다른 진행 중 연결은 먼저 처리해야 합니다.',409)
+ return result.meta.changes?complete():fail('최신 종료 건인지 확인하세요. 대조가 끝난 신청은 대조를 먼저 취소해 주세요.',409)
 }
 
 export async function disputeAction(b:Body,user:string|null,admin:boolean){

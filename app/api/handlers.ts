@@ -12,6 +12,7 @@ import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-s
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
 import {fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
+import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
 import {supportContact} from '../support-contact'
 import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
 
@@ -121,7 +122,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
  const {stats,fundingBoard}=await (reusable?publicFunding.read(fundingSummary):fundingSummary())
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
- let disputes:Record<string,unknown>[]|undefined
+ let disputes:Record<string,unknown>[]|undefined,matchVersion=0
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
@@ -133,9 +134,11 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   ]:[
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
    sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
-   disputeQuery(false,user)
+   disputeQuery(false,user),
+   sql("SELECT COUNT(*) AS version FROM match_events WHERE donor=? AND kind='matched'",user)
   ]
   const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(!operator)matchVersion=Number(changes.results[0].version)
   disputes=cases.results
   const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
   const latest=new Map<string,Reconciliation>()
@@ -185,7 +188,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config:displayConfig,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts})
+ return json({config:displayConfig,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,matchVersion})
  }catch(e){return error(e)}
 }
 
@@ -334,14 +337,39 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(max>=min,'분할 후원은 1,000원부터 가능합니다.')
   check(b.configRev===undefined||b.configRev===cfg.rev,'후원 기준이 바뀌었습니다. 시간을 확인하고 다시 연결해 주세요.',409)
   const partId='P'+rng().slice(1),created=Date.now(),expiresAt=created+cfg.responseMinutes*60000
-  const [matched]=await env.DB!.batch([sql("INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt) "+
-    "SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1,? FROM ("+availability+") candidate "+
-    "WHERE available>0 AND student<>? AND (available<=? OR ?=1) AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?) "+
-    "AND NOT EXISTS(SELECT 1 FROM requests WHERE donor=? AND state IN ('offered','authorized','sent','hold')) "+
-    "AND NOT EXISTS(SELECT 1 FROM parts old WHERE old.parent=candidate.id AND old.donor=? AND old.state='unconfirmed') "+
-    "ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt",partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,user,user),matchNotice(partId)])
+  // A successful offer consumes the dashboard version in the same transaction.
+  // A delayed retry cannot silently become a new offer after 'sent' or 'done'.
+  // Older forms without a version can still make a single non-overlapping gift.
+  const version=b.matchVersion===undefined?null:integer(b.matchVersion,0,Number.MAX_SAFE_INTEGER)
+  const ceiling=version===null||practice?1:pendingReceiptLimit
+  const insert=sql(`WITH prior AS (
+     SELECT p.state,p.parent,r.student FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=?
+     UNION ALL SELECT state,id,student FROM requests WHERE donor=?
+    )
+    INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt)
+    SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1,? FROM (${availability}) candidate
+    WHERE available>0 AND student<>? AND (available<=? OR ?=1)
+      AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?)
+      AND (? IS NULL OR ?=(SELECT COUNT(*) FROM match_events WHERE donor=? AND kind='matched'))
+      AND NOT EXISTS(SELECT 1 FROM prior WHERE state IN ('offered','authorized','hold'))
+      AND (SELECT COUNT(*) FROM prior WHERE state='sent')<?
+      AND NOT EXISTS(SELECT 1 FROM prior WHERE student=candidate.student AND state IN ('sent','unconfirmed'))
+      AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done'))
+    ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt`,
+    user,user,partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,
+    version,version,user,ceiling,practice?1:0)
+  const [matched]=await env.DB!.batch([insert,matchNotice(partId)])
   const row=matched.results[0]
-  check(row,'현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
+  if(!row){
+   const {results}=await sql("SELECT state FROM parts WHERE donor=? UNION ALL SELECT state FROM requests WHERE donor=?",user,user).all<Pick<RecordView,'state'>>()
+   const {blocked,pending}=donationPolicy(results)
+   if(blocked==='hold')throw new Alert('신고 확인 중에는 새 후원을 연결할 수 없습니다. 내역에서 답변을 확인해 주세요.',409)
+   if(blocked==='active')throw new Alert('학생 동의나 송금을 기다리는 후원이 있습니다. 내역을 먼저 확인해 주세요.',409)
+   if(blocked==='limit')throw new Alert('수령 확인 대기가 '+pendingReceiptLimit+'건입니다. 한 건이 확인되면 다시 후원할 수 있습니다.',409)
+   if(version===null?pending>0:version!==await sql("SELECT COUNT(*) n FROM match_events WHERE donor=? AND kind='matched'",user).first('n'))
+    throw new Alert('이전 후원 내역이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.',409)
+   throw new Alert('현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
+  }
   return json(row)
  }else if(a==='reconcile'){
   requireAdmin()

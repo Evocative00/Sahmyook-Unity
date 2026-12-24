@@ -4,10 +4,21 @@ import {useRef, useState, type FormEvent} from 'react'
 import {ChevronDown, Heart, Info} from 'lucide-react'
 import {Agree, Field, Result, type Run} from './Ride'
 import {privacy, won, type Dashboard} from './data'
+import {donationPolicy,pendingReceiptLimit} from './donation-policy'
 import './donate-form.css'
 
 const amounts = [5000, 10000, 20000, 50000]
 const cheers = ['조심히 들어가요!', '오늘도 고생했어요!']
+
+export function donationStatus(d:Dashboard){
+ const {pending,blocked}=donationPolicy(d.giving)
+ const reason=blocked==='hold'?'신고 처리 중에는 새 후원을 연결할 수 없어요. 내역에서 해당 신고를 확인해 주세요.'
+  :blocked==='active'?'학생 동의나 송금을 기다리는 후원이 있어요. 먼저 내역에서 이 연결을 확인해 주세요.'
+  :blocked==='limit'?'수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 학생이 수령을 확인하면 다시 후원할 수 있어요.'
+  :!d.config.funding?'현재 후원 연결을 받고 있지 않습니다.'
+  :!d.stats.waiting?'대기 중인 신청이 없습니다.':''
+ return {pending,blocked,reason}
+}
 
 export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,practiceLimit?:number}){
  const practice=practiceLimit!==undefined
@@ -15,18 +26,20 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
  const [split,setSplit]=useState(false)
  const [cheer,setCheer]=useState('')
  const message=useRef<HTMLDetailsElement>(null)
+ const submitting=useRef(false)
  const invalidCheer=/(https?:|www\.|@|\d[\d .-]{5,}\d)/i.test(cheer)
- if(d.giving.some(t=>['offered','authorized','sent','hold'].includes(t.state)))
-  return <Result link="me" label="연결 내역 확인">현재 진행 중인 후원이 있습니다.</Result>
- if(!d.config.funding||!d.stats.waiting)
-  return <Result link="guide" label="후원 방법 보기">{d.config.funding?'대기 중인 신청이 없습니다.':'현재 후원 연결을 받고 있지 않습니다.'}</Result>
+ const {pending,blocked,reason}=donationStatus(d)
+ if(practice&&(reason||pending))return null
+ if(reason)return blocked||pending?<Result link="me" label="후원 내역 확인">{reason}</Result>
+  :<Result link="guide" label="후원 방법 보기">{reason}</Result>
 
  const min=split?1000:1
  const max=Number(limit)
  const valid=Number.isInteger(max)&&max>=min&&max<=1000000
 
- function submit(e:FormEvent<HTMLFormElement>){
+ async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
+  if(submitting.current)return
   if(invalidCheer&&message.current){
    message.current.open=true
    message.current.querySelector('input')?.focus()
@@ -35,11 +48,19 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   const form=new FormData(e.currentTarget)
   const consent=form.getAll('consent').length===2
   if(!valid||!consent||invalidCheer)return
-  run('match',{configRev:d.config.rev,max,split,sender:form.get('sender'),cheer,consent},
-   '신청 한 건과 연결했습니다. 학생의 동의를 기다려 주세요.','me')
+  submitting.current=true
+  try{
+   await run('match',{configRev:d.config.rev,matchVersion:d.matchVersion,max,split,sender:form.get('sender'),cheer,consent},
+    '새 후원 한 건을 연결했어요. 학생의 동의를 기다려 주세요.','me')
+  }finally{submitting.current=false}
  }
 
  return <form className="box donate-form" onSubmit={submit}>
+  {pending>0&&<div className="donate-notice" role="status">
+   <Heart size={18} aria-hidden="true"/>
+   <p><b>수령 확인 대기 {pending}건 · 최대 {pendingReceiptLimit}건</b><br/>
+    수령 확인을 기다리는 동안 다른 학생을 후원할 수 있어요. 이전 건에는 다시 송금하지 마세요.</p>
+  </div>}
   <div className="row">
    <h2><label htmlFor="donate-limit">후원 가능 한도</label></h2>
    <span className="tag">대기 {d.stats.waiting.toLocaleString('ko-KR')}건</span>
@@ -62,7 +83,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    {limit&&!valid?<strong className="error">{won(min)}~1,000,000원 사이의 정수를 입력하세요.</strong>
    :split?'1,000원부터 나눠서 후원해요. 잔액이 한도보다 작으면 남은 금액만 연결돼요.'
     :'한도 안에서 남은 교통비 전액을 후원해요.'}
-   {' '}본인을 제외하고 조건에 맞는 한 건을 접수순으로 연결해요.
+   {' '}{!practice&&d.giving.length>0?'본인 신청과 이미 후원한 신청은 제외해요.':'본인 신청은 제외해요.'} 조건에 맞는 한 건을 접수순으로 연결해요.
   </p>
 
   <Field label="입금자 표시명">

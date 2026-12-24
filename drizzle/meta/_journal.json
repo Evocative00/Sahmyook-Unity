@@ -127,6 +127,13 @@
       "when": 1798117039615,
       "tag": "0017_account_opening",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798118805851,
+      "tag": "0018_repeat_donation",
+      "breakpoints": true
     }
   ]
 }
