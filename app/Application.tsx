@@ -3,6 +3,7 @@
 import {useRef,useState,type FormEvent} from 'react'
 import {ArrowRight,Check,ChevronRight,ShieldCheck,Ticket} from 'lucide-react'
 import {Agree,Result,formatDate,type Run} from './Ride'
+import {closedIntake} from './event-status'
 import {MailLink} from './Mail'
 import {Scan,type ScanReport} from './Scan'
 import {ReceiptPhotos} from './ReceiptPhotos'
@@ -18,7 +19,7 @@ function BeforeOpen({data:d}:{data:Dashboard}){
  const c=d.config
  return <div className="stack apply-before">
   <section className="box stack">
-   <div className="row"><h2>{c.name}</h2><span className="tag off">접수 닫힘</span></div>
+   <div className="row"><h2>{c.name}</h2><span className="tag off">{c.accepting?'현재 신청 불가':{before:'접수 시작 전',ended:'접수 마감',unknown:'접수 기간 외'}[closedIntake(d)]}</span></div>
    <p>{c.date?formatDate(c.date):'일정은 추후 공지해요.'}{c.place&&' · '+c.place}{c.cap>0&&' · 1인 최대 '+won(c.cap)}</p>
    <div className="fare-prep"><Ticket aria-hidden="true"/><div>
     <strong>지금은 새 신청을 받지 않아요</strong>
