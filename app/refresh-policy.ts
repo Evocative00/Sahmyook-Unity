@@ -1,6 +1,7 @@
 import type {Dashboard,RecordView} from './data'
 
-const liveScreens=new Set(['apply','give','funding','taxi','me','verify'])
+// Idle signup follows the normal one-minute interval. A submitted review still counts as active.
+const liveScreens=new Set(['apply','give','funding','taxi','me'])
 const liveStates=new Set(['pending','ready','offered','authorized','sent','hold'])
 
 export function hasLiveActivity(data:Dashboard){

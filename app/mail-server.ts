@@ -2,6 +2,9 @@ import {env} from 'cloudflare:workers'
 import type {MailState} from './data'
 import {pilotAddresses} from './auth/deliver-mail'
 import {mailCredential} from './auth/google-mail'
+import {capacityState,saveCapacity} from './auth/limits-server'
+import {addressId} from './auth/mail-digest'
+export {addressId}
 
 type Provider={apiKey:string;project:string}
 type Config={secret:string;enabled:number;rev:number}
@@ -14,13 +17,6 @@ const base=(a:Uint8Array)=>btoa(Array.from(a,n=>String.fromCharCode(n)).join('')
 const schoolMail=/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/
 const personalMail=/^[a-z0-9][a-z0-9._%+-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/
 const keyReady=()=>!!env.MAIL_KEY&&/^[a-f0-9]{64}$/i.test(env.MAIL_KEY)
-// Preserve the existing address mapping so a second device cannot re-register an address.
-export async function addressId(email:string){
- const enc=new TextEncoder()
- const seed=await crypto.subtle.importKey('raw',Uint8Array.from(env.MAIL_KEY!.match(/../g)!,v=>parseInt(v,16)),'HKDF',false,['deriveKey'])
- const key=await crypto.subtle.deriveKey({name:'HKDF',salt:enc.encode('samyook-mail-v1'),info:enc.encode('digest'),hash:'SHA-256'},seed,{name:'HMAC',hash:'SHA-256',length:256},false,['sign'])
- return base(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('address:'+email))))
-}
 
 const host='https://identitytoolkit.googleapis.com/v1/'
 const webKey=/^AIza[a-zA-Z0-9_-]{35}$/
@@ -90,11 +86,20 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  if(admin){
   const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
   data.manager={connected:!!p,rev:cfg.rev,total:total||0,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
+  if(data.pilot==='school')data.manager.capacity=await capacityState()
  }
  return data
 }
 
 async function manage(b:Payload,cfg:Config){
+ if(b.action==='mailCapacity'){
+  const p=provider(cfg)
+  if(!p||!keyReady()||!schoolCodes(p.project))return response('학교 인증번호 설정을 먼저 확인하세요.',409)
+  const result=await saveCapacity(b)
+  if(result==='invalid')return response('발송 한도와 적용 기간을 확인하세요.')
+  if(result==='stale')return response('발송 한도가 변경됐어요. 새로고침하고 다시 확인해 주세요.',409)
+  return response()
+ }
  if(b.rev!==cfg.rev)return response('설정이 바뀌었습니다. 새로고침하세요.',409)
  let secret=cfg.secret,enabled=0
  if(!keyReady()&&b.action!=='mailDisconnect')return response('메일 인증용 서버 키를 확인하세요.',503)

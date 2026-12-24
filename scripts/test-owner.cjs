@@ -1,6 +1,6 @@
 // Standalone Worker only. Random fixtures, in-memory D1, no Sites proxy, R2 or network.
 const assert = require('node:assert/strict')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, randomBytes, hkdfSync, createHmac } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Miniflare } = require('miniflare')
@@ -16,6 +16,7 @@ const consoleView = { 'x-ride-console': '1' }
 
 async function exercise(configured) {
   const key = hex()
+  const mailKey = hex()
   let outbound = 0
   const mf = new Miniflare({
     compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
@@ -23,7 +24,12 @@ async function exercise(configured) {
     modules: ['index.js', ...files].map(file => ({ type: 'ESModule', path: path.join(dist, file) })),
     d1Databases: ['DB'], d1Persist: false,
     bindings: {
-      FREE_PROOFS: '1', MAIL_KEY: hex(), PAYMENT_KEY: hex(),
+      FREE_PROOFS: '1', MAIL_KEY: mailKey, PAYMENT_KEY: hex(),
+      SCHOOL_MAIL_MODE:'school', FIREBASE_PROJECT_ID:'demo-school', RESEND_API_KEY:'fixture',
+      FIREBASE_MAIL_SERVICE: JSON.stringify({
+        project_id:'demo-school',client_email:'sudonghaeng-auth-mail@demo-school.iam.gserviceaccount.com',
+        private_key_id:hex(20),private_key:'-----BEGIN PRIVATE KEY-----fixture',
+      }),
       ...(configured ? { OWNER_KEY_HASH: digest(key) } : {}),
     },
     outboundService: () => { outbound++; throw Error('Unexpected outbound request') },
@@ -96,6 +102,7 @@ async function exercise(configured) {
     await api(owner, revoke)
     assert.equal((await api(session)).reconciliationLog, undefined)
     await checkProofs(db, request, api, owner, session, initial.config.rev)
+    await checkMailCapacity(db, api, owner, session, mailKey)
 
     const logout = await request('/owner', session, { action: 'logout' })
     assert.equal((await logout.json()).ok, true)
@@ -114,6 +121,37 @@ async function exercise(configured) {
     assert.equal(outbound, 0)
     console.log('독립 서버 · 인증, 출처, 세션 쿠키, 운영자 전용 조회와 로그아웃 후 접근 차단 통과')
   } finally { await mf.dispose() }
+}
+
+async function checkMailCapacity(db, api, owner, session, mailKey) {
+  const usage = async () => (await api(owner)).mail.manager.capacity
+  const before = await usage()
+  assert.deepEqual([before.limit,before.used,before.until,before.pausedUntil],[90,0,0,0])
+  assert.equal(before.resetAt % 86400000,0)
+  assert.equal((await api(session)).mail.manager, undefined)
+  const set = {action:'mailCapacity',previousLimit:90,previousUntil:0,limit:1500,days:30}
+  await api(consoleView,set,401)
+  await api(session,set,401)
+  for (const invalid of [{limit:1501},{days:0},{days:31},{days:'30'},{limit:90}]) {
+    await api(owner,{...set,...invalid},400)
+  }
+  const digestKey=hkdfSync('sha256',Buffer.from(mailKey,'hex'),'samyook-mail-v1','digest',32)
+  const hash=v=>createHmac('sha256',digestKey).update('address:'+v).digest('base64')
+  const insert=db.prepare('INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES(?,?,?)')
+  const pause=Date.now()+180000
+  await db.batch([insert.bind(hash('pilot:school-total'),91,before.resetAt),
+                  insert.bind(hash('resend-backoff'),1,pause)])
+  await api(owner,set)
+  await api(owner,set,409)
+  const raised=await usage()
+  assert.deepEqual(raised,{...before,used:91,limit:1500,until:before.resetAt+29*86400000,pausedUntil:pause})
+  await api(owner,{...set,previousLimit:raised.limit,previousUntil:raised.until,limit:90,days:0})
+  assert.deepEqual(await usage(),{...before,used:91,pausedUntil:pause})
+  await api(owner,{...set,days:1})
+  assert.equal((await usage()).until,before.resetAt)
+  await db.prepare("UPDATE auth_mail_quota SET expires=1 WHERE bucket='school-limit-v1'").run()
+  assert.deepEqual(await usage(),{...before,used:91,pausedUntil:pause})
+  console.log('운영자만 임시 한도 조절, 오래된 변경 거부, 사용량·공통 대기 보존, 무료 한도 복귀 확인')
 }
 
 async function checkProofs(db, request, api, owner, session, rev) {
