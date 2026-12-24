@@ -1,7 +1,8 @@
 import {useState} from 'react'
 import {CarTaxiFront,CircleAlert,HeartHandshake,LockKeyhole,Ticket,UserRoundCheck} from 'lucide-react'
 import type {Config} from './data'
-import {faq,faqGroups,type FaqGroup} from './faq'
+import {faq,faqGroups,receiptQuestion,type FaqGroup} from './faq'
+import {ReceiptCompare,ReceiptExamples,ReceiptPrivacy} from './ReceiptGuide'
 import {Support} from './Support'
 import {supportContact} from './support-contact'
 import './guide.css'
@@ -25,7 +26,8 @@ export function Guide({c}:{c:Config}){
    return <section key={id} hidden={picked!=='all'&&picked!==id} aria-labelledby={'faq-'+id}>
     <h2 id={'faq-'+id}><Icon aria-hidden="true"/>{faqGroups[id]}</h2>
     <div className="box faq-list">{entries[id].map(([title,desc],i)=>
-     <details key={title} open={!g&&!i}><summary>{title}</summary><p>{desc}</p></details>)}</div>
+     <details key={title} open={!g&&!i}><summary>{title}</summary>{desc.split('\n').map(p=><p key={p}>{p}</p>)}
+      {title===receiptQuestion&&<div className="faq-receipt"><ReceiptPrivacy/><h3>교통수단별 제출 예시</h3><ReceiptExamples/><h3>올바른 예시와 잘못된 예시</h3><ReceiptCompare/></div>}</details>)}</div>
    </section>
   })}
   <section className="box faq-help">

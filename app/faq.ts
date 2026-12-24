@@ -1,8 +1,14 @@
 import {alumniGuide,privacy,won,type Config} from './data.ts'
 import {pendingReceiptLimit} from './donation-policy.ts'
+import {maxPhotoMB,receiptLimit,receiptTypeNames} from './receipt-files.ts'
 
 export const faqGroups={account:'회원가입·인증',fare:'교통비 신청',give:'후원·송금',taxi:'택시 동행',trouble:'문제 해결',records:'이용 내역·개인정보'} as const
 export type FaqGroup=keyof typeof faqGroups
+
+/** The guide adds the receipt examples below this answer. */
+export const receiptQuestion='영수증에 무엇을 남겨야 하나요?'
+/** Also shown next to the submit button when the server reports a used receipt. A line break starts a new paragraph. */
+export const usedReceiptHelp='같은 사진은 개인 교통비와 조별 택시비를 통틀어 한 번만 사용할 수 있어요.\n먼저 마이페이지의 신청 내역에서 이미 접수했는지 확인해 주세요. 접수된 신청이 있다면 같은 영수증을 다시 제출하지 말아 주세요.\n본인이 신청하지 않았거나 내역에서 찾을 수 없다면 사진을 다시 편집해 올리지 말고 운영진에게 문의해 주세요.'
 
 /** Every question sits in exactly one group. The answers follow the event settings. */
 export const faq=(c:Pick<Config,'cap'|'responseMinutes'>):Record<FaqGroup,[question:string,answer:string][]>=>({
@@ -14,9 +20,10 @@ export const faq=(c:Pick<Config,'cap'|'responseMinutes'>):Record<FaqGroup,[quest
  fare:[
   ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 낸 버스·지하철·철도·택시 비용을 신청할 수 있어요. 오는 길과 귀갓길은 각각 한 번씩, 한꺼번에 또는 따로 신청해 주세요. 출발을 확정한 조의 대표만 공동 택시비 중 실제로 부담한 금액을 별도로 한 번 신청할 수 있어요. 개인 교통비와 조별 택시비를 합한 1인 최대 신청 한도는 '+(c.cap?won(c.cap)+'입니다.':'행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외해 주세요.'],
   ['한쪽만 신청했어요. 나머지는 언제 신청하나요?','어느 쪽을 먼저 신청해도 돼요. 신청 기간에 한도가 남아 있으면 첫 신청이 검토 중이어도 홈이나 마이페이지에서 다른 방향을 신청할 수 있어요. 각 신청에 해당하는 영수증을 따로 첨부해 주세요. 같은 방향으로 여러 번 갈아탔다면 비용을 합산해 한 번에 신청해 주세요. 반려되거나 취소된 방향은 다시 신청할 수 있어요.'],
-  ['영수증에 무엇을 남겨야 하나요?','날짜, 이용 시간대, 교통수단, 실제 결제액만 남기고 이름·상세 주소·카드 번호와 다른 거래는 가려 주세요. 증빙은 운영진만 검토합니다. 현장 인증 사진은 받지 않습니다.'],
+  [receiptQuestion,'이용 날짜, 이용 시간대, 교통수단, 실제 결제 금액만 남기고 이름·상세 주소·카드번호와 다른 거래는 가려 주세요.\n증빙은 운영진만 검토합니다. 현장 인증 사진은 받지 않습니다.'],
   ['교통비를 언제 받을 수 있나요?','운영진 검토 후 후원자가 연결되면 내역에서 송금 정보를 전달할 수 있어요. 신청이 승인되더라도 후원 상황에 따라 신청 금액의 전부 또는 일부를 지원받지 못할 수 있습니다. 선결제가 어려우면 현장 안내 창구에 먼저 문의해 주세요.'],
-  ['이미 접수된 영수증이라고 나와요.','같은 사진은 개인 교통비와 조별 택시비에 한 번만 사용할 수 있습니다. 신청 내역과 중복 첨부 여부를 확인해 주세요. 본인이 신청하지 않았다면 사진을 다시 편집해 올리지 말고 운영 문의처로 연락해 주세요.'],
+  ['이미 접수된 영수증이라고 나와요.',usedReceiptHelp],
+  ['영수증 사진이 첨부되지 않아요.',receiptTypeNames+' 사진을 한 장당 '+maxPhotoMB+'MB 이하로 선택해 주세요. 개인 교통비는 최대 '+receiptLimit(false)+'장, 조별 택시비는 '+receiptLimit(true)+'장까지 첨부할 수 있어요.\n다른 형식의 사진은 휴대폰과 브라우저에 따라 열리지 않을 수 있어요. 영수증 화면을 캡처하거나 JPG 또는 PNG로 저장한 뒤 다시 선택해 주세요.'],
  ],
  give:[
   ['여러 명이 함께 후원할 수 있나요?','분할 후원을 선택하면 남은 교통비 중 입력한 한도까지 한 건에 배정됩니다. 학생은 후원자마다 계좌 제공에 동의하고 실제 입금된 금액을 각각 확인합니다. 미입금 신고가 접수된 신청은 해결될 때까지 새 후원을 연결하지 않습니다.'],

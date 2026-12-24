@@ -16,6 +16,7 @@ import {DonateForm,DonateGuide,donationStatus} from './DonateForm'
 import {pendingReceiptLimit} from './donation-policy'
 import {onPaymentStop,stopPayment} from './payment-visibility'
 import {eligibility,type FareDraft} from './application-flow'
+import {maxPhotoMB} from './receipt-files'
 import './mobile.css'
 import './home.css'
 import {alumniAccount,enrollmentFormat,phases,type Phase,empty,states,showCode,won, type Config,type RideNotice,type Dashboard,type RecordView} from './data';
@@ -28,7 +29,7 @@ import {Guide} from './Guide'
 import {closedIntake,dDay,koreaDay,longDate,shortDate,untilMidnight} from './event-status'
 import {askOperators,homeGuide,openTrips,statsView} from './home-guide'
 import {MailLink,Verify} from './Mail'
-export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
+export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string,failed?:(status:number,message:string)=>void)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
 const personalRoute='apply/personal'
 const nav=[['home','홈'],['verify','회원가입'],['login','로그인'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','마이페이지'],['admin','운영 관리']];
@@ -126,13 +127,14 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
  </section></>
 }
 export async function photo(file:File){
- if(file.size>14*1024*1024)throw Error('사진 한 장은 14MB 이하로 선택해 주세요.')
- const img=await createImageBitmap(file).catch(()=>{throw Error('사진을 열지 못했어요. JPG 또는 PNG 사진으로 다시 선택해 주세요.')})
+ // `cause` lets the receipt form explain the problem in its own words.
+ if(file.size>maxPhotoMB*1024*1024)throw Error('사진 한 장은 '+maxPhotoMB+'MB 이하로 선택해 주세요.',{cause:'large'})
+ const img=await createImageBitmap(file).catch(()=>{throw Error('사진을 열지 못했어요. JPG 또는 PNG 사진으로 다시 선택해 주세요.',{cause:file.size?'open':'empty'})})
  const scale=Math.min(1,1600/Math.max(img.width,img.height)),cv=document.createElement('canvas');
  cv.width=Math.round(img.width*scale);cv.height=Math.round(img.height*scale)
  const ctx=cv.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(img,0,0,cv.width,cv.height);img.close()
  const data=cv.toDataURL('image/jpeg',.82)
- if(data.length>=2200000)throw Error('사진 용량이 커서 올리지 못했어요. 필요한 부분만 잘라 다시 첨부해 주세요.')
+ if(data.length>=2200000)throw Error('사진 용량이 커서 올리지 못했어요. 필요한 부분만 잘라 다시 첨부해 주세요.',{cause:'result'})
  return data
 }
 
@@ -441,7 +443,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   return()=>clearTimeout(timer)
  },[d.mail.verified,consolePage,resetAccount,sync])
  useEffect(()=>{if(notice){const timer=setTimeout(()=>notify(''),5000);return()=>clearTimeout(timer)}},[notice])
- const run:Run=async(action,values={},message='저장했어요.',go)=>{
+ const run:Run=async(action,values={},message='저장했어요.',go,failed)=>{
  if(lock.current)return;lock.current=true;invalidate();setBusy(true);fail('');notify('')
  try{
   const login=consolePage?null:currentLogin()
@@ -461,7 +463,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   }
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
   const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;cleanupPending?:boolean}
-  if(!res.ok){fail(j.error||'처리 중 문제가 발생했어요. 내역을 먼저 확인한 뒤 다시 진행해 주세요.');await sync();return}
+  if(!res.ok){fail(j.error||'처리 중 문제가 발생했어요. 내역을 먼저 확인한 뒤 다시 진행해 주세요.');failed?.(res.status,j.error||'');await sync();return}
   if(['send','receive','report','releaseUnopened'].includes(action)&&typeof values.id==='string'&&typeof values.rev==='number'){
    stopPayment(values.id,values.rev)
   }
@@ -502,6 +504,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   }
   return j
  }catch{
+  failed?.(0,'')
   if(action==='send'){
    setLoading(true)
    fail('송금 알림이 저장됐는지 확인할 수 없어요. 추가 이체는 하지 말고 은행 앱과 후원 내역을 확인해 주세요.')
