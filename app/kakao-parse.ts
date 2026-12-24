@@ -1,6 +1,24 @@
 import {validDate,validTime} from './kakao-rules.ts'
 
 export const compact=(text:string)=>text.normalize('NFKC').replace(/\s/g,'')
+
+// The header determines the UI language. The addresses, dates and won
+// amounts in the same screenshot may still use either language.
+const fields={
+  ko:{title:'택시 이용 상세',ride:'운행 정보',from:'출발',to:'도착',time:'운행 시간',
+      taxi:'택시 정보',fare:'요금 정보',total:'결제 금액',paidAt:'결제 일시'},
+  en:{title:'Taxi Usage Details',ride:'Ride information',from:'From',to:'To',time:'Time',
+      taxi:'Taxi Info',fare:'Fare Information',total:'Payment complete',paidAt:'Payment Date/Time'},
+}
+export type ReceiptLanguage=keyof typeof fields
+export type ReceiptField=keyof typeof fields.ko
+export function matchesField(text:string,language:ReceiptLanguage,field:ReceiptField){
+  return compact(text).toLowerCase()===compact(fields[language][field]).toLowerCase()
+}
+export function conflictingPayment(label:string){
+  return /취소|미결제|환불|실패|예상|결제대기|결제금액|cancel|unpaid|refund|fail|estimat|pending|incomplete|declin|paymentcomplete/i.test(compact(label))
+}
+
 export function readDate(text:string){
   const parts=/^(?:20)?(\d{2})[./-](\d\d?)[./-](\d\d?)\.?$/.exec(compact(text))
   if(!parts)return ''

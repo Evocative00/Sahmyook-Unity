@@ -37,6 +37,10 @@ export function isCampusLabel(value:unknown):value is string{
 type Endpoint={state:'campus';label:string}|{state:'near'|'outside'|'unknown';label?:never}
 const campus=(place?:string):Endpoint=>({state:'campus',label:place?university+' '+place:university})
 
+// https://www.syu.ac.kr/eng/about-sahmyook/location/
+// Match both published street-address orders, including the district and city.
+const englishAddress=/(?:815-?hwarang-?ronowon-?guseoul|seoulnowon-?guhwarang-?ro-?815)(?:01795)?(?:(?:rep(?:ublic)?of|south)?korea)?/
+
 // A single reference point is not a campus boundary. Only recognize the published
 // coordinates themselves, allowing for decimal rounding in a displayed address.
 function atReference(text:string){
@@ -53,17 +57,18 @@ export function classifyCampus(text:string):Endpoint{
   if(atReference(raw))return campus()
   // Avoid inferring the endpoint from both sides of an unsplit route.
   const joined=compact(raw)
-  if(/[→←↔⇢]|->|출발.*도착|도착.*출발|\d[.,·/:]\d/.test(joined))return {state:'unknown'}
+  if(/[→←↔⇢]|->|출발.*도착|도착.*출발|\d[.,·/:;|]+\d/.test(joined))return {state:'unknown'}
   const s=joined
-    .replace(/[·•:：,()【】[\]「」|/]+/g,'')
+    .replace(/[·•:：,.;()【】[\]「」|/]+/g,'')
     .replace(/[–—−‐]/g,'-')
     .replace(/^(?:출발지?|도착지?|승차지?|하차지?|탑승지?)/,'')
   if(!s)return {state:'unknown'}
   // Other institutions can share the 삼육 name, even the same street address.
-  if(/병원|의료원|장례식장|삼육보건|초등학교|중학교|고등학교|삼육중고|삼육어학원|삼육재활|삼육식품|삼육두유/.test(s))
+  if(/병원|의료원|장례식장|삼육보건|초등학교|중학교|고등학교|삼육중고|삼육어학원|삼육재활|삼육식품|삼육두유|hospital|medicalcenter/.test(s))
     return {state:'outside'}
   const school=/삼육대(?:학교|학(?!생))?|sahmyookuniversity/
-  const withoutAddress=s.replace(/화랑로815(?![\d.-]|번길|길)|공릉2?동26(?:-21|번지21호)(?![\d.-])/g,'')
+  const withoutAddress=s.replace(englishAddress,'')
+    .replace(/화랑로815(?![\d.-]|번길|길)|공릉2?동26(?:-21|번지21호)(?![\d.-])/g,'')
   const anchored=school.test(s)||s!==withoutAddress
   // Keep all unmatched text. A nearby shop, bus stop or opposite curb must
   // not become a campus endpoint simply because its name includes the school.

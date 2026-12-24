@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {readDate,readTimes,payment} from '../app/kakao-parse.ts'
+import {conflictingPayment,matchesField,readDate,readTimes,payment} from '../app/kakao-parse.ts'
 import {evaluateKakao,practiceMark,tripKey} from '../app/kakao-rules.ts'
 import {classifyCampus} from '../app/kakao-campus.ts'
 
@@ -10,6 +10,42 @@ const campus=classifyCampus('삼육대학교 에덴관')
 const near=classifyCampus('삼육대입구 정류장')
 const trip={date:day,start:'16:05',end:'16:31',amount:15100,confirmed:true,origin:outside,destination:campus}
 const read=(text,confidence=95)=>({text,confidence})
+
+test('상세 제목과 같은 언어의 운행·결제 항목만 정확히 구분한다',()=>{
+  const labels={
+    title:['택시 이용 상세','Taxi Usage Details'],ride:['운행정보','Ride information'],
+    from:['출발','From'],to:['도착','To'],time:['운행 시간','Time'],taxi:['택시 정보','Taxi Info'],
+    fare:['요금 정보','Fare Information'],total:['결제 금액','Payment complete'],paidAt:['결제 일시','Payment Date/Time'],
+  }
+  for(const [field,[ko,en]] of Object.entries(labels)){
+    assert(matchesField(ko,'ko',field))
+    assert(matchesField(en.toUpperCase().replaceAll(' ','\n'),'en',field))
+    assert(!matchesField(ko,'en',field))
+    assert(!matchesField(en,'ko',field))
+  }
+  assert(!matchesField('To','en','from'))
+  assert(!matchesField('10','en','to'))
+  assert(!matchesField('Taxi Usage History','en','title'))
+  for(const text of ['Payment incomplete','Payment Canceled','Refund completed','Payment failed','Unpaid','Estimated fare','Pending payment','결제취소']){
+    assert(!matchesField(text,'en','total'))
+    assert(conflictingPayment(text))
+  }
+  for(const text of ['Meter Fare','Payment Method','Transaction Confirmation','결제 수단']){
+    assert(!matchesField(text,'en','total'))
+    assert(!conflictingPayment(text))
+  }
+})
+
+test('학교 영문 주소의 위치로 방향을 판정하고 언어를 바꿔도 같은 이용 기록을 인식한다',()=>{
+  const school=classifyCampus('815, Hwarang-ro, Nowon-gu, Seoul')
+  for(const direction of ['inbound','outbound']){
+    const inbound=direction==='inbound'
+    const ride={...trip,origin:inbound?outside:school,destination:inbound?school:outside}
+    assert.equal(evaluateKakao(ride,direction,day).state,'pass')
+    assert.equal(evaluateKakao(ride,inbound?'outbound':'inbound',day).state,'block')
+    assert.equal(tripKey(ride),tripKey(trip))
+  }
+})
 
 test('결제 금액 한 줄과 숫자만 다시 읽은 두 결과를 교차 확인한다',()=>{
   for(const n of [4800,8700,15100,30190,100000,1000000]){
