@@ -1,15 +1,48 @@
 'use client'
 import {useState,type FormEvent} from 'react'
 import {TriangleAlert} from 'lucide-react'
-import type {MailCapacityState} from './data'
+import type {MailCapacityState,MailDeliveryState} from './data'
 import {Field,time,type Run} from './Ride'
 
 type Props={usage:MailCapacityState;run:Run}
 const count=(n:number)=>n.toLocaleString('ko-KR')+'회'
+const messages=(n:number)=>n.toLocaleString('ko-KR')+'건'
 const day=86_400_000
 
 export function MailCapacity({usage,run}:Props){
  if(!usage.hours||!usage.blocked)return <p className="small">학교 메일 발송 현황을 불러오지 못했습니다. 새로고침해 주세요.</p>
+ return <>
+  {usage.delivery!==undefined&&<MailDelivery stats={usage.delivery}/>}
+  <MailLimits usage={usage} run={run}/>
+ </>
+}
+
+function MailDelivery({stats}:{stats:MailDeliveryState|null}){
+ if(!stats)return <p className="small" role="status">오늘의 인증번호 메일 결과를 불러오지 못했습니다. 새로고침해 주세요.</p>
+ const {delivered,pending,failed,configured,reasons}=stats
+ const failures=reasons.filter(r=>r.count>0).sort((a,b)=>b.count-a.count)
+ return <section className="mail-delivery" aria-labelledby="mail-delivery-title">
+  <div className="row">
+   <h3 id="mail-delivery-title">오늘의 인증번호 메일 결과</h3>
+   <span className="small">총 {messages(delivered+pending+failed)}</span>
+  </div>
+  <dl className="member-counts">
+   <div><dt>전달 완료</dt><dd>{messages(delivered)}</dd></div>
+   <div><dt>결과 대기</dt><dd>{messages(pending)}</dd></div>
+   <div><dt>실패</dt><dd className={failed?'mail-failed':undefined}>{messages(failed)}</dd></div>
+  </dl>
+  <p className="small">오늘 0시(한국 시간)부터 학교 메일로 요청한 가입·비밀번호 재설정용 6자리 인증번호입니다. Resend 집계를 시작한 뒤의 요청만 최종 상태별로 한 번씩 셉니다.{delivered>0&&' 전달 완료는 수신 서버가 메일을 받은 상태입니다.'}</p>
+  {!configured&&<p className="mail-webhook"><TriangleAlert size={17} aria-hidden="true"/>Resend 웹훅 인증 키가 설정되지 않아 전달 결과를 받을 수 없습니다.</p>}
+  {failures.length>0&&<div className="mail-failures">
+   <b>실패 사유</b>
+   <dl className="member-states" aria-label="오늘의 인증번호 메일 실패 사유">
+    {failures.map(({label,count})=><div key={label}><dt>{label}</dt><dd>{messages(count)}</dd></div>)}
+   </dl>
+  </div>}
+ </section>
+}
+
+function MailLimits({usage,run}:Props){
  const {used,limit,until,pausedUntil,resetAt,manualPaused,signupUsed,signupLimit,recent}=usage
  const left=Math.max(0,limit-used)
  const signupLeft=Math.max(0,Math.min(left,signupLimit-signupUsed))
@@ -18,8 +51,8 @@ export function MailCapacity({usage,run}:Props){
  const level=!left||pausedUntil||manualPaused?'stop':percent>=80||surge||!signupLeft?'warn':'normal'
  return <section className="mail-capacity" data-level={level} aria-label="학교 메일 인증번호 발송 한도">
   <div className="row">
-   <h3>학교 메일 인증번호</h3>
-   <strong>오늘 총 {count(left)} 남음</strong>
+   <h3>학교 메일 인증번호 발송 한도</h3>
+   <strong>{count(left)} 남음</strong>
   </div>
   <progress aria-label="오늘 인증번호 발송 한도 사용률" value={Math.min(used,limit)} max={limit}/>
   <div className="row small">
@@ -69,7 +102,7 @@ function MailControl({usage,run}:Props){
  }
  return <div className="row mail-control">
   <div>
-   <b>최근 5분 발송 {count(usage.recent)}</b>
+   <b>최근 5분 한도 사용 {count(usage.recent)}</b>
    <p className="small">Turnstile 봇 차단 {turnstile?'사용 중':'미연결'}</p>
   </div>
   <button type="button" className={'btn '+(manualPaused?'main':'soft danger')} disabled={saving} onClick={toggle}>
@@ -86,10 +119,10 @@ function MailActivity({usage:{hours,blocked}}:Pick<Props,'usage'>){
   <figure className="mail-history">
    <figcaption className="row small">
     <b>최근 24시간 · 한국 시간</b>
-    <span><i className="mail-sent"/>발송 {count(sent)} <i className="mail-blocked"/>차단 {count(denied)}</span>
+    <span><i className="mail-sent"/>한도 사용 {count(sent)} <i className="mail-blocked"/>차단 {count(denied)}</span>
    </figcaption>
    {peak>0?<div className="mail-plot" aria-hidden="true">
-    {hours.map(({start,sent,blocked},i)=><div key={start} title={time(start)+'부터 발송 '+count(sent)+' · 차단 '+count(blocked)}>
+    {hours.map(({start,sent,blocked},i)=><div key={start} title={time(start)+'부터 한도 사용 '+count(sent)+' · 차단 '+count(blocked)}>
      {blocked>0&&<i className="mail-blocked" style={{height:100*blocked/peak+'%'}}/>}
      {sent>0&&<i className="mail-sent" style={{height:100*sent/peak+'%'}}/>}
      {i%6===0&&<span>{(new Date(start).getUTCHours()+9)%24}시</span>}
@@ -109,7 +142,7 @@ function MailActivity({usage:{hours,blocked}}:Pick<Props,'usage'>){
    <p className="small">자동 재시도 전의 일시 차단도 포함됩니다. 차단 횟수는 사용자 수와 다를 수 있습니다.</p>
    <table className="mail-hours">
     <caption>최근 24시간 · 한 시간 단위 (한국 시간)</caption>
-    <thead><tr><th scope="col">시작 시각</th><th scope="col">발송</th><th scope="col">차단</th></tr></thead>
+   <thead><tr><th scope="col">시작 시각</th><th scope="col">한도 사용</th><th scope="col">차단</th></tr></thead>
     <tbody>{hours.slice().reverse().map(h=><tr key={h.start}>
      <th scope="row">{time(h.start)}</th><td>{count(h.sent)}</td><td>{count(h.blocked)}</td>
     </tr>)}</tbody>

@@ -6,6 +6,12 @@ export const mailQuota=sqliteTable('auth_mail_quota',{
   bucket:text().primaryKey().notNull(), hits:integer().notNull(), expires:integer().notNull()
 },t=>[index('auth_mail_expiry').on(t.expires)])
 
+// Per-send result only. Keep provider IDs and challenge IDs as distinct keyed digests.
+export const mailDeliveries=sqliteTable('mail_deliveries',{
+ message:text().primaryKey().notNull(), challenge:text(), created:integer().notNull(),
+ outcome:integer().notNull()
+},t=>[index('delivery_time').on(t.created),index('delivery_challenge').on(t.challenge)])
+
 export const settings = sqliteTable("settings", {
   id: integer().primaryKey(), name: text().notNull(), date: text().notNull(), place: text().notNull(),
   cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),

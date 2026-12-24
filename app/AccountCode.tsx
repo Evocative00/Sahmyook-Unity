@@ -1,8 +1,10 @@
 'use client'
 import {useEffect,useState,type FormEvent} from 'react'
-import {ShieldCheck,KeyRound} from 'lucide-react'
+import {ShieldCheck,KeyRound,PencilLine,MailWarning} from 'lucide-react'
 import {Field,Note} from './Ride'
+import type {MailState} from './data'
 import type {MailChallenge} from './auth/mail-request'
+import {watchMailDelivery} from './auth/mail-delivery-status'
 
 export function waitLabel(seconds:number){
  if(seconds>=3600)return Math.ceil(seconds/3600)+'시간'
@@ -28,9 +30,19 @@ export function useRemaining(until:number){
  return Math.max(0,Math.ceil((until-now)/1000))
 }
 
-type CodeProps={
- challenge:MailChallenge
+type RecipientProps={
  address:string
+ onEdit:()=>void
+}
+export function MailRecipient({address,onEdit}:RecipientProps){
+ return <div className="mail-recipient">
+  <strong>{address}</strong>
+  <button type="button" className="link" onClick={onEdit}><PencilLine aria-hidden="true"/>주소 수정</button>
+ </div>
+}
+type CodeProps=RecipientProps&{
+ challenge:MailChallenge
+ pilot:MailState['pilot']
  cooldown:number
  confirmWait:number
  onConfirm:(code:string)=>void
@@ -38,10 +50,13 @@ type CodeProps={
  onLink:()=>void
  onCancel:()=>void
 }
-export function AccountCode({challenge,address,cooldown,confirmWait,onConfirm,onResend,onLink,onCancel}:CodeProps){
+export function AccountCode({challenge,pilot,address,cooldown,confirmWait,onConfirm,onResend,onLink,onCancel,onEdit}:CodeProps){
  const [code,setCode]=useState('')
+ const [failed,setFailed]=useState(false)
  const left=useRemaining(challenge.expires)
- const reset=challenge.request.requestType==='PASSWORD_RESET'
+ const type=challenge.request.requestType,reset=type==='PASSWORD_RESET'
+ useEffect(()=>watchMailDelivery(pilot,type,challenge.id,challenge.expires,()=>setFailed(true)),
+   [pilot,type,challenge.id,challenge.expires])
  function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   if(!left||confirmWait||!/^\d{6}$/.test(code))return
@@ -50,7 +65,13 @@ export function AccountCode({challenge,address,cooldown,confirmWait,onConfirm,on
  }
  return <form method="post" onSubmit={submit} className="stack mail-code">
   <h2>{reset?'비밀번호 재설정':'학교 이메일 인증'}</h2>
-  <p>{reset?'가입한 계정이면 아래 주소로 인증번호를 보내드려요.':'아래 주소로 보낸 인증번호를 입력해 주세요.'}<strong className="code-address">{address}</strong></p>
+  <div>
+   {failed?<div role="alert" className="mail-warning delivery-failed">
+    <MailWarning aria-hidden="true"/><div><strong>인증 메일을 전달하지 못했어요.</strong>
+     <p>Outlook에서 학교 메일 주소를 확인하고 틀린 부분을 고쳐 주세요. 주소가 맞다면 Firebase 링크를 요청해 보세요.</p></div>
+   </div>:<p>{reset?'가입한 계정이면 아래 주소로 인증번호를 보내드려요.':'아래 주소로 보낸 인증번호를 입력해 주세요.'}</p>}
+   <MailRecipient address={address} onEdit={onEdit}/>
+  </div>
   <div className="field">
    <div className="row"><label htmlFor="mail-otp">인증번호 6자리</label>
     <span role="timer" className="code-time">{left?'남은 시간 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'시간 만료'}</span>
@@ -62,16 +83,16 @@ export function AccountCode({challenge,address,cooldown,confirmWait,onConfirm,on
   </div>
   <button type="submit" className="btn main" disabled={!left||!!confirmWait||code.length!==6}><ShieldCheck/>{confirmWait?'다시 확인까지 '+waitLabel(confirmWait):'인증번호 확인'}</button>
   <div className="row">
-   <button type="button" className="link" onClick={onCancel}>{reset?'처음부터 다시 하기':'로그인으로 돌아가기'}</button>
+   <button type="button" className="link" onClick={onCancel}>로그인으로 돌아가기</button>
    <button type="button" className="link" disabled={cooldown>0} onClick={onResend}>인증번호 다시 받기{cooldown>0?' ('+waitLabel(cooldown)+')':''}</button>
   </div>
   {reset&&<p className="small">첫 로그인 전에는 번호가 오지 않을 수 있어요. 아래에서 Firebase 링크 방식으로 바꾼 뒤 재설정 메일을 요청하세요.</p>}
   <button type="button" className="btn soft" onClick={onLink}>Firebase 링크 방식으로 전환</button>
-  <Note>받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 가장 최근에 받은 번호만 사용할 수 있어요. 다른 사람과 공유하지 마세요.</Note>
+  {!failed&&<Note>받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 가장 최근에 받은 번호만 사용할 수 있어요. 다른 사람과 공유하지 마세요.</Note>}
  </form>
 }
 
-export function ChangePassword({onSave,onCancel}:{onSave:(password:string)=>void;onCancel:()=>void}){
+export function ChangePassword({address,onEdit,onSave,onCancel}:RecipientProps&{onSave:(password:string)=>void;onCancel:()=>void}){
  function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   const fields=event.currentTarget.elements
@@ -92,6 +113,7 @@ export function ChangePassword({onSave,onCancel}:{onSave:(password:string)=>void
  }
  return <form method="post" onSubmit={submit} className="stack">
   <h2>새 비밀번호 설정</h2>
+  <MailRecipient address={address} onEdit={onEdit}/>
   <p>이메일 인증을 마쳤어요. 삼육동행에서만 사용할 새 비밀번호를 입력해 주세요.</p>
   <Field label="새 비밀번호"><input name="password" type="password" autoFocus autoComplete="new-password" minLength={8} maxLength={256} placeholder="8자 이상" required onChange={e=>{e.target.setCustomValidity('');(e.target.form?.elements.namedItem('repeat') as HTMLInputElement)?.setCustomValidity('')}}/></Field>
   <Field label="새 비밀번호 확인"><input name="repeat" type="password" autoComplete="new-password" minLength={8} maxLength={256} required onChange={e=>e.target.setCustomValidity('')}/></Field>

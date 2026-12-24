@@ -59,6 +59,7 @@ test('스테이지에 남은 키를 종류별로 찾고 이름과 값을 출력�
   put(name, [
     'const MAIL_KEY = "' + dummy + '"',
     're_' + dummy,
+    'whsec_' + dummy,
     '-----BEGIN PRIVATE KEY-----' + '\\n' + dummy,
     JSON.stringify({ type: 'service_account' }),
     '//registry.npmjs.org/:_authToken=' + dummy,
@@ -66,7 +67,7 @@ test('스테이지에 남은 키를 종류별로 찾고 이름과 값을 출력�
   git('add', '--', name)
   put(name, 'already removed from working tree')
   const log = check(1)
-  for (const label of ['운영 설정값', 'Resend 키', '개인키', '서비스 계정', '패키지 인증 토큰']) {
+  for (const label of ['운영 설정값', 'Resend 키', '웹훅 서명 키', '개인키', '서비스 계정', '패키지 인증 토큰']) {
     assert.ok(log.includes(label), label)
   }
   git('add', '--', name)

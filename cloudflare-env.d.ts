@@ -22,6 +22,7 @@ declare namespace Cloudflare {
     TURNSTILE_SITE_KEY?: string;
     TURNSTILE_SECRET_KEY?: string;
     RESEND_API_KEY?: string;
+    RESEND_WEBHOOK_SECRET?: string;
     DB?: D1Database;
     PRACTICE_DB?: D1Database;
     BUCKET?: R2Bucket;

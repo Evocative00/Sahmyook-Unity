@@ -2,8 +2,8 @@ import {env} from 'cloudflare:workers'
 import {addressId} from '../mail-server'
 import {randomCode,sendNumber,issueAction,type Kind} from './deliver-mail'
 import {googleMailToken,mailCredential} from './google-mail'
+import {recordDelivery,codeLifetime as lifetime} from './delivery-server'
 
-const lifetime=5*60_000
 const maxGuesses=5
 const query=(sql:string,...args:unknown[])=>env.DB!.prepare(sql).bind(...args)
 type Purpose={project:string;kind:Kind;email:string;uid:string}
@@ -29,7 +29,9 @@ export async function startNumber(ctx:Purpose,id:string){
     id,address,student,digest,now)
  ])
  const result=await sendNumber(ctx.kind,ctx.email,env.RESEND_API_KEY!,code)
- if(result!=='accepted'){
+ // Delivery feedback is advisory. A tracking failure cannot invalidate a code or cause a resend.
+ if(env.SCHOOL_MAIL_MODE==='school')await recordDelivery(ctx.kind,id,now,result).catch(()=>{})
+ if(typeof result!=='object'||!('messageId' in result)){
   await query('DELETE FROM mail_challenges WHERE id=?',id).run()
   return typeof result==='object'?result:null
  }

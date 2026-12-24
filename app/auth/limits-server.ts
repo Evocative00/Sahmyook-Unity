@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import type {MailCapacityState} from '../data'
 import {addressId} from './mail-digest'
+import {deliveryStats} from './delivery-server'
 import type {Kind} from './deliver-mail'
 
 const day=86_400_000, hour=3_600_000
@@ -26,9 +27,13 @@ export async function recordBlock(reason:Reason){
 export async function capacityState():Promise<MailCapacityState>{
  const now=Date.now()
  const [total,pause]=await Promise.all([totalKey(),pauseKey()])
- const [rows,window]=await env.DB!.batch<Record<string,unknown>>([
-  q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*') AND expires>?",
-    temporary,total,pause,manual,resets,now),q(recentSql('?'),now)
+ // The operator's delivery report can be unavailable independently of quota controls.
+ const [[rows,window],delivery]=await Promise.all([
+  env.DB!.batch<Record<string,unknown>>([
+   q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*') AND expires>?",
+     temporary,total,pause,manual,resets,now),q(recentSql('?'),now)
+  ]),
+  deliveryStats().catch(()=>null)
  ])
  const byName=new Map((rows.results as {bucket:string;hits:number;expires:number}[]).map(row=>[row.bucket,row]))
  const count=(key:string)=>byName.get(key)?.hits??0
@@ -46,7 +51,7 @@ export async function capacityState():Promise<MailCapacityState>{
   used,limit,until:byName.get(temporary)?.expires??0,pausedUntil:byName.get(pause)?.expires??0,resetAt:nextReset(now),
   manualPaused:pauseRevision%2===1,pauseRevision,turnstile:shieldReady(),
   signupUsed:Math.max(0,used-count(resets)),signupLimit:Math.floor(limit*9/10),
-  recent:Number(window.results[0].recent),hours,blocked
+  recent:Number(window.results[0].recent),hours,blocked,delivery
  }
 }
 

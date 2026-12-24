@@ -2,6 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mailChoice,evidenceChoice} from '../app/auth/mail-choice.ts'
 
+test('학번처럼 보이는 10자리 학교 주소는 확인 대상으로 표시하되 정상 발송 경로를 유지한다',()=>{
+ for(const input of ['2024123456',' 2024123456@SYUIN.AC.KR ']){
+  for(const mode of ['signup','login','reset']){
+   const choice=mailChoice(input,mode,'school',true)
+   assert.equal(choice.address,'2024123456@syuin.ac.kr')
+   assert(choice.looksLikeStudentNumber&&choice.school&&choice.useCode)
+   const link=mailChoice(input,mode,'school',false)
+   assert(link.looksLikeStudentNumber&&!link.useCode)
+  }
+ }
+ for(const input of ['','202412345','20241234567','a2024123456','2024123456@example.test','2024123456@syuin.ac.kr.example.test'])
+  assert.equal(mailChoice(input,'signup','school',true).looksLikeStudentNumber,false)
+})
+
 test('재학생과 동문 모두 학교 주소는 가입·인증 재개·재설정에 번호를 사용한다',()=>{
  for (const mode of ['signup','login','reset']){
   for(const input of ['alum.test',' ALUM.Test@SYUIN.AC.KR ']){
