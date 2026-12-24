@@ -7,6 +7,8 @@ import {UrgentField} from './UrgentNotice'
 import {phases, won, type Dashboard} from './data'
 import {intakeChanges, missingDetails} from './operations'
 import {siteUrl} from './site.mjs'
+import {supportContact} from './support-contact'
+import './event-support.css'
 
 export function EventSettings({data,run}:{data:Dashboard;run:Run}){
  const {config:c,paymentReady}=data
@@ -14,8 +16,11 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
  const change=(key:keyof typeof c,value:string|number)=>setDraft(prev=>({...prev,[key]:value}))
  const changes=intakeChanges(c,draft)
  const missing=missingDetails(draft)
+ const contact=supportContact(draft.contact)
+ const invalidContact=contact.kind==='invalid'
+ if(invalidContact)missing.push('공개 문의처 형식')
  const opening=!!(draft.accepting||draft.funding)
- const blocked=!!(opening&&missing.length||draft.funding&&!c.funding&&paymentReady===false)
+ const blocked=!!(invalidContact||opening&&missing.length||draft.funding&&!c.funding&&paymentReady===false)
 
  function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -27,7 +32,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    '저장하면 참여자 화면에 바로 적용됩니다. 기존 연결과 수령 확인은 유지됩니다.',
    '변경 사항을 저장할까요?'
   ].join('\n')))return
-  void run('save',{...Object.fromEntries(form),rev:c.rev,cap:draft.cap,
+  void run('save',{...Object.fromEntries(form),rev:c.rev,cap:draft.cap,contact:contact.value,
    accepting:draft.accepting,funding:draft.funding,responseMinutes:Number(form.get('responseMinutes'))},
    changes.length?'접수 상태를 변경했습니다.':'행사 정보를 저장했습니다.')
  }
@@ -50,12 +55,27 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     <Field label="총회 날짜"><input name="date" type="date" required={opening} value={draft.date} onChange={e=>change('date',e.target.value)}/></Field>
     <Field label="장소"><input name="place" required={opening} maxLength={100} placeholder="행사 장소" value={draft.place} onChange={e=>change('place',e.target.value)}/></Field>
     <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/></Field>
-    <Field label="공개 문의처"><input name="contact" maxLength={100} required={opening} placeholder="운영용 이메일 또는 전화번호" value={draft.contact} onChange={e=>change('contact',e.target.value)}/></Field>
+    <Field label="후원 연결 후 학생 동의 기한 (분)">
+     <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
+     <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용하며 학생이 동의하기 전까지만 자동 해제됩니다.</span>
+    </Field>
    </div>
-   <Field label="후원 연결 후 학생 동의 기한 (분)">
-    <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
-    <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용하며 학생이 동의하기 전까지만 자동 해제됩니다.</span>
-   </Field>
+   <div className="op-contact">
+    <Field label="공개 문의처">
+     <input name="contact" maxLength={100} required={opening} placeholder="카카오톡 1:1 오픈채팅 링크 또는 운영용 연락처"
+      autoComplete="off" autoCapitalize="none" spellCheck={false} aria-invalid={invalidContact}
+      aria-describedby={invalidContact?'contact-hint contact-error':'contact-hint'}
+      value={draft.contact} onChange={e=>change('contact',e.target.value)}/>
+    </Field>
+    <p className="small" id="contact-hint">카카오톡에서 운영용 1:1 오픈채팅방의 공개 참여 링크를 복사해 붙여 넣으세요. 링크 없이 이메일, 전화번호 또는 안내 문구만 등록해도 됩니다.</p>
+    {invalidContact?<p id="contact-error" role="alert" className="error">문의처 형식을 확인하세요. 링크는 https://open.kakao.com/o/s로 시작하는 참여 주소만 가능해요. 주소 끝의 물음표나 #부터 뒤의 내용은 지워 주세요.</p>
+     :contact.kind!=='empty'&&<div className="op-contact-preview">
+      <strong>공개 미리보기</strong>
+      {contact.kind==='chat'?<a className="link" href={contact.href} target="_blank" rel="noopener noreferrer">1:1 오픈채팅 확인하기 (새 창)</a>
+       :contact.href?<a className="link" href={contact.href}>{contact.value}</a>:<span>{contact.value}</span>}
+     </div>}
+    <p className="small">저장하면 누구나 볼 수 있어요. 개인 연락처나 인증 정보는 입력하지 마세요.{contact.kind==='chat'&&' 미리보기에서 운영진의 1:1 채팅방이 맞는지 확인하세요.'}</p>
+   </div>
   </section>
   <details className="box op-publish">
    <summary>행사명 · 홈 화면 단계 · 공지 및 공유 설정{c.urgent?' (긴급 공지 게시 중)':''}</summary>

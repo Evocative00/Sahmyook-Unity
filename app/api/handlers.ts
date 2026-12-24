@@ -11,6 +11,8 @@ import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
 import {fundingSummary} from '../funding-summary'
+import {publicFunding} from '../public-funding'
+import {supportContact} from '../support-contact'
 import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
 
 import {practiceAction,practiceIdentity,type PracticeRole} from './practice-server'
@@ -114,9 +116,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   const path=paths(r)[integer(Number(query.get('n')),0,1)];check(path,'증빙이 없습니다.',404)
   return await imageResponse(path)
  }
- await settleDeadlines()
+ if(await settleDeadlines()&&!practice)publicFunding.clear()
  const serverNow=Date.now(),config=await settings()
- const {stats,fundingBoard}=await fundingSummary()
+ const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
+ const {stats,fundingBoard}=await (reusable?publicFunding.read(fundingSummary):fundingSummary())
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
  let disputes:Record<string,unknown>[]|undefined
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
@@ -237,7 +240,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   }else await sql('DELETE FROM alerts').run()
   return json({ok:true})
  }
- await settleDeadlines()
+ if(await settleDeadlines()&&!practice)publicFunding.clear()
  if(['startDispute','answerDispute','finishDispute'].includes(a))return await disputeAction(b,user,admin)
  if(a==='readNotices'){
   check(user,'개인 내역을 먼저 불러오세요.',401)
@@ -252,6 +255,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
  if(a==='save'){
   requireAdmin()
   const date=str(b.date,10,false),name=str(b.name,70),place=str(b.place,100,false),contact=str(b.contact,100,false)
+  check(supportContact(contact).kind!=='invalid','공개 문의처를 확인하세요. 카카오톡 1:1 오픈채팅 참여 링크, 이메일, 전화번호 또는 안내 문구를 입력해 주세요.')
   const cap=integer(b.cap),rev=integer(b.rev,0,1e8),open=integer(b.accepting,0,1),fund=integer(b.funding,0,1)
   check(!date||(/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date),'총회 날짜를 확인해 주세요.')
   check(!(open||fund)||(date&&place&&contact&&cap),'접수 시작 전 날짜, 장소, 한도, 문의처를 입력해 주세요.')

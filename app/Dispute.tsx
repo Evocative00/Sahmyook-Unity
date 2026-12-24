@@ -8,6 +8,7 @@ import {
 } from './data'
 import {koreaStamp} from './ledger'
 import type {Run} from './Ride'
+import {Support} from './Support'
 import './dispute.css'
 
 export function ReportForm({r,run}:{r:RecordView;run:Run}){
@@ -154,6 +155,6 @@ export function MyDisputes({data,run}:{data:Dashboard;run:Run}){
     {!!closed.length&&<details><summary>처리 완료 {closed.length}건</summary>
       {closed.map(c=><Case c={c} key={c.id} run={run}/>)}
     </details>}
-    {data.config.contact&&<div className="small dr-contact">운영 문의　{data.config.contact}</div>}
+    {data.config.contact&&<div className="small dr-contact"><Support contact={data.config.contact} mode="link"/></div>}
   </section>
 }

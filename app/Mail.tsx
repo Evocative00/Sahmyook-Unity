@@ -12,6 +12,7 @@ import {useMailGuard} from './MailGuard'
 import {participantUrl} from './site.mjs'
 import {reasonLabels,type ReviewReason} from './suwings-reasons'
 import {failureLabels} from './enrollment-feedback'
+import {Support} from './Support'
 import './login.css'
 import './member-admin.css'
 
@@ -300,12 +301,13 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
   <p>로그인은 현재 탭에서 최대 12시간 유지돼요. 공용 기기를 사용했다면 마이페이지에서 로그아웃하세요.</p>
   <a className="btn main" href="#me">마이페이지 보기</a>
   {!done&&<a className="btn soft" href="#verify">{d.mail.school?'학적·동문 증빙 확인하기':'동문 증빙 확인하기'}</a>}
- </section>:<Enrollment data={d} run={run}/>
+ </section>:<div className="stack"><Enrollment data={d} run={run}/><Support contact={d.config.contact}/></div>
  return <div className="stack">
   <section className="box stack verify">
    <div className="mail-emblem"><MailCheck/></div>
    {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login+':'+d.mail.pilot} apiKey={d.mail.apiKey} open={d.mail.open} pilot={d.mail.pilot} login={login} run={run}/>:<><h2>지금은 로그인과 회원가입을 이용할 수 없어요</h2><p>운영자가 계정 서비스를 준비하고 있어요.</p></>}
   </section>
+  <Support contact={d.config.contact}/>
   <GuestEntry/>
   <section className="box guide">
    <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 학교 메일이나 개인 메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 제출하면 운영자가 확인합니다. 인증된 동문이 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않습니다. 인증하지 않아도 후원할 수 있어요.</p></details>
@@ -313,7 +315,6 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
    <details><summary>다른 기기에서도 확인할 수 있나요?</summary><p>가입한 이메일과 삼육동행 비밀번호로 <a href="#login">로그인</a>하면 회원 내역을 확인할 수 있습니다. 로그인은 현재 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 마이페이지의 로그아웃을 이용하세요. 비회원 내역은 별도 조회키로 관리합니다.</p></details>
    <details><summary>재학 인증이 꼭 필요한가요?</summary><p>교통비 신청과 택시 동행에는 학교 메일 인증과 수윙스 재학 확인이 필요합니다. 학적정보조회 → 학적기본 탭에서 학적상태가 ‘재학’인 학생만 참여할 수 있어요. 후원은 가입이나 인증 없이 할 수 있어요.</p></details>
    <details><summary>인증 정보는 어떻게 관리되나요?</summary><p>삼육동행은 이메일과 학번 또는 학위번호의 변환값, 회원 인증 상태를 기록합니다. 수윙스 화면에서 학번과 학적상태 두 칸만 기기에서 잘라 제출합니다. 자동 승인 시 이미지를 저장하지 않습니다. 동문 졸업 증빙과 판독이 어려운 학생 증빙은 운영자만 확인하고 검토 후 삭제합니다. 행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요.</p></details>
-   <Note>운영 문의　{d.config.contact||'행사 전 공지 예정'}</Note>
   </section>
  </div>
 }

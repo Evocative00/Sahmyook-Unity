@@ -26,6 +26,7 @@ export async function settleDeadlines(){
   sql("UPDATE requests SET state='ready',donor=NULL,sender=NULL,cheer=NULL,email=NULL,expiresAt=NULL,changed=?,rev=rev+1 WHERE "+overdue,now,now),
   ...sources.map(({table,alias:t})=>sql(insert+t+".id,'reminder',"+t+".amount,?,r.student,"+t+".donor FROM "+table+" WHERE "+open(t)+" AND "+t+".expiresAt>? AND "+t+".expiresAt<=? AND NOT "+warned(t),now,now,soon))
  ])
+ return true
 }
 
 export function matchNotice(id:string){
