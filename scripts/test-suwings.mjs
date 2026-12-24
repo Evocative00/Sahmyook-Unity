@@ -40,6 +40,40 @@ function screen({left=36,top=118,width=520,mode='clear',privateShade=38}={}){
  return {w,h,d}
 }
 const extract=({d,w,h})=>extractSuwings(d,w,h)
+function frame(src,right,top,left=0){
+ const w=right-left,h=src.h-top,d=new Uint8ClampedArray(w*h*4)
+ for(let i=0;i<h;i++){
+  const pos=((i+top)*src.w+left)*4
+  d.set(src.d.subarray(pos,pos+w*4),i*w*4)
+ }
+ return {w,h,d}
+}
+test('오른쪽 여백 또는 윗선만 잘렸을 때도 온전한 표와 같은 두 칸만 추출한다',()=>{
+ for(const width of [480,520,740]){
+  const src=screen({width}),end=36+width*1.5,full=extract(src)
+  for(const [right,top] of [[end,0],[end+20,0],[src.w,118],[end,118]]){
+   const crop=extract(frame(src,right,top))
+   // A change in the y origin can round a bilinear sample by one level.
+   assert.ok(crop.every((v,i)=>Math.abs(v-full[i])<=1))
+   assert.deepEqual(inspectSuwings(crop),{state:'approved',number})
+  }
+ }
+})
+test('잘린 표에서도 휴학·불명확한 상태·잘린 값과 학적변동상태 단독 화면은 승인하지 않는다',()=>{
+ const src=screen({mode:'inactive'}),end=36+520*1.5
+ for(const [right,top] of [[end,0],[src.w,118],[end,118]]){
+  const crop=extract(frame(src,right,top))
+  assert.equal(inspectSuwings(crop).state,'ineligible')
+ }
+ const unclear=screen({mode:'unclear',width:480})
+ assert.equal(inspectSuwings(extract(frame(unclear,36+480*1.5,118))).state,'review')
+ assert.throws(()=>extract(frame(src,end-12,0)),/수윙스/)
+ assert.throws(()=>extract(frame(src,src.w,118,end)),/수윙스/)
+ const longLabel=frame(screen(),end,118)
+ // Ink continuing past the four-character label can never be discarded.
+ for(let j=409;j<430;j++)longLabel.d.fill(30,(j*end+266)*4,(j*end+301)*4)
+ assert.throws(()=>extract(longLabel),/수윙스/)
+})
 test('다른 글꼴로 표시된 학번과 재학을 판독하고 비슷한 다른 단어를 승인하지 않는다',()=>{
  for(const [a,b] of [[10,4],[28,10],[46,22],[84,32]]){
   const crop=fixture(number,'clear',0,{labels:marksExtra[a],digits:digitsExtra[b]})

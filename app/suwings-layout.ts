@@ -14,7 +14,7 @@ export function extractSuwings(data:Uint8ClampedArray,w:number,h:number){
   const i=(y*w+x)*4
   return data[i]<115&&data[i+2]-data[i]>36&&data[i+1]>data[i]+14
  }
- function rows(x:number,y:number,width:number,contrast:number){
+ function rows(x:number,y:number,width:number,contrast:number,tightRight:boolean){
   const col=x+Math.round(width*.82),rowHeight=width/7.94
   const out:Row[]=[]
   for(let i=y;i<Math.min(h,y+rowHeight*7.2);i++){
@@ -25,26 +25,46 @@ export function extractSuwings(data:Uint8ClampedArray,w:number,h:number){
   }
   if(out.length!==7||out.some((row,k)=>row.end-row.start<rowHeight*.68||row.end-row.start>rowHeight*1.12||
     Math.abs(row.start-y-k*rowHeight)>rowHeight*.25))return null
-  // The cells below and right establish that this is the first column,
-  // not the adjacent 학적변동상태 field. The second field's value is never read.
+  // Never read the neighboring value. Require its blue label background
+  // unless the image ends immediately after the complete first column.
   for(const row of [out[0],out[6]]){
    const cy=Math.floor((row.start+row.end)/2)
-   if(!blue(x+Math.floor(width*1.56),row.start+2)||blue(x+Math.floor(width*1.04),cy))return null
+   if((!tightRight&&!blue(x+Math.floor(width*1.56),row.start+2))||blue(x+Math.floor(width*1.04),cy))return null
   }
   return out
  }
+ // When a border is missing, check BOTH label widths on the source
+ // before sampling. A long 학적변동상태 must not be clipped to four letters.
+ function completeLabel(row:Row,x:number,width:number,short:boolean){
+  let left=width,right=-1
+  for(let y=row.start+1;y<row.end-1;y++){
+   for(let dx=Math.floor(width*.02);dx<width*.8;dx++){
+    const i=((y*w)+x+dx)*4
+    if(data[i+1]<150){left=Math.min(left,dx);right=Math.max(right,dx)}
+   }
+  }
+  const span=(right-left+1)/width
+  return left>=.035*width&&right<.415*width&&
+   (short ? span>=.07&&span<=.16 : span>=.17&&span<=.29)
+ }
+ let fallback:Uint8Array|undefined
  function crop(x:number,y:number,width:number){
-  if(width<126||width>1000||x+width*1.59>=w||y+width*.87>=h)return
+  if(width<126||width>1000||x+width*1.5>w||y+width*.87>=h)return
+  const tightRight=x+width*1.59>=w
+  if(tightRight&&fallback)return
   let top=y
   while(top>0&&blue(x+Math.floor(width*.82),top-1)&&top>y-width*.04)top--
   let found=false
   for(let i=Math.max(0,top-Math.ceil(width*.04));i<top;i++)
    if(rule(x+Math.floor(width*.6),i)&&rule(x+Math.floor(width*1.18),i)){found=true;break}
-  if(!found)return
+  // Only relax the top rule if the very top of the image cuts it off.
+  if(!found&&(fallback||top>Math.ceil(width*.02)))return
   // Retry only the separator search. Both passes must satisfy the same
   // seven-row geometry and the same OCR tests.
-  const grid=rows(x,top,width,21)??rows(x,top,width,24)
+  const grid=rows(x,top,width,21,tightRight)??rows(x,top,width,24,tightRight)
   if(!grid)return
+  const clipped=tightRight||!found
+  if(clipped&&(!completeLabel(grid[0],x,width,true)||!completeLabel(grid[6],x,width,false)))return
   const pixels=new Uint8Array(320*224).fill(255)
   function field(row:Row,label:boolean,cy:number){
    const left=Math.round(x+width*(label ? .035:1.026))
@@ -72,6 +92,8 @@ export function extractSuwings(data:Uint8ClampedArray,w:number,h:number){
   }
   field(grid[0],true,24);field(grid[0],false,80)
   field(grid[6],true,136);field(grid[6],false,192)
+  // An existing fully anchored match always wins, even if it appears later.
+  if(clipped){fallback=pixels;return}
   return pixels
  }
  for(let y=1;y<h-100;y++){
@@ -85,5 +107,6 @@ export function extractSuwings(data:Uint8ClampedArray,w:number,h:number){
    if(result)return result
   }
  }
+ if(fallback)return fallback
  throw retry()
 }

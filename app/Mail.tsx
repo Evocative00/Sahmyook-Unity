@@ -11,6 +11,7 @@ import {MailNotSentError,MailRequestError,requestPilot,requestSchoolCode,type Ma
 import {useMailGuard} from './MailGuard'
 import {participantUrl} from './site.mjs'
 import {reasonLabels,type ReviewReason} from './suwings-reasons'
+import {failureLabels} from './enrollment-feedback'
 import './login.css'
 import './member-admin.css'
 
@@ -322,7 +323,7 @@ export function MailManager({data:d,run}:Props){
  if(!m)return null
  const base=participantUrl()
  const count=(n?:number)=>n===undefined?'—':n.toLocaleString('ko-KR')+'명'
- const {breakdown,reviewReasons}=d.enrollment
+ const {breakdown,reviewReasons,feedback}=d.enrollment
  const reasons=(Object.keys(reasonLabels) as ReviewReason[])
   .map(key=>({key,label:reasonLabels[key],total:reviewReasons?.[key]??0}))
   .filter(r=>r.total>0).sort((a,b)=>b.total-a.total)
@@ -350,6 +351,19 @@ export function MailManager({data:d,run}:Props){
    <div><dt>재제출 요청</dt><dd>{count(breakdown.rejected)}</dd></div>
    {breakdown.legacy>0&&<div><dt>이전 방식 인증</dt><dd>{count(breakdown.legacy)}</dd></div>}
   </dl>}
+  {feedback&&<details>
+   <summary>오늘 재학 인증 오류<span className="small">
+    감지 {feedback.reduce((n,f)=>n+f.failures,0).toLocaleString('ko-KR')}건 · 신고 {feedback.reduce((n,f)=>n+f.reports,0).toLocaleString('ko-KR')}건
+   </span></summary>
+   <table className="member-feedback" aria-label="오늘 재학 인증 오류 유형별 발생 및 신고 건수">
+    <thead><tr><th scope="col">유형</th><th scope="col">자동 감지</th><th scope="col">직접 신고</th></tr></thead>
+    <tbody>{feedback.map(({reason,failures,reports})=><tr key={reason}>
+     <th scope="row">{failureLabels[reason]}</th>
+     <td>{failures.toLocaleString('ko-KR')}</td><td>{reports.toLocaleString('ko-KR')}</td>
+    </tr>)}</tbody>
+   </table>
+   <p className="small">한국 시간 자정부터 수신한 건수예요. 같은 문제가 양쪽에 잡힐 수 있고, 반복 전송은 제한됩니다. 신고에는 사진과 연락처가 없으며 수동 검토는 별도로 접수됩니다.</p>
+  </details>}
   {requests===0&&breakdown&&breakdown.manual>0&&<p className="small">기존 수동 승인 건에는 판독 사유 기록이 없습니다. 새로 접수되는 수윙스 검토 요청부터 사유별 건수를 표시합니다.</p>}
   {requests>0&&<details>
    <summary>수윙스 수동 검토 사유<span className="small">누적 {requests.toLocaleString('ko-KR')}건</span></summary>

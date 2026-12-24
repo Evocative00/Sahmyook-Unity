@@ -14,6 +14,8 @@ import {fundingSummary} from '../funding-summary'
 import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
 
 import {practiceAction,practiceIdentity,type PracticeRole} from './practice-server'
+import {failureLabels} from '../enrollment-feedback'
+import {feedbackToday,recordFeedback} from '../enrollment-feedback-server'
 type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number}
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
@@ -163,6 +165,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
  const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
+ if(operator&&!practice)enrollment.feedback=await feedbackToday(serverNow).catch(()=>undefined)
  // The alternate workers.dev origin intentionally has no OTP endpoint.
  if(mail.pilot==='school'&&new URL(req.url).protocol==='https:'&&new URL(req.url).origin!==new URL(publicSiteUrl).origin)delete mail.pilot
  // Pre-version tabs poll this endpoint but cannot load a new form via JSON.
@@ -212,6 +215,15 @@ export async function performAction(req:Request,practice?:PracticeRole){
  if(['save','issue','revoke','reconcile','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
  if(a.startsWith('mail'))return await mailAction(b,admin)
+ if(a==='enrollmentFeedback'){
+  check(user&&!practice&&req.headers.has('x-ride-session'),'학교 이메일로 먼저 로그인해 주세요.',403)
+  check(b.action===a&&Object.keys(b).length===3&&typeof b.report==='boolean'&&
+   typeof b.reason==='string'&&Object.hasOwn(failureLabels,b.reason),'오류 유형을 확인해 주세요.')
+  check(await sql('SELECT 1 FROM student_mail WHERE student=? AND school=1 AND account IS NOT NULL',user).first(),
+   '학교 이메일 확인이 필요해요.',403)
+  check(await recordFeedback(user,b.reason,b.report,now),'잠시 후 다시 시도해 주세요.',429)
+  return json({ok:true})
+ }
  if(a.startsWith('enroll')){
   if(a==='enroll')check(req.headers.has('x-ride-session'),'이메일로 먼저 로그인해 주세요.',403)
   return await enrollAction(b,user,admin,()=>notify('enroll'))

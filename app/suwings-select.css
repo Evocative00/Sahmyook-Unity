@@ -1,0 +1,17 @@
+.su-select{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.su-points,.su-adjust{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.su-adjust{grid-template-columns:repeat(6,minmax(0,1fr))}
+.su-points button,.su-adjust button{display:grid;place-items:center;min-height:44px;border-radius:10px;background:var(--light);font-size:.875rem;font-weight:600;padding:4px}
+.su-points [aria-pressed=true]{background:var(--green);color:white}
+.su-points button:disabled,.su-adjust button:disabled{cursor:default}
+.su-window{overflow:auto;max-height:min(46vh,420px);border:1px solid var(--line);border-radius:10px;direction:ltr}
+.su-window:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.su-image{display:block;position:relative;cursor:crosshair;user-select:none;overflow:hidden}
+.su-image img{display:block;width:100%;height:auto;pointer-events:none}
+.su-strip,.su-dot{position:absolute;display:block;pointer-events:none}
+.su-strip{outline:1.5px solid #147254;background:#00f99b1c}
+.su-dot{border-radius:50%;width:10px;height:10px;background:#1b64da;border:2px solid white;box-shadow:0 0 0 1px #123a73;transform:translate(-50%,-50%)}
+.su-dot.chosen{background:#eb5000;box-shadow:0 0 0 1px #8c3208}
+.su-select .agree{align-items:flex-start}
+.su-select .agree input{flex-shrink:0;margin-top:3px}
+@media(max-width:375px){.su-adjust{gap:3px}.su-points button{font-size:.8125rem}}

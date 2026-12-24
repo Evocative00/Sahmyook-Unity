@@ -67,7 +67,7 @@ const admin = 'organizer';
         return enrollment;
     }
     function checkMemberPrivacy(enrollment) {
-        for (const field of ['approvedStudents', 'approvedAlumni', 'queue', 'breakdown', 'reviewReasons', 'reason']) {
+        for (const field of ['approvedStudents', 'approvedAlumni', 'queue', 'breakdown', 'reviewReasons', 'reason', 'feedback']) {
             assert.equal(Object.hasOwn(enrollment, field), false, 'Operator-only enrollment field: ' + field);
         }
     }
@@ -144,6 +144,25 @@ const admin = 'organizer';
     assert.equal(updated.enrollment.format, 'suwings-v1');
     assert.equal(updated.config.urgent, '');
     const clear = { ...proof, suwings: fixture().toString('base64') };
+    const feedback = { reason: 'layout', report: false };
+    await send('stranger', 'enrollmentFeedback', feedback, 403);
+    await send('stu', 'enrollmentFeedback', { ...feedback, number: proof.number }, 400);
+    await send('stu', 'enrollmentFeedback', { ...feedback, reason: 'unknown' }, 400);
+    await send('stu', 'enrollmentFeedback', { ...feedback, report: 'false' }, 400);
+    await send('stu', 'enrollmentFeedback', feedback);
+    await send('phone', 'enrollmentFeedback', { ...feedback, report: true });
+    const feedbackRows = async () => (await org()).enrollment.feedback;
+    const rowsToday = await feedbackRows();
+    assert.equal(rowsToday.length, 6);
+    assert.deepEqual(rowsToday.find(row => row.reason === 'layout'), { reason: 'layout', failures: 1, reports: 1 });
+    checkMemberPrivacy((await send('stu')).enrollment);
+    checkMemberPrivacy((await send('')).enrollment);
+    await send('stu', 'enrollmentFeedback', { ...feedback, report: true });
+    await send('phone', 'enrollmentFeedback', { ...feedback, report: true }, 429);
+    for (let i = 0; i < 5; i++) await send('stu', 'enrollmentFeedback', { reason: 'file', report: false });
+    await send('phone', 'enrollmentFeedback', feedback, 429);
+    assert.deepEqual((await feedbackRows()).find(row => row.reason === 'layout'), { reason: 'layout', failures: 1, reports: 2 });
+    console.log('재학 인증 오류 통계, 관리자만 조회, 계정별 신고 한도 및 세션 유지 통과');
     assert.match((await send('stu','enroll',{ ...clear, format: 'obsolete' },400)).error,/새로고침/);
     assert.equal((await (await mf.getR2Bucket('BUCKET')).list({prefix:'enrollment/'})).objects.length,0);
     await send('stu', 'enroll', { ...clear, consent: false }, 400);
@@ -242,6 +261,7 @@ const admin = 'organizer';
         const joined = await send('grad');
         assert(joined.mail.verified);
         assert.equal(joined.mail.school, false);
+        await send('grad', 'enrollmentFeedback', feedback, 403);
         assert.equal((await send('stu')).mail.school, true);
         const number = String(++nextNumber);
         const capture = { number, suwings: fixture(number).toString('base64'), consent: true };
@@ -999,6 +1019,39 @@ const admin = 'organizer';
         return done.received;
     }
     const fullGift = await checkPhasedIntake();
+    // A user-selected pair must never grant student privileges on submission.
+    await send('select', 'mailConfirm', auth('select'));
+    const pickedNumber = '2024999933';
+    const picked = { number: pickedNumber, format: 'suwings-selected-v1', kind: 'student', consent: true,
+        manualSelection: true, cellsOnly: true, suwings: fixture(pickedNumber).toString('base64') };
+    await send('select','enroll',{ ...picked, format: 'suwings-v1' },400);
+    await send('select','enroll',{ ...picked, manualSelection: false },400);
+    await send('select','enroll',{ ...picked, cellsOnly: false },400);
+    await send('select','enroll',{ ...picked, number: '2024999931' },400);
+    await send('select','enroll',{ ...picked, suwings: fixture(pickedNumber,'portal').toString('base64') },400);
+    await send('select','enroll',{ ...picked, suwings: fixture(pickedNumber,'inactive').toString('base64') },403);
+    // Unrecognized but visible cells are reviewable only with the explicit pathway.
+    const shifted = fixture(pickedNumber);
+    for(let y=10;y<38;y++)shifted.fill(30,y*320+153,y*320+178);
+    const shiftedCells = shifted.toString('base64');
+    await send('select','enroll',{ ...picked, manualSelection:false, format:'suwings-v1', suwings:shiftedCells },400);
+    assert.equal((await send('select','enroll',{ ...picked, suwings:shiftedCells })).state,'pending');
+    const retrySelected = (await org()).enrollment.queue.find(r => r.reason === 'position');
+    await send(admin, 'enrollReject', { id:retrySelected.id, note:'숫자가 잘려 다시 보내 주세요.' });
+    assert.equal((await send('select','enroll',{ ...picked, approved: true })).state,'pending');
+    const selectedRow = (await org()).enrollment.queue.find(r => r.reason === 'position');
+    assert(selectedRow && selectedRow.state === 'pending');
+    await send('select','enroll',picked,409);
+    assert.equal(await evidence('select',selectedRow.id),403);
+    assert.equal(await evidence(admin,selectedRow.id),200);
+    const direct = { id:selectedRow.id, number:pickedNumber, academicStatus:'재학' };
+    await send('select','enrollApprove',direct,403);
+    await send(admin,'enrollApprove',{ ...direct, academicStatus:'휴학' },400);
+    await send(admin,'enrollApprove',{ ...direct, number:'2024999931' },400);
+    await send(admin,'enrollApprove',direct);
+    assert.equal((await send('select')).enrollment.state,'approved');
+    assert(!(await org()).enrollment.queue.some(r=>r.id===selectedRow.id));
+    console.log('직접 선택은 검토 대기, 학번과 재학 대조, 중복 신청 방지 및 검토 후 삭제 통과');
     await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
     await send('closedNew', 'mailConfirm', auth('u3'), 403);
     assert((await send('')).mail.apiKey);
