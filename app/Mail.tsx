@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen,UserRoundPlus} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
-import {resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
+import {photoNotice,resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
 import {MailCapacity} from './MailCapacity'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
@@ -316,7 +316,7 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
    <details><summary>학교 메일은 어디서 만드나요?</summary><p>SU-WINGs의 학생 서비스에서 기타 → 오피스365를 찾아 가입한 뒤 <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer">Outlook</a>에서 메일을 확인하세요.</p></details>
    <details><summary>다른 기기에서도 확인할 수 있나요?</summary><p>가입한 이메일과 삼육동행 비밀번호로 <a href="#login">로그인</a>하면 회원 내역을 확인할 수 있습니다. 로그인은 현재 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 마이페이지의 로그아웃을 이용하세요. 비회원 내역은 별도 조회키로 관리합니다.</p></details>
    <details><summary>재학 인증이 꼭 필요한가요?</summary><p>교통비 신청과 택시 동행에는 학교 메일 인증과 수윙스 재학 확인이 필요합니다. 학적정보조회 → 학적기본 탭에서 학적상태가 ‘재학’인 학생만 참여할 수 있어요. 후원은 가입이나 인증 없이 할 수 있어요.</p></details>
-   <details><summary>인증 정보는 어떻게 관리되나요?</summary><p>삼육동행은 이메일과 학번 또는 학위번호의 변환값, 회원 인증 상태를 기록합니다. 수윙스 화면에서 학번과 학적상태 두 칸만 기기에서 잘라 제출합니다. 자동 승인 시 이미지를 저장하지 않습니다. 동문 졸업 증빙과 판독이 어려운 학생 증빙은 운영자만 확인하고 검토 후 삭제합니다. 행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요.</p></details>
+   <details><summary>인증 정보는 어떻게 관리되나요?</summary><p>삼육동행은 이메일과 학번 또는 학위번호의 변환값, 회원 인증 상태를 기록합니다. 수윙스 화면에서 학번과 학적상태 두 칸만 기기에서 잘라 제출합니다. 자동 승인 시 이미지를 저장하지 않습니다.</p><p>동문 졸업 증빙과 판독이 어려운 학생 증빙만 검토를 위해 제출합니다. {photoNotice}</p><p>행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요.</p></details>
   </section>
  </div>
 }

@@ -2,12 +2,13 @@
 
 import {
   ArrowUpRight, CarTaxiFront, ChevronRight, CircleAlert, ClipboardCheck,
-  Clock3, FileSpreadsheet, GraduationCap, HandHeart, ReceiptText, Settings2, Timer
+  Clock3, FileSpreadsheet, GraduationCap, HandHeart, ReceiptText, Settings2, Timer, Trash2
 } from 'lucide-react'
-import {inReview, matchStatus, missingDetails} from './operations'
+import {inReview, matchStatus, missingDetails, proofSize} from './operations'
 import {canCloseUnconfirmed} from './unresponsive'
 import {participantUrl} from './site.mjs'
-import {phases, won, type Dashboard, type Phase} from './data'
+import {phases, won, type Dashboard, type Phase, type ProofStorage} from './data'
+import type {Run} from './Ride'
 import {ledger, totals} from './ledger'
 import './operations-home.css'
 
@@ -16,9 +17,36 @@ const koreaTime = new Intl.DateTimeFormat('ko-KR', {
   hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
 })
 
-type Props = {data:Dashboard; go:(tab:string, filter?:string)=>void; practiceAvailable?:boolean}
+type Props = {data:Dashboard; go:(tab:string, filter?:string)=>void; run:Run; practiceAvailable?:boolean}
 
-export function OperationsHome({data, go, practiceAvailable}:Props){
+function ProofStatus({storage,run}:{storage:ProofStorage;run:Run}){
+  const {r2,d1Bytes,d1Limit,d1Count,reviewPending,retryPending}=storage
+  const usage=proofSize(d1Bytes)+' / '+proofSize(d1Limit)
+  return <section className="box op-proofs">
+    <div className="row">
+      <h2>비공개 증빙 사진</h2>
+      <span className="op-stage">{r2?'R2 우선 저장':'D1 임시 저장'}</span>
+    </div>
+    <div className="row">
+      <div className="op-proof-counts">
+        <span>검토 대기 <b>{reviewPending}건</b></span>
+        <span data-retry={retryPending>0}>삭제 재시도 <b>{retryPending}건</b></span>
+      </div>
+      {retryPending>0&&<button className="btn soft" type="button" onClick={()=>run('retryProofCleanup',{},'남은 사진 삭제를 재시도했습니다.')}>
+        <Trash2 aria-hidden="true"/>사진 삭제 재시도
+      </button>}
+    </div>
+    <p className="small">회원 인증과 영수증을 합산한 건수입니다. 검토 완료·신청 취소 즉시 삭제를 시도하고, 남은 건은 매시간 나누어 다시 처리합니다.</p>
+    <div className="row small">
+      <span>D1 {r2?'예비 ':''}저장 공간 · 사진 {d1Count}장</span>
+      <b>{usage}</b>
+    </div>
+    <meter aria-label="D1 사진 저장 공간 사용량" aria-valuetext={usage} value={d1Bytes} max={d1Limit}/>
+    <p className="small">{r2&&'R2에 저장할 수 없을 때는 D1을 사용합니다. '}D1 사용량은 사진 한 장당 최소 4 KiB로 계산합니다.</p>
+  </section>
+}
+
+export function OperationsHome({data, go, run, practiceAvailable}:Props){
   const {config, serverNow, queue, enrollment, taxi} = data
   const summary = totals(queue.map(ledger))
   const taxiCount = queue.filter(r=>r.settlement).length
@@ -37,7 +65,9 @@ export function OperationsHome({data, go, practiceAvailable}:Props){
     {label:'학생 동의 기한 5분 이내',count:matches.filter(p=>matchStatus(p,serverNow).soon).length,icon:Timer,tab:'review',filter:'soon',tone:'warn'},
     {label:'송금·수령 대기 30분 경과',count:matches.filter(p=>matchStatus(p,serverNow).late).length,icon:Clock3,tab:'review',filter:'late',tone:'warn'},
     {label:'영수증 추가 확인',count:queue.filter(r=>r.risk?.length).length,icon:ReceiptText,tab:'review',filter:'risk'},
-    {label:'회원 인증 추가 확인',count:enrollment.queue?.length,icon:GraduationCap,tab:'mail'},
+    {label:'회원 인증 추가 확인',count:enrollment.queue?.filter(r=>r.state==='pending').length,icon:GraduationCap,tab:'mail'},
+    {label:'영수증 삭제 재시도',count:queue.filter(r=>inReview(r,'cleanup',serverNow)).length,icon:Trash2,tab:'review',filter:'cleanup',tone:'warn'},
+    {label:'인증 사진 삭제 재시도',count:enrollment.queue?.filter(r=>r.state!=='pending').length,icon:Trash2,tab:'mail',tone:'warn'},
     {label:'신고 종결 검토 가능',count:data.disputes?.filter(c=>c.state==='review'&&c.studentAnswer===c.donorAnswer&&['none','paid'].includes(c.studentAnswer)).length,icon:ClipboardCheck,tab:'disputes',filter:'ready'},
     {label:'검토 후 24시간 무응답',count:data.disputes?.filter(c=>canCloseUnconfirmed(c,serverNow)).length,icon:Clock3,tab:'disputes',filter:'unanswered',tone:'warn'},
     {label:'정산 미대조',count:summary.unchecked,icon:ClipboardCheck,tab:'settle',filter:'unchecked'}
@@ -141,5 +171,6 @@ export function OperationsHome({data, go, practiceAvailable}:Props){
         <button type="button" className="btn main" onClick={()=>go('settle','')}><FileSpreadsheet aria-hidden="true"/>정산 관리·엑셀 다운로드</button>
       </div>
     </section>
+    {data.proofStorage&&<ProofStatus storage={data.proofStorage} run={run}/>}
   </div>
 }

@@ -465,7 +465,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    catch(e){fail((e as Error).message);return}
   }
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
-  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string}
+  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;cleanupPending?:boolean}
   if(!res.ok){fail(j.error||'요청을 처리하지 못했습니다.');await sync();return}
   if(['send','receive','report','releaseUnopened'].includes(action)&&typeof values.id==='string'&&typeof values.rev==='number'){
    stopPayment(values.id,values.rev)
@@ -495,6 +495,10 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
     const giving=document.getElementById('my-giving')
     giving?.focus({preventScroll:true});giving?.scrollIntoView({block:'start'})
    })
+  }
+  if(j.cleanupPending){
+   const retry=['retryProofCleanup','cleanup','enrollClean'].includes(action)
+   message=(retry?'':message+' ')+'아직 삭제되지 않은 사진이 있어 매시간 다시 시도합니다.'
   }
   notify(action==='enroll'&&j.state==='approved'?'재학 인증을 마쳤습니다.':action==='enroll'&&values.kind!=='alumni'&&j.state==='pending'?'글자를 읽기 어려워 운영자에게 검토를 요청했습니다.':message)
   if(go){

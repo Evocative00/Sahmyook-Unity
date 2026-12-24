@@ -119,7 +119,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  const flagged=d.queue.filter(r=>r.risk?.length).length
  const tabs:[string,string,number?][]=[
   ['overview','운영 현황'],['review','신청·후원',pending],['disputes','신고 관리',cases],['settle','정산 관리',checks.unchecked],
-  ['mail','회원 인증',exceptions],['taxi','택시 동행'],
+  ['mail','회원 인증',d.enrollment.queue?.filter(r=>r.state==='pending').length],['taxi','택시 동행'],
   ['settings','행사 설정'],['end','마감 관리']
  ]
  const go=(key:string,value='',id='')=>{
@@ -131,7 +131,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  const pages=Math.max(1,Math.ceil(rows.length/20)),current=Math.min(pages,reviewPage)
  return <>
  <div className="tabs op-tabs" role="group" aria-label="운영 관리 메뉴">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
- {tab==='overview'&&<OperationsHome data={d} go={go} practiceAvailable={practiceAvailable}/>}
+ {tab==='overview'&&<OperationsHome data={d} go={go} run={run} practiceAvailable={practiceAvailable}/>}
  {tab==='disputes'&&<DisputeDesk key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  {tab==='settle'&&<Settlement key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  <div className="op-narrow">
@@ -139,7 +139,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {tab==='mail'&&<div className="stack"><MailManager data={d} run={run}/>{exceptions>0&&<EnrollmentReview data={d} run={run}/>}</div>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
  {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={choose}/>
- <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="ongoing">진행 중인 신청</option><option value="finished">수령 마감</option><option value="risk">추가 확인 {flagged}건</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="ongoing">진행 중인 신청</option><option value="finished">수령 마감</option><option value="risk">추가 확인 {flagged}건</option><option value="cleanup">사진 삭제 재시도</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
  <input type="search" aria-label="신청 번호 검색" placeholder="신청·연결·택시 정산 번호 검색" value={query} onChange={e=>{setQuery(e.target.value);paginate(1)}}/>
  {!rows.length&&<div className="box stack">
    <p>{filter||query?'조건에 맞는 신청이 없습니다.':d.config.accepting?'아직 신청이 없습니다. 학생이 영수증을 제출하면 여기에 표시됩니다.':'교통비 신청 접수가 닫혀 있습니다.'}</p>

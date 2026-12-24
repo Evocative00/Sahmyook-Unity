@@ -17,7 +17,7 @@ function source(name) {
   return urls.get(name)
 }
 const {ledger, totals, filterLedger, defaultFilter, koreaStamp} = await import(source('ledger'))
-const {missingDetails,intakeChanges,inReview,archiveTasks}=await import(source('operations'))
+const {missingDetails,intakeChanges,inReview,archiveTasks,proofSize}=await import(source('operations'))
 const {empty,defaults}=await import(source('data'))
 const {settlementWorkbook} = await import(source('settlement-export'))
 const {canReleaseUnopened,canCloseUnconfirmed}=await import(source('unresponsive'))
@@ -154,6 +154,20 @@ test('분할 후원 단계는 신청 기준으로 집계하고 잔액·신고·�
   assert.equal(inReview({...request,amount:7000},'ready',now),false)
   assert.equal(inReview({...request,parts:[{state:'hold',amount:3000}]},'ready',now),false)
   for(const state of ['done','partial','unconfirmed'])assert.equal(inReview({state},'finished',now),true)
+})
+
+test('사진 삭제 재시도에는 검토 중인 신청을 제외하고, 사진이 여러 장이어도 신청 한 건으로 센다',()=>{
+  const queue=[{state:'pending',proof:2},{state:'ready',proof:2},{state:'done',proof:0},
+    {state:'cancelled',proof:1},{state:'rejected',proof:1},{state:'partial'}]
+  assert.deepEqual(queue.filter(r=>inReview(r,'cleanup',now)).map(r=>r.state),['ready','cancelled','rejected'])
+  assert.deepEqual(archiveTasks({...empty,queue:queue.slice(2),proofStorage:{retryPending:2}}),[])
+})
+
+test('D1 사진 사용량은 비어 있는 경우와 최소 할당량을 구분해 표시한다',()=>{
+  assert.equal(proofSize(0),'0 MiB')
+  assert.equal(proofSize(4096),'4 KiB')
+  assert.equal(proofSize(1.5*1024*1024),'1.5 MiB')
+  assert.equal(proofSize(256*1024*1024),'256 MiB')
 })
 
 test('마감 전 남은 일은 미종료 회차, 진행 중인 신청, 미처리 신고와 인증만 표시한다',()=>{

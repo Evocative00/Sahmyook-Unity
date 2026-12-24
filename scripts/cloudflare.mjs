@@ -1,5 +1,6 @@
 import {stageWorker} from './worker-stage.mjs'
-import {publicUrl,workerUrl} from '../deploy/guards.mjs'
+import {checkSchema,publicUrl,workerUrl,worker as production} from '../deploy/guards.mjs'
+import {prepareProduction} from './deploy-version.mjs'
 // Dedicated Cloudflare Worker. No Sites identity, local R2 or development variables.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +19,10 @@ if(!['init','prepare','deploy','rotate'].includes(action))fail('init / prepare /
 const origin=new URL(read('origin.txt'))
 const worker=origin.hostname.match(/^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/)?.[1]
 if(!worker||origin.protocol!=='https:'||origin.href!==origin.origin+'/')fail('origin.txt의 workers.dev 주소를 확인하세요.')
+if(process.env.WRANGLER_CI_OVERRIDE_NAME && process.env.WRANGLER_CI_OVERRIDE_NAME!==worker)fail('Worker 이름 불일치')
+if(worker===production && origin.href!==workerUrl.href)fail('운영 Worker 주소를 확인하세요.')
+const initial=process.argv.includes('--first')
+if(worker===production && action==='deploy' && initial)fail('운영 Worker는 최초 배포 대상이 아닙니다.')
 const url=origin.href===workerUrl.href ? publicUrl : origin
 const id=read('db-id.txt')
 if(!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)||id.startsWith('00000000-'))fail('원격 D1 ID가 필요합니다.')
@@ -61,16 +66,18 @@ if(action==='rotate'){
 }
 if(digest(read('owner-key.txt'))!==values.OWNER_KEY_HASH)fail('운영자 키 불일치')
 if(!process.env.npm_execpath)fail('npm run cloudflare:prepare 또는 npm run cloudflare:deploy 로 실행하세요.')
+if(worker===production)checkSchema()
 run(process.env.npm_execpath,['run','build'])
 const practiceId=fs.existsSync(path.join(folder,'practice-db-id.txt'))?read('practice-db-id.txt'):undefined
-const config=stageWorker({worker,url,name,id,practiceId,
- forbidden:[read('owner-key.txt'),values.OWNER_KEY_HASH,values.MAIL_KEY,values.PAYMENT_KEY,id,practiceId].filter(Boolean)})
+const local={worker,url,name,id,practiceId,
+ forbidden:[read('owner-key.txt'),values.OWNER_KEY_HASH,values.MAIL_KEY,values.PAYMENT_KEY,id,practiceId].filter(Boolean)}
+const release=worker===production && action==='deploy' ? await prepareProduction({live:true,env,local}) : null
+const config=release?.config ?? stageWorker(local)
 const flags=['--config',config]
-wrangler('deploy',...flags,'--dry-run')
+if(!release)wrangler('deploy',...flags,'--no-experimental-provision','--dry-run')
 if(action==='deploy'){
  // Preserve remote secrets across routine deployments. The first deployment
  // of a new Worker is the only one that should seed its server-side keys.
- const initial=process.argv.includes('--first')
  if(!initial){
   const list=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','secret','list',...flags,'--format','json'],{cwd:root,env,encoding:'utf8'})
   if(list.status!==0)fail('기존 Worker의 비밀 설정을 확인할 수 없습니다. 새 Worker의 첫 배포에만 --first를 사용하세요.')
@@ -78,5 +85,6 @@ if(action==='deploy'){
   if(!['OWNER_KEY_HASH','MAIL_KEY','PAYMENT_KEY'].every(key=>names.includes(key)))fail('기존 비밀 설정이 누락됐습니다. 배포를 중단합니다.')
  }
  wrangler('d1','migrations','apply','DB','--remote',...flags)
- wrangler('deploy',...flags,...(initial?['--secrets-file',secrets]:[]))
+ if(release)await release.publish('Manual production release',checkSchema)
+ else wrangler('deploy',...flags,'--no-experimental-provision',...(initial?['--secrets-file',secrets]:[]))
 }

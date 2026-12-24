@@ -4,7 +4,8 @@ import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
 import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
 import {practiceMark} from '../kakao-rules'
-import {ProofUpload,ProofStorageError,deleteProofs,readProof} from '../proof-store'
+import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
+import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {publicSiteUrl} from '../site.mjs'
@@ -96,7 +97,7 @@ const paths=(r:Entry):string[]=>r.proof?JSON.parse(r.proof):[];
 const review=(r:Entry)=>({...basic(r),verifiedCode:!r.code.startsWith('direct:'),byMail:r.code.startsWith('mail:'),inbound:r.inbound,outbound:r.outbound,note:r.note||'',proof:paths(r).length});
 async function cleanup(r:Entry){
  if(!r.proof)return;
- await deleteProofs(paths(r),sql('UPDATE requests SET proof=NULL WHERE id=? AND proof=?',r.id,r.proof))
+ await clearReceipt({id:r.id,proof:r.proof})
 }
 
 const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold') AND "+eligibleClaim('r')
@@ -195,7 +196,8 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  if(legacyKey)mail.legacyKey=true
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
- return json({config:displayConfig,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,matchVersion})
+ const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
+ return json({config:displayConfig,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,matchVersion})
  }catch(e){return error(e)}
 }
 
@@ -230,6 +232,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
  const {user,admin}=practice?practiceIdentity(practice):await identity(req)
  if(['save','issue','revoke','reconcile','archive','releaseUnopened','reopenDispute','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
+ if(a==='retryProofCleanup'){
+  check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
+  const cleanupPending=await retryReviewed()
+  return json({ok:true,cleanupPending})
+ }
  if(a.startsWith('mail'))return await mailAction(b,admin)
  if(a==='enrollmentFeedback'){
   check(user&&!practice&&req.headers.has('x-ride-session'),'학교 이메일로 먼저 로그인해 주세요.',403)
@@ -431,9 +438,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'회원 인증 검토를 먼저 완료해 주세요.')
-  for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','unconfirmed','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
-  for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await deleteProofs([p.image])
-  const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
+  check(!await retryReviewed(),'삭제 대기 중인 증빙이 남았습니다. 사진 정리 후 마감해 주세요.',409)
+  const safe=" NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
   const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','enrollments','suwings_review_counts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
@@ -532,7 +538,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
     WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed)
    const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)
-   if(r.proof)await cleanup(r)
+   if(r.proof){
+    try{await cleanup(r)}
+    catch{return json({ok:true,cleanupPending:true})}
+   }
   }
   if(a==='report')await notify(a)
  }

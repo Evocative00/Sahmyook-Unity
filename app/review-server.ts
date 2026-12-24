@@ -1,7 +1,8 @@
 import {env} from 'cloudflare:workers'
 import {enrollmentFormat,selectedFormat,type Evidence,type EnrollmentState,type MemberKind} from './data'
 import {mailState} from './mail-server'
-import {ProofUpload,deleteProofs} from './proof-store'
+import {ProofUpload} from './proof-store'
+import {clearEvidence} from './proof-cleanup'
 import {inspectSuwings} from './suwings-ocr'
 import {hasReviewCells} from './suwings-manual'
 import {decodeSuwings,suwingsPng} from './suwings-png'
@@ -86,6 +87,14 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   const mail=await mailState(user,false)
   if(!mail.open||!mail.verified)return json('이메일 인증 및 접수 상태를 확인하세요.',403)
   if(kind==='student'&&!mail.school)return json('재학생 인증은 삼육대 학교 이메일 계정으로만 할 수 있습니다.',403)
+  // A prior rejection may have committed while its DELETE was unavailable.
+  // Clear only this account's old key before permitting a new submission.
+  const previous=await q("SELECT id,image FROM enrollments WHERE student=? AND state='rejected' AND image IS NOT NULL",user)
+   .first<{id:string;image:string}>()
+  if(previous){
+   try{await clearEvidence(previous)}
+   catch{return json('이전 증빙 사진을 정리하고 있습니다. 잠시 후 다시 제출해 주세요.',503)}
+  }
   if(kind==='alumni')return submitAlumni(b,user,now,notifyPending)
   // Older tabs post an entire JPEG. Never persist, forward or attempt to
   // recognize that file. The first two-cell client did not send a version.
@@ -161,7 +170,8 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
    }
   }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 번호입니다. 중복 여부를 확인하세요.',409);throw e}
  }
- await deleteProofs([row.image],q("UPDATE enrollments SET image=NULL WHERE id=? AND state<>'pending'",id))
+ try{await clearEvidence({id,image:row.image})}
+ catch{return Response.json({ok:true,cleanupPending:true},{headers:{'Cache-Control':'private, no-store'}})}
  return json()
 }
 
