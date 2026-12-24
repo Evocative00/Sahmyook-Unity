@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {readDate,readTimes,payment} from '../app/kakao-parse.ts'
+import {evaluateKakao,practiceMark,tripKey} from '../app/kakao-rules.ts'
+import {classifyCampus} from '../app/kakao-campus.ts'
+
+const day='2026-12-20'
+const outside=classifyCampus('석계역')
+const campus=classifyCampus('삼육대학교 에덴관')
+const near=classifyCampus('삼육대입구 정류장')
+const trip={date:day,start:'16:05',end:'16:31',amount:15100,confirmed:true,origin:outside,destination:campus}
+const read=(text,confidence=95)=>({text,confidence})
+
+test('결제 금액 한 줄과 숫자만 다시 읽은 두 결과를 교차 확인한다',()=>{
+  for(const n of [4800,8700,15100,30190,100000,1000000]){
+    const s=n.toLocaleString('ko-KR')
+    assert.deepEqual(payment([read(s+' 원')],[read(s),read(String(n))]),{amount:n,confirmed:true})
+  }
+  for(const s of ['결제금액','0원','1,50원','1.500.000원','-8,000원','15,100원 12,900원','15100','환불 15100원','카드 0000']){
+    assert.deepEqual(payment([read(s)],[read('15100'),read('15100')]),{amount:0,confirmed:false})
+  }
+  assert.deepEqual(payment([read('11,100'),read('11,100원')],[read('11100'),read('11,100')]),{amount:11100,confirmed:true})
+  assert.equal(payment([read('11,100원'),read('11,700원')],[read('11100'),read('11,100')]).confirmed,false)
+  for(const digits of [[read('15000'),read('15100')],[read('15100',32),read('15100',40)],[read(''),read('15100')]]){
+    assert.deepEqual(payment([read('15,100원')],digits),{amount:15100,confirmed:false})
+  }
+})
+test('날짜와 시간은 실제 달력과 24시간 표기만 허용한다',()=>{
+  assert.equal(readDate('26. 12. 20'),day)
+  assert.equal(readDate('2028-02-29'),'2028-02-29')
+  for(const v of ['26.02.29','26.13.1','2026.12.20 16:31','16:31'])assert.equal(readDate(v),'')
+  assert.deepEqual(readTimes('23:58 – 0:12'),{start:'23:58',end:'00:12'})
+  assert.equal(readTimes('16:05 - 24:07'),null)
+})
+test('학교 쪽만 방향별로 판단하고 행사일, 금액과 시간을 대조한다',()=>{
+  const state=(over={},dir='inbound',date=day)=>evaluateKakao({...trip,...over},dir,date).state
+  assert.equal(state(),'pass')
+  assert.equal(state({},'outbound'),'block')
+  assert.equal(state({origin:campus,destination:outside},'outbound'),'pass')
+  assert.equal(state({destination:near}),'review')
+  assert.equal(state({origin:campus}),'review')
+  assert.equal(state({confirmed:false}),'review')
+  assert.equal(state({destination:outside}),'block')
+  assert.equal(state({destination:{state:'unknown'}}),'block')
+  for(const override of [{date:'2026-12-21'},{start:'25:12'},{end:''},{amount:0},{amount:Infinity}]){
+    assert.equal(state(override),'block')
+  }
+})
+test('연습용 메타데이터는 검증한 항목만 재구성하고 방향 변경으로 같은 이용 내역을 재사용하지 못한다',()=>{
+  const payload={...trip,direction:'inbound',eventDate:day}
+  const key=tripKey(trip)
+  const check=over=>practiceMark({...payload,...over},15100,0)
+  assert.deepEqual(check({untrusted:'never persist'}),{practiceTrip:key,checks:[]})
+  assert.equal(check({confirmed:false}).checks.length,1)
+  assert.equal(tripKey({...trip,origin:campus,destination:outside}),key)
+  for(const override of [{direction:'outbound'},{direction:''},{eventDate:['2026-12-20']},{amount:15200},
+    {confirmed:'yes'},{destination:null},{destination:{state:'campus',label:'개인 주소'}},{origin:{state:'outside',label:'직접 입력'}}]){
+    assert.equal(check(override),null)
+  }
+  assert.equal(practiceMark(payload,15100,15100),null)
+})

@@ -278,6 +278,40 @@ async function exercise(mode) {
     await denied(student, session, claim, [409])
     await practice(student, bill((await practice(student)).config.rev, practiceImage))
     await practice(admin, reset)
+    // A private Kakao T trial uses the same pending/approval lifecycle. A
+    // resized capture of the same ride must still count as the same trip.
+    await practice(admin, start)
+    const configRev = (await practice(student)).config.rev
+    const kakao = {
+      date: '2026-12-20', eventDate: '2026-12-20', start: '16:05', end: '16:31',
+      amount: 15100, confirmed: true, direction: 'inbound',
+      origin: { state: 'outside' }, destination: { state: 'campus', label: '삼육대학교 정문' },
+    }
+    const upload = { ...bill(configRev, practiceImage), inbound: 15100, outbound: 0, kakao }
+    await denied('/api', liveStudent, upload, [403])
+    await denied(student, {}, upload, [401])
+    await blocked(donor, upload)
+    for (const change of [
+      { amount: 10800 }, { direction: 'outbound' }, { eventDate: '2026-12-21' },
+      { destination: { state: 'outside' } }, { destination: { state: 'campus', label: 'untrusted' } },
+    ]) await denied(student, session, { ...upload, kakao: { ...kakao, ...change } }, [400])
+    await practice(student, { ...upload, kakao: { ...kakao, destination: { state: 'near' }, raw: 'untrusted' } })
+    const [pending] = (await practice(admin)).queue
+    assert.equal(pending.state, 'pending')
+    assert(pending.risk.some(v => v.includes('학교 인근')))
+    assert(!JSON.stringify(pending).includes('practiceTrip'))
+    assert.equal((await practice(student)).mine[0].practiceTrip, '2026-12-20/16:05/16:31/15100')
+    assert(!JSON.stringify(await practice(donor)).includes('16:05'))
+    const scan = await sandbox.prepare('SELECT scan FROM requests WHERE id=?').bind(pending.id).first('scan')
+    assert(!scan.includes('untrusted'))
+    const otherImage = bill(configRev, receipt(22))
+    const reused = await request(student, session, { ...upload, photos: otherImage.photos })
+    assert.equal(reused.status, 409)
+    assert.match((await reused.json()).error, /이미 접수된 영수증/)
+    const approveKakao = { action: 'approve', ...ref(pending) }
+    await denied(admin, session, approveKakao, [409])
+    await practice(admin, { ...approveKakao, riskConfirmed: true })
+    await practice(admin, reset)
     assert.equal(await sandbox.prepare('SELECT COUNT(*) n FROM proof_chunks').first('n'), 0)
     const liveProof = await request('/api?proof=' + live.id, session)
     assert.deepEqual(Buffer.from(await liveProof.arrayBuffer()), liveImage)
