@@ -94,13 +94,25 @@ const admin = 'organizer';
         }
     }
     const initial = await org();
+    const publicSummary = async id => {
+        const res=await mf.dispatchFetch(base+'/api',{headers:{...identity(id),'x-ride-summary':'public'}});
+        assert.equal(res.status,200);
+        assert.match(res.headers.get('cache-control'),/private, no-store/);
+        return res.json();
+    };
+    const contact='https://open.kakao.com/o/sDemo123';
+    await send('stranger','save',{...cfg,contact},403);
+    for(const invalid of [contact+'?next=other',contact.replace('/sD','/gD'),'https://example.test/o/sDemo123']){
+        await send(admin,'save',{...cfg,contact:invalid},400);
+    }
     assert(initial.mail.open);
     assert.equal(initial.config.accepting, 0);
     assert.equal(initial.config.funding, 0);
     assert.equal(initial.config.responseMinutes, 30);
     for (const responseMinutes of [4, 181, 5.5])
         await send(admin, 'save', { ...cfg, responseMinutes }, 400);
-    await send(admin, 'save', cfg);
+    await send(admin, 'save', {...cfg,contact});
+    assert.equal((await publicSummary('')).config.contact,contact);
     assert.equal((await org()).config.responseMinutes, 30);
     await send('stu', 'alertSave', { url: '', consent: true }, 403);
     await send(admin, 'alertSave', { url: 'https://discord.com/api/webhooks/' + '1'.repeat(18) + '/' + 'x'.repeat(50), consent: true });
@@ -555,7 +567,9 @@ const admin = 'organizer';
     await markEligible(false);
     await send(admin, 'approve', { ...ref(pending), riskConfirmed: true }, 403);
     await markEligible(true);
+    assert.equal((await publicSummary('')).stats.waiting,0);
     await send(admin, 'approve', { ...ref(pending), riskConfirmed: true });
+    assert.equal((await publicSummary('')).stats.waiting,1);
     await send(admin, 'reject', { id: group.id, rev: 1, note: '테스트 종료' });
     await checkBoard([4000]);
     const match = { max: 3000, sender: '동문', cheer: '잘 들어가세요', consent: true, split: true };
@@ -568,6 +582,15 @@ const admin = 'organizer';
     const snapshot = await send('phone');
     assert.equal(snapshot.mine.length, 2);
     assert.equal(snapshot.mine.find(r => r.id === personal.id).parts.length, 2);
+    const memberHome = await publicSummary('phone'), guestHome=await publicSummary('');
+    assert.equal(memberHome.mine.length,2);
+    assert.equal(memberHome.stats.progress,1);
+    assert.equal(guestHome.mine.length,0);
+    assert.equal(guestHome.inbox.length,0);
+    assert.equal(guestHome.mail.verified,false);
+    assert.deepEqual(guestHome.fundingBoard,memberHome.fundingBoard);
+    assert.equal((await publicSummary(admin)).admin,true);
+    assert.equal((await publicSummary('')).admin,false);
     await checkBoard([], [4000]);
     const notice = (dashboard, ref, kind, role) => {
         const found = dashboard.inbox.filter(n => n.ref === ref && n.kind === kind);

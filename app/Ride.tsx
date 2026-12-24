@@ -5,7 +5,7 @@ import {FundingBoard} from './FundingBoard'
 import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
-import {hasLiveActivity,refreshDelay,refreshGate} from './refresh-policy'
+import {hasLiveActivity,isPublicSummaryPage,refreshDelay,refreshGate} from './refresh-policy'
 import {ReportForm,MyDisputes} from './Dispute'
 import {OfferClock, ServerOffset} from './OfferClock'
 import {Receipt,readKey,receiptHeaders} from './Receipt'
@@ -19,6 +19,7 @@ import {alumniAccount,enrollmentFormat,phases,type Phase,empty,states,showCode,w
 import {Administration} from './Administration';
 import {Taxi,MyTaxi} from './Taxi'
 import {Share} from './Share'
+import {Support} from './Support'
 import {RouteLine} from './RouteLine'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
@@ -74,6 +75,7 @@ function Home({data}:{data:Dashboard}){
   <MailLink data={data}/>
   <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'지역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
   <Share appKey={c.kakao}/>
+  <Support contact={c.contact} mode="menu"/>
  </section>
  <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
  <p className="event-notice">{c.notice||(c.accepting?'학교 메일과 수윙스로 재학 인증을 마치고 교통비를 신청하세요.':c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</p>
@@ -109,7 +111,7 @@ function Guide({c}:{c:Config}){
  ['내역은 어디서 다시 볼 수 있나요?','가입한 이메일로 로그인하면 다른 기기에서도 마이페이지에 교통비 신청, 택시 합승, 후원 내역이 표시돼요. 비회원 내역은 따로 관리합니다. 같은 브라우저에서 로그아웃한 상태로 상단의 비회원 내역을 열거나, 로그인 화면의 비회원 내역 찾기에서 보관한 개인 조회키로 복원하세요. 조회키는 절대 공유하지 마세요.'],
  ['내 정보는 어떻게 관리되나요?',privacy+' 후원자 표시명은 본인이 입력한 정보로, 실명 인증을 거치지 않습니다. 동문 인증 표시는 운영자가 졸업 증빙을 확인했다는 뜻입니다. 금액과 처리 현황은 합계만 공개합니다.']
  ];
- return <div className="box guide">{qa.map(([title,desc],i)=><details key={title} open={i===0}><summary>{title}</summary><p>{desc}</p></details>)}<Note>운영 문의　{c.contact||'행사 전 공지 예정'}</Note></div>
+ return <div className="stack"><div className="box guide">{qa.map(([title,desc],i)=><details key={title} open={i===0}><summary>{title}</summary><p>{desc}</p></details>)}</div><Support contact={c.contact}/></div>
 }
 export async function photo(file:File){
  if(file.size>14*1024*1024)throw Error('사진 한 장은 14MB 이하로 선택하세요.')
@@ -319,12 +321,13 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   if(reloadHere)navigateAfterRead(target)
   else jump(target)
  },[invalidate,navigateAfterRead])
- const sync=useCallback(()=>reads.request(async (signal):Promise<'updated'|'expired'|'failed'|'cancelled'>=>{
+ const sync=useCallback((publicSummary=false)=>reads.request(async (signal):Promise<'updated'|'expired'|'failed'|'cancelled'>=>{
   const i=++counter.current
   const login=consolePage?null:currentLogin()
   try{
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
    if(login)headers['x-ride-enrollment']=enrollmentFormat
+   if(publicSummary&&!consolePage)headers['x-ride-summary']='public'
    const res=await fetch('/api',{cache:'no-store',headers,signal})
    if(i!==counter.current)return 'cancelled'
    if(ownerConsole&&res.status===401)return leaveConsole(true)
@@ -341,7 +344,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')
    return 'failed'
   }
- }),[consolePage,reads,resetAccount,ownerConsole,leaveConsole])
+ },publicSummary),[consolePage,reads,resetAccount,ownerConsole,leaveConsole])
  useEffect(()=>{
   const go=(event?:HashChangeEvent)=>{
    if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}
@@ -352,7 +355,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    const fresh=!!event&&refreshedRoute.current===screen
    refreshedRoute.current=''
    view(consolePage?'admin':screen);toggle(false);window.scrollTo(0,0)
-   if(!fresh&&!lock.current){fail('');void sync()}
+   if(!fresh&&!lock.current){fail('');void sync(!consolePage&&isPublicSummaryPage(screen))}
   }
   const restored=(e:PageTransitionEvent)=>{if(e.persisted&&(!consolePage||ownerConsole))location.reload()}
   const changed=(event:StorageEvent)=>{if(!consolePage&&!currentLogin()&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
@@ -362,13 +365,13 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const participating=hasLiveActivity(d)
  useEffect(()=>{
   let timer:number|undefined
-  const tick=()=>{if(!lock.current)void sync()}
+  const tick=()=>{if(!lock.current)void sync(!consolePage&&isPublicSummaryPage(page))}
   const schedule=()=>{
    window.clearInterval(timer)
    const delay=refreshDelay({page,operator:consolePage,active:participating,notifications,hidden:document.hidden,loading})
    if(delay)timer=window.setInterval(tick,delay)
   }
-  const resume=()=>{schedule();if(!document.hidden)tick()}
+  const resume=()=>{schedule();if(!document.hidden&&!lock.current)void sync()}
   schedule()
   document.addEventListener('visibilitychange',resume)
   return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',resume)}
@@ -460,8 +463,9 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');sync()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?<div className="stack"><DonateForm {...props}/><FundingBoard data={d}/></div>:page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus} onTaxiVisible={setHistoryTaxi}/></ServerOffset.Provider>}</fieldset>
+ {page==='me'&&<div style={{marginTop:16}}><Support contact={d.config.contact}/></div>}
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
- <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{consolePage&&d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
+ <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p><p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><Support contact={d.config.contact} mode="link"/><a href="/#guide">이용 및 개인정보 안내</a>{consolePage&&d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
  </>
 }

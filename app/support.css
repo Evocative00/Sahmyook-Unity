@@ -1,0 +1,28 @@
+.help-panel,.help-link,.help-head,.help-copy,.help-privacy{display:flex;align-items:center}
+.help-panel{width:100%;gap:12px;min-height:72px;padding:14px 18px;border:1px solid var(--line);background:white;border-radius:16px;text-align:left}
+.help-panel:hover{border-color:#abcaf8}
+.help-panel>svg:first-child{color:var(--green)}
+.help-panel>svg:last-child{color:var(--muted)}
+.help-name,.help-name>span,.help-name strong{display:block}
+.help-name,.menu-list .help-menu>.help-name{flex:1;min-width:0;text-align:left;color:var(--ink);margin:0}
+.help-name strong{font-size:1rem}
+.help-name>span{margin-top:2px;font-size:.875rem;color:var(--body)}
+.help-link{gap:6px;font-weight:600;color:var(--green);min-height:44px}
+.help-dialog{width:min(430px,94vw);max-height:88vh;max-height:88dvh;border:none;box-shadow:0 18px 58px #0b203629;border-radius:20px;padding:14px 22px 18px;margin:auto;background:white;color:var(--ink);font-size:.9375rem;line-height:1.55;text-align:left;overscroll-behavior:contain}
+.help-dialog::backdrop{background:#14203580}
+.help-head{justify-content:space-between;margin-bottom:10px}
+.help-head button{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;margin-right:-8px}
+.help-head button:hover{background:var(--light)}
+.help-privacy{align-items:flex-start;gap:8px;color:#365473;font-size:.875rem;background:#eff6ff;border-radius:12px;padding:12px 14px;margin:14px 0 18px}
+.help-privacy svg{margin-top:2px}
+.help-dialog a.btn{width:100%;gap:8px;min-height:50px}
+.help-dialog .help-chat{background:#fee500;color:#231c19}
+.help-dialog .help-chat:hover{background:#f5dc00}
+.help-address{text-align:center;margin:12px 0 18px}
+.help-copy{justify-content:center;gap:6px;flex-wrap:wrap;font-size:.875rem;margin:4px 0 10px;color:var(--green)}
+.help-copy .link{display:inline-flex;align-items:center;min-height:44px;gap:6px}
+.help-copy input{font-size:1rem;min-width:0;width:100%}
+.help-answers details{border-top:1px solid var(--line);padding:0}
+.help-answers summary{font-weight:600;padding:14px 0;cursor:pointer}
+.help-answers p{padding:0 0 16px}
+@media(max-width:380px){.help-dialog{padding:10px 16px 14px}.help-panel{padding:12px;gap:9px}}

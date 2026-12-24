@@ -1,0 +1,18 @@
+.op-settings .op-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.op-settings .op-contact input[aria-invalid=true] {border-color: var(--red)}
+.op-settings .op-contact-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  color: var(--body);
+  background: var(--light);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: .9375rem;
+}
+.op-settings .op-contact-preview .link {padding: 10px 0}
