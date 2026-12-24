@@ -2,43 +2,12 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {ShieldCheck,KeyRound} from 'lucide-react'
 import {Field,Note} from './Ride'
-
-export type PilotRequest={requestType:'VERIFY_EMAIL';idToken:string}|{requestType:'PASSWORD_RESET';email:string}
-export type MailChallenge={request:PilotRequest;id:string;expires:number;mistakes:number}
-
-export class MailRequestError extends Error {
- constructor(message:string,readonly status:number,readonly retryAt=0){super(message)}
-}
+import type {MailChallenge} from './auth/mail-request'
 
 export function waitLabel(seconds:number){
  if(seconds>=3600)return Math.ceil(seconds/3600)+'시간'
  if(seconds>=120)return Math.ceil(seconds/60)+'분'
  return seconds+'초'
-}
-
-export async function requestPilot(request:PilotRequest,answer?:{challengeId:string;code:string}){
- const res=await fetch(answer?'/api/auth-mail/confirm':'/api/auth-mail',{
-  method:'POST',credentials:'omit',referrerPolicy:'same-origin',redirect:'error',
-  headers:{'Content-Type':'application/json'},body:JSON.stringify({...request,...answer}),signal:AbortSignal.timeout(50000)
- }).catch(()=>null)
- const result=await res?.json().catch(()=>null) as {ok?:boolean;challengeId?:string;oobCode?:string;expiresAt?:number}|null|undefined
- const status=res?.status||0
- if(status===429){
-  const seconds=Number(res?.headers.get('retry-after'))
-  const retryAt=Date.now()+(Number.isInteger(seconds)&&seconds>0?Math.min(seconds,86400):60)*1000
-  throw new MailRequestError(answer?'번호 확인 요청이 많아요. 잠시 후 다시 입력해 주세요.':'메일 발송 한도에 도달했어요. 잠시 후 다시 요청하거나 Firebase 링크를 선택하세요.',status,retryAt)
- }
- if(answer&&status===400)throw new MailRequestError('인증번호가 틀렸거나 만료됐어요. 최근에 받은 번호를 확인하거나 새 번호를 받아 주세요.',status)
- if(status===401||status===403)throw new MailRequestError('인증을 계속할 수 없어요. 다시 로그인하거나 Firebase 링크를 이용해 주세요.',status)
- if(status===404)throw new MailRequestError('발송 방식이 바뀌었어요. Firebase 링크를 선택하거나 새로고침해 주세요.',status)
- if(!res?.ok||result?.ok!==true){
-  const message=request.requestType==='VERIFY_EMAIL'?'인증 결과를 확인하지 못했어요. 다시 로그인해 보시고 인증 전이면 새 번호나 Firebase 링크를 받아 주세요.':'비밀번호 재설정을 계속할 수 없어요. 가입한 주소를 확인하고 새 번호나 Firebase 링크를 받아 주세요.'
-  throw new MailRequestError(answer?message:'발송 결과를 확인하지 못했어요. 새 번호를 요청하거나 Firebase 링크를 선택해 주세요.',status)
- }
- // Use the server clock when available. Phone clocks can be several minutes off.
- const serverTime=Date.parse(res.headers.get('date')||'')
- const remaining=(result.expiresAt??NaN)-(Number.isFinite(serverTime)?serverTime:Date.now())
- return {...result,expires:Date.now()+Math.max(0,Math.min(Number.isFinite(remaining)?remaining:300_000,300_000))}
 }
 
 // The device can sleep while the student opens Outlook. Recalculate against a deadline.

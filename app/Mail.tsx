@@ -1,11 +1,13 @@
 'use client'
-import {useState,type FormEvent} from 'react'
+import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
 import {resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
+import {MailCapacity} from './MailCapacity'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
-import {AccountCode,ChangePassword,MailRequestError,requestPilot,useRemaining,waitLabel,type MailChallenge,type PilotRequest} from './AccountCode'
+import {AccountCode,ChangePassword,useRemaining,waitLabel} from './AccountCode'
+import {MailRequestError,requestPilot,requestSchoolCode,type MailChallenge,type PilotRequest} from './auth/mail-request'
 import {participantUrl} from './site.mjs'
 import './login.css'
 import './member-admin.css'
@@ -75,6 +77,10 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  const [message,say]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
  const [retryAt,setRetryAt]=useState<Record<string,number>>({})
  const [confirmAt,setConfirmAt]=useState(0)
+ const [queuedUntil,setQueuedUntil]=useState(0)
+ const queueSeconds=useRemaining(queuedUntil)
+ const pending=useRef<AbortController|null>(null)
+ useEffect(()=>()=>pending.current?.abort(),[])
  const alumni=mode==='signup'&&kind==='alumni'
  const {typed,address,school,offerPilot,usePilot,useCode}=mailChoice(email,mode,pilot,preferResend)
  // A Resend limit must not block the separate Firebase route or another address.
@@ -87,16 +93,26 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  }
  function show(next:Mode){setMode(next);setToken('');setResetCode('');chooseDelivery(pilot==='school')}
  function pick(next:MemberKind){if(next===kind)return;setKind(next);setEmail('');chooseDelivery(pilot==='school')}
- async function handle(task:()=>Promise<void>){
-  if(busy)return
+ async function handle(task:(signal:AbortSignal)=>Promise<void>){
+  if(pending.current)return
+  const controller=new AbortController()
+  pending.current=controller
   wait(true);fail('');say('')
-  try{await task()}catch(e){fail((e as Error).message)}finally{wait(false)}
+  try{await task(controller.signal)}catch(e){
+   if(!controller.signal.aborted)fail((e as Error).message)
+  }finally{
+   pending.current=null
+   setQueuedUntil(0);wait(false)
+  }
  }
- async function send(request:PilotRequest){
+ async function send(request:PilotRequest,signal:AbortSignal){
   if(seconds>0)return
+  signal.throwIfAborted()
   if(usePilot){
    try{
-    const result=await requestPilot(request)
+    const result=pilot==='school'&&useCode
+     ?await requestSchoolCode(request,signal,setQueuedUntil)
+     :await requestPilot(request)
     if(useCode){
      if(typeof result.challengeId!=='string'||!result.challengeId)throw Error('발송 방식이 바뀌었어요. 새로고침 후 다시 시도해 주세요.')
      setChallenge({request,id:result.challengeId,expires:result.expires,mistakes:0})
@@ -173,10 +189,10 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   const strange=address.includes('..')||address.includes('.@')
   if(mode==='signup'&&!alumni&&!school)return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다. 졸업했다면 동문을 선택하세요.')
   if(strange||!school&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
-  handle(async()=>{
+  handle(async signal=>{
    if(mode==='reset'){
     if(seconds>0)return
-    return send({requestType:'PASSWORD_RESET',email:address})
+    return send({requestType:'PASSWORD_RESET',email:address},signal)
    }
    const field=form.elements.namedItem('password') as HTMLInputElement
    const password=field.value
@@ -192,7 +208,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     say(useCode?'이메일 인증을 마쳐야 로그인할 수 있어요.':'아직 이메일 인증 전입니다. 이전에 받은 링크를 열거나 인증 메일을 다시 받으세요.');return
    }
    setToken(idToken)
-   await send({requestType:'VERIFY_EMAIL',idToken})
+   await send({requestType:'VERIFY_EMAIL',idToken},signal)
   })
  }
  if(mode==='signup'&&!open)return <div className="stack">
@@ -202,7 +218,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  </div>
  return <fieldset disabled={busy} className="stack">
   {challenge?<AccountCode key={challenge.id} challenge={challenge} address={address} cooldown={seconds} confirmWait={confirmWait}
-   onConfirm={code=>handle(()=>confirmNumber(code))} onResend={()=>handle(()=>send(challenge.request))}
+   onConfirm={code=>handle(()=>confirmNumber(code))} onResend={()=>handle(signal=>send(challenge.request,signal))}
    onLink={()=>chooseDelivery(false)}
    onCancel={()=>show(mode==='reset'?'reset':'login')}/>:
   resetCode?<ChangePassword onSave={password=>handle(()=>resetPassword(password))} onCancel={()=>show('login')}/>:
@@ -217,7 +233,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    {useCode?<p>{address}로 6자리 인증번호를 받아 이 화면에서 인증해 주세요.</p>:
     schoolChoice&&!linkSent?<p>{address}로 인증 링크를 요청하세요. 이미 받은 링크가 있다면 그 링크를 열고 이 탭으로 돌아오세요.</p>:
     <p>{address}로 받은 가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>}
-   <form method="post" className="stack" onSubmit={e=>{e.preventDefault();handle(()=>send({requestType:'VERIFY_EMAIL',idToken:token}))}}>
+   <form method="post" className="stack" onSubmit={e=>{e.preventDefault();handle(signal=>send({requestType:'VERIFY_EMAIL',idToken:token},signal))}}>
     {pilotChoice}
     {useCode&&<Agree>Resend의 학교 이메일 주소와 인증번호 처리에 동의합니다.</Agree>}
     <button type="submit" className={useCode||schoolChoice&&!linkSent?'btn main':'link'} disabled={seconds>0}>
@@ -250,7 +266,10 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   </form>
   {mode==='login'&&<div className="join-row"><span>계정이 없으신가요?</span><a className="btn soft" href="#verify">회원가입</a></div>}
   {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
-  {busy&&<p role="status">처리 중입니다…</p>}{error&&<p role="alert" className="error">{error}</p>}{mode!=='reset'&&message&&<p role="status" className="success">{message}</p>}
+  {busy&&<p role="status">{queueSeconds
+   ?'인증번호 요청이 몰리고 있어요. 이 화면에서 기다리면 '+queueSeconds+'초 후 자동으로 다시 요청해요.'
+   :queuedUntil?'인증번호를 다시 요청하고 있어요…':'처리 중입니다…'}</p>}
+  {error&&<p role="alert" className="error">{error}</p>}{mode!=='reset'&&message&&<p role="status" className="success">{message}</p>}
   {!useCode&&!challenge&&!resetCode&&<details><summary>이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary>
    <p>직접 요청한 최신 메일의 링크를 길게 누르거나 우클릭해 주소를 복사하세요. <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으면 기존 Firebase 링크도 확인할 수 있어요.</p>
    <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
@@ -309,6 +328,7 @@ export function MailManager({data:d,run}:Props){
    <div><dt><GraduationCap size={18} aria-hidden="true"/>동문 인증</dt><dd>{count(d.enrollment.approvedAlumni)}</dd></div>
   </dl>
   <p className="small">이메일 확인 인원에는 재학생과 동문이 모두 포함됩니다. 학교 메일 확인 후 수윙스에서 학번이 일치하고 학적상태가 ‘재학’이면 자동 승인합니다.</p>
+  {m.capacity&&<MailCapacity key={m.capacity.limit+'-'+m.capacity.until} usage={m.capacity} run={run}/>}
   {m.legacy&&<Note>이전 발송 설정은 비활성 상태입니다. Firebase를 연결하거나 기존 설정을 삭제해 주세요.</Note>}
   {m.preset&&<button type="button" className="btn main" onClick={()=>run('mailToggle',{rev:m.rev,open:true},'기본 프로젝트에 연결하고 사전 인증을 열었습니다.')}>기본 프로젝트 연결 후 사전 인증 열기</button>}
   {m.connected&&<div className="row member-access">

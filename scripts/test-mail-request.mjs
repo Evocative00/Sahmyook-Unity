@@ -1,0 +1,74 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {MailRequestError,requestPilot,requestSchoolCode} from '../app/auth/mail-request.ts'
+
+const signup={requestType:'VERIFY_EMAIL',idToken:'fixture'}
+const reset={requestType:'PASSWORD_RESET',email:'example@syuin.ac.kr'}
+const limited=(seconds,body={})=>Response.json({ok:false,...body},{status:429,headers:{'Retry-After':String(seconds)}})
+const burst=()=>limited(2,{retryBurst:true})
+const signal=()=>new AbortController().signal
+
+function simulate(t,respond){
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:10_000})
+ t.mock.method(Math,'random',()=>0.5)
+ const calls=[],waits=[]
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  calls.push([url,JSON.parse(options.body)])
+  return respond(calls.length)
+ })
+ function advance(until){
+  const delay=until-Date.now()
+  waits.push(delay)
+  queueMicrotask(()=>t.mock.timers.tick(delay))
+ }
+ return {calls,waits,advance}
+}
+
+test('발송 전 혼잡 응답만 대기 후 재요청하고 기존 가입 토큰을 유지한다',async t=>{
+ const {calls,waits,advance}=simulate(t,n=>n<3?burst():Response.json({ok:true,challengeId:'test'}))
+ const result=await requestSchoolCode(signup,signal(),advance)
+ assert.equal(result.challengeId,'test')
+ assert.deepEqual(waits,[4000,6000])
+ assert.deepEqual(calls,Array(3).fill(['/api/auth-mail',signup]))
+})
+
+test('혼잡이 이어져도 재시도는 3회까지이며 사용자가 링크로 전환할 수 있다',async t=>{
+ const {calls,waits,advance}=simulate(t,burst)
+ await assert.rejects(requestSchoolCode(reset,signal(),advance),/Firebase 링크/)
+ assert.deepEqual(waits,[4000,6000,10000])
+ assert.deepEqual(calls,Array(4).fill(['/api/auth-mail',reset]))
+})
+
+test('일반 한도, 모호한 응답, 통신 장애는 자동 재요청하지 않는다',async t=>{
+ const responses=[
+  ()=>limited(2),()=>limited(86400),()=>limited(60,{retryBurst:true}),
+  ()=>limited(2,{retryBurst:'true'}),()=>new Response('offline',{status:502}),
+  ()=>{throw Error('timeout')}
+ ]
+ const {calls,waits,advance}=simulate(t,n=>responses[n-1]())
+ for(let n=1;n<=responses.length;n++){
+  await assert.rejects(requestSchoolCode(signup,signal(),advance),error=>error instanceof MailRequestError&&!error.retryBurst)
+  assert.equal(calls.length,n)
+ }
+ assert.deepEqual(waits,[])
+})
+
+test('인증번호 확인과 시험용 발송은 혼잡 응답을 받아도 한 번만 요청한다',async t=>{
+ const {calls}=simulate(t,burst)
+ const answer={challengeId:'test',code:'000000'}
+ await assert.rejects(requestPilot(signup,answer),e=>e.status===429&&!e.retryBurst)
+ await assert.rejects(requestPilot(signup),e=>e.status===429)
+ assert.deepEqual(calls,[['/api/auth-mail/confirm',{...signup,...answer}],['/api/auth-mail',signup]])
+})
+
+test('페이지 이탈 또는 오래 잠든 탭에서는 대기 중인 발송을 중단한다',async t=>{
+ const {calls}=simulate(t,burst)
+ const controller=new AbortController()
+ await assert.rejects(requestSchoolCode(signup,controller.signal,()=>{
+  queueMicrotask(()=>controller.abort())
+ }),{name:'AbortError'})
+ await assert.rejects(requestSchoolCode(signup,signal(),()=>{
+  queueMicrotask(()=>t.mock.timers.tick(50_000))
+ }),MailRequestError)
+ assert.equal(calls.length,2)
+})

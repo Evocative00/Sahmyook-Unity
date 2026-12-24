@@ -8,9 +8,20 @@ const active=overrides=>hasLiveActivity({mine:[],giving:[],enrollment:{state:'no
 
 test('일반 화면은 분당 한 번, 참여 화면과 최초 조회 재시도는 15초마다 확인한다',()=>{
  for(const page of ['home','guide','login'])assert.equal(delay({page}),60000)
- for(const page of ['give','taxi','me','funding','verify','apply'])assert.equal(delay({page}),15000)
+ for(const page of ['give','taxi','me','funding','apply'])assert.equal(delay({page}),15000)
  assert.equal(delay({loading:true}),15000)
  assert.equal(delay({operator:true}),5000)
+})
+
+test('가입 중에는 1분마다 갱신하고 증빙 검토나 알림 대기 중에는 15초 간격을 유지한다',()=>{
+ const verify={page:'verify'}
+ assert.equal(delay(verify),60000)
+ assert.equal(delay({...verify,hidden:true}),0)
+ assert.equal(delay({...verify,loading:true}),15000)
+ assert.equal(delay({...verify,notifications:true}),15000)
+ const reviewing=active({enrollment:{state:'pending'}})
+ assert.equal(delay({...verify,active:reviewing}),15000)
+ assert.equal(delay({...verify,active:reviewing,hidden:true}),15000)
 })
 
 test('활동 없는 숨김 탭만 멈추고 진행 건, 탭 알림, 운영자 갱신은 유지한다',()=>{

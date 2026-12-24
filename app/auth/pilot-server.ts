@@ -2,9 +2,10 @@ import {env} from 'cloudflare:workers'
 import {emailActionProject,knownSchoolAccount,mailOpen,passwordAccount,pilotEnabled,resendBackoff,reserveMailSlot,schoolCodes} from '../mail-server'
 import {deliverMail, pilotAddresses, schoolAddress} from './deliver-mail'
 import {startNumber,consumeNumber,fulfillNumber} from './number-server'
+import {reserveSchoolMail} from './limits-server'
 import {publicSiteUrl} from '../site.mjs'
 
-function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number}={},retryAfter=60){
+function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean}={},retryAfter=60){
  const headers:Record<string,string>={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
   'X-Content-Type-Options':'nosniff'}
  if(status===429)headers['Retry-After']=String(retryAfter)
@@ -68,22 +69,16 @@ export async function handlePilot(request:Request,confirm:boolean){
    const result=await fulfillNumber(purpose,p.apiKey)
    return result?reply(200,result):reply(502)
   }
-  // Apply the cooldown even to unknown addresses. Never reveal which accounts exist.
-  if(!await reserveMailSlot(kind+':'+email,1,60_000))return reply(429)
   const challengeId=crypto.randomUUID()
-  const day=86_400_000,now=Date.now(),untilMidnight=day-now%day,midnight=now+untilMidnight
   if(school){
-   const paused=await resendBackoff()
-   if(paused)return reply(429,{},paused)
+   const denied=await reserveSchoolMail(kind,email,allowed)
+   if(denied)return reply(429,denied.retryBurst?{retryBurst:true}:{},denied.retryAfter)
+  }else{
+   if(!await reserveMailSlot(kind+':'+email,1,60_000))return reply(429)
+   if(!await reserveMailSlot('daily:'+email,6,86_400_000))return reply(429)
+   if(allowed&&!await reserveMailSlot('total',30,86_400_000))return reply(429)
   }
-  if(!await reserveMailSlot('daily:'+email,6,day,school?midnight:undefined))return reply(429,{},school?Math.ceil(untilMidnight/1000):60)
   if(!allowed)return kind==='PASSWORD_RESET'?reply(200,school?{challengeId,expiresAt:Date.now()+300000}:numbers?{challengeId}:{}):reply(403)
-  if(school){
-   if(!await reserveMailSlot('burst',6,1000))return reply(429,{},2)
-   if(!await reserveMailSlot('school-total',90,day,midnight)){
-    return reply(429,{},await resendBackoff(Math.ceil(untilMidnight/1000)))
-   }
-  }else if(!await reserveMailSlot('total',30,day))return reply(429)
   if(numbers){
    const result=await startNumber(purpose,challengeId)
    if(!result)return reply(502)
