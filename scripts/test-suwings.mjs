@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {extractSuwings} from '../app/suwings-layout.ts'
 import {inspectSuwings} from '../app/suwings-ocr.ts'
+import {prepareSuwings} from '../app/suwings-crop.ts'
 import {marksExtra,digitsExtra,inactiveExtra} from '../app/suwings-prototypes.js'
 import fixtures from './suwings-fixture.cjs'
 
@@ -40,6 +41,48 @@ function screen({left=36,top=118,width=520,mode='clear',privateShade=38}={}){
  return {w,h,d}
 }
 const extract=({d,w,h})=>extractSuwings(d,w,h)
+test('직접 선택에는 판독 실패한 캔버스만 남기고 휴학·정상·지원하지 않는 파일은 제외한다',async t=>{
+ const canvases=[],offered=[]
+ const file=new Blob(['fixture'],{type:'image/png'})
+ let grid=screen()
+ const previous={Image:globalThis.Image,document:globalThis.document}
+ t.after(()=>{
+  for(const [key,value] of Object.entries(previous)){
+   if(value===undefined)delete globalThis[key]
+   else globalThis[key]=value
+  }
+ })
+ globalThis.Image=class {
+  naturalWidth=grid.w
+  naturalHeight=grid.h
+  async decode(){}
+ }
+ globalThis.document={createElement(tag){
+  assert.equal(tag,'canvas')
+  const canvas={getContext:()=>({
+   fillRect(){},drawImage(){},getImageData:()=>({data:grid.d}),
+   createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){},
+  }),toDataURL:()=> 'data:image/png;base64,'}
+  canvases.push(canvas)
+  return canvas
+ }}
+ const offer=canvas=>offered.push(canvas)
+ const result=await prepareSuwings(file,offer)
+ assert.equal(result.state,'approved')
+ assert.equal(result.number,number)
+ assert.equal(canvases[0].width,0)
+ grid=screen({mode:'inactive'})
+ await assert.rejects(prepareSuwings(file,offer),{kind:'ineligible'})
+ assert.equal(canvases.at(-1).width,0)
+ await assert.rejects(prepareSuwings(new Blob(['fixture'],{type:'text/plain'}),offer),/16MB/)
+ assert.equal(offered.length,0)
+ grid.d.fill(255)
+ await assert.rejects(prepareSuwings(file,offer),{kind:'layout'})
+ assert.equal(offered.length,1)
+ assert.equal(offered[0],canvases.at(-1))
+ assert.equal(offered[0].width,grid.w)
+ assert.equal(offered[0].height,grid.h)
+})
 function frame(src,right,top,left=0){
  const w=right-left,h=src.h-top,d=new Uint8ClampedArray(w*h*4)
  for(let i=0;i<h;i++){

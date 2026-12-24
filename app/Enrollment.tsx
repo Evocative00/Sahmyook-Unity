@@ -55,7 +55,7 @@ function SuwingsForm({run}:{run:Run}){
  const [number,setNumber]=useState(''),[error,setError]=useState('')
  const [busy,setBusy]=useState<'reading'|'sending'|null>(null)
  const [manual,setManual]=useState(false)
- const [source,setSource]=useState<File|null>(null)
+ const [source,setSource]=useState<HTMLCanvasElement|null>(null)
  const [selecting,setSelecting]=useState(false)
  const [failure,setFailure]=useState<FailureReason>('other')
  const mismatchCounted=useRef(false)
@@ -89,13 +89,12 @@ function SuwingsForm({run}:{run:Run}){
   if(busy)return
   clear();setBusy('reading');setSelection(n=>n+1)
   try{
-   const result=await prepareSuwings(file)
+   const result=await prepareSuwings(file,setSource)
    setCapture(result);setNumber(result.number)
    if(result.state==='review')record('recognition')
   }catch(err){
    setError(err instanceof Error?err.message:'화면을 읽을 수 없어요. 수윙스 학적정보조회를 다시 캡처해 주세요.')
    const kind=err instanceof CaptureIssue?err.kind:'file'
-   if(kind==='layout'||kind==='recognition')setSource(file)
    if(kind!=='ineligible')record(kind)
   }finally{setBusy(null)}
  }
@@ -124,7 +123,7 @@ function SuwingsForm({run}:{run:Run}){
 
  return <form method="post" className="suwings-form stack" onSubmit={submit} aria-busy={!!busy}>
   {selecting&&source?<div className="stack">
-   <SuwingsSelect file={source} onSelect={selected} onCancel={()=>{setSelecting(false);setError('')}}/>
+   <SuwingsSelect key={selection} image={source} onSelect={selected} onCancel={()=>{setSelecting(false);setError('')}}/>
    {error&&<p role="alert" className="suwings-error">{error}</p>}
   </div>:!capture?<><div>
    <h2>수윙스 학적 화면을 올려 주세요</h2>

@@ -1,9 +1,10 @@
-import {extractSuwings} from './suwings-layout'
-import {inspectSuwings} from './suwings-ocr'
-import {hasReviewCells} from './suwings-manual'
+import {extractSuwings} from './suwings-layout.ts'
+import {inspectSuwings} from './suwings-ocr.ts'
+import {hasReviewCells} from './suwings-manual.ts'
 
 export class CaptureIssue extends Error{
- constructor(public kind:'file'|'layout'|'recognition'|'ineligible',message:string){super(message)}
+ readonly kind:'file'|'layout'|'recognition'|'ineligible'
+ constructor(kind:CaptureIssue['kind'],message:string){super(message);this.kind=kind}
 }
 
 function encode(p:Uint8Array){
@@ -34,11 +35,12 @@ function card(pixels:Uint8Array,selected:boolean){
 }
 export const prepareManual=(pixels:Uint8Array)=>card(pixels,true)
 
-export async function prepareSuwings(file:File){
+export async function prepareSuwings(file:File,offerSelection:(canvas:HTMLCanvasElement)=>void){
  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>16*1024*1024)
   throw Error('16MB 이하의 PNG, JPG 또는 WebP 캡처를 선택해 주세요.')
  const source=new Image(),url=URL.createObjectURL(file)
  const canvas=document.createElement('canvas')
+ let retained=false
  try{
   source.src=url
   try{await source.decode()}catch{throw Error('사진을 열지 못했어요. 수윙스 학적정보조회를 다시 캡처해 주세요.')}
@@ -55,7 +57,16 @@ export async function prepareSuwings(file:File){
   try{pixels=extractSuwings(data,width,height)}
   catch{throw new CaptureIssue('layout','학적기본 표를 찾지 못했어요. 원본을 다시 선택하거나 직접 범위를 지정해 주세요.')}
   return card(pixels,false)
+ }catch(error){
+  // Reuse the validated local pixels only for a recoverable recognition error.
+  // Never offer manual selection for an ineligible status or unreadable file.
+  if(error instanceof CaptureIssue&&(error.kind==='layout'||error.kind==='recognition')){
+   offerSelection(canvas)
+   retained=true
+  }
+  throw error
  }finally{
-  URL.revokeObjectURL(url);canvas.width=canvas.height=0
+  URL.revokeObjectURL(url)
+  if(!retained)canvas.width=canvas.height=0
  }
 }

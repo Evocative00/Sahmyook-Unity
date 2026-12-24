@@ -7,7 +7,7 @@
 .su-window{overflow:auto;max-height:min(46vh,420px);border:1px solid var(--line);border-radius:10px;direction:ltr}
 .su-window:focus-within{outline:2px solid var(--green);outline-offset:2px}
 .su-image{display:block;position:relative;cursor:crosshair;user-select:none;overflow:hidden}
-.su-image img{display:block;width:100%;height:auto;pointer-events:none}
+.su-image>span[aria-hidden],.su-image canvas{display:block;width:100%;height:auto;pointer-events:none}
 .su-strip,.su-dot{position:absolute;display:block;pointer-events:none}
 .su-strip{outline:1.5px solid #147254;background:#00f99b1c}
 .su-dot{border-radius:50%;width:10px;height:10px;background:#1b64da;border:2px solid white;box-shadow:0 0 0 1px #123a73;transform:translate(-50%,-50%)}
