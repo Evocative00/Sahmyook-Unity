@@ -51,7 +51,7 @@ export function Share({appKey}:{appKey:string}){
    <div className="stack">
     <div className="row"><h2 id="share-title">삼육동행 공유하기</h2><button onClick={()=>ref.current?.close()} aria-label="공유 창 닫기"><X/></button></div>
     <div className="share-preview"><img src="/suya.png" alt=""/><p>{intro}</p></div>
-    {!kakao&&<p className="small">{typeof navigator!=='undefined'&&typeof navigator.share==='function'?'휴대폰 공유 메뉴에서 카카오톡을 선택하세요. 카카오톡이 없으면 링크를 복사해 대화방에 붙여 넣으세요.':'링크를 복사한 뒤 카카오톡 대화방에 붙여 넣으세요.'}</p>}
+    {!kakao&&<p className="small">{typeof navigator!=='undefined'&&typeof navigator.share==='function'?'휴대폰 공유 메뉴에서 카카오톡을 선택해 주세요. 카카오톡이 없으면 링크를 복사해 대화방에 붙여 넣으세요.':'링크를 복사한 뒤 카카오톡 대화방에 붙여 넣으세요.'}</p>}
     {(kakao||loading||typeof navigator!=='undefined'&&typeof navigator.share==='function')&&<button className="btn talk" disabled={loading} onClick={send}><Share2/>{loading?'연결 준비 중…':kakao?'카카오톡으로 보내기':'공유 메뉴 열기'}</button>}
     <div className="copy-link"><input readOnly aria-label="공유할 주소" value={siteUrl} onFocus={e=>e.target.select()}/><button className="btn soft" onClick={copy}><Copy/>링크 복사</button></div>
     <p role="status" className="small">{msg||'공개 홈 주소만 공유됩니다.'}</p>

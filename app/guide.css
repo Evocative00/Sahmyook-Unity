@@ -1,0 +1,34 @@
+/* Questions by topic */
+html:has(.faq){overflow-y:scroll}
+.faq [hidden]{display:none}
+.faq-filter{display:flex;flex-wrap:wrap;gap:8px 6px;margin-top:14px}
+.faq-filter button{min-height:44px;padding:8px 12px;border-radius:12px;background:white;color:var(--body);font-size:.875rem;font-weight:600;white-space:nowrap}
+.faq-filter button:hover{background:var(--line)}
+.faq-filter button[aria-pressed=true]{background:#2272eb;color:white}
+.faq>section>h2{display:flex;align-items:center;gap:8px;margin:13px 0 12px}
+.faq>section>h2 svg{width:20px;height:20px;color:var(--green)}
+main .box.faq-list{padding:0;overflow:hidden}
+.faq-list details{padding:0;transition:background-color .12s}
+.faq-list details+details{border-top:1px solid var(--line)}
+.faq-list details[open]{background:#f9fafb}
+.faq-list summary{padding:17px 32px}
+.faq-list summary:hover{background:#f9fafb}
+.faq-list summary:active{background:var(--light)}
+.faq-list summary:focus-visible{outline-offset:-3px;border-radius:16px}
+.faq-list details[open]>summary{color:var(--green)}
+.faq-list details p{margin:0;padding:0 32px 22px;font-size:.9375rem;line-height:1.75}
+.faq-list details p:has(+p){padding-bottom:10px}
+.faq-list .faq-receipt{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0 32px 26px}
+.faq-receipt h3{margin-top:8px}
+.faq-list .faq-receipt p{padding:0}
+.faq-help{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;margin-top:13px}
+.faq-help p{margin-top:4px;font-size:.9375rem}
+.faq-help .btn{flex:none}
+@media(max-width:740px){
+ .faq-top{margin:0 calc(-1*var(--gut)) -8px;padding:0 var(--gut) 20px;background:white}
+ .faq-filter button{background:var(--light)}
+ .faq-list summary{padding:16px var(--gut)}
+ .faq-list details p{padding:0 var(--gut) 20px}
+ .faq-list .faq-receipt{padding:0 var(--gut) 24px}
+ .faq-help{flex-direction:column;align-items:stretch}
+}
