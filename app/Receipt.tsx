@@ -1,6 +1,7 @@
 'use client'
 import {useEffect,useRef,useState, type FormEvent} from 'react'
 import {Check,Copy,KeyRound} from 'lucide-react'
+import {BusyButton} from './Busy'
 const storageKey='samyook.receipt.v1'
 const valid=/^[0-9a-f]{40}$/
 export function storedKey(){
@@ -85,7 +86,7 @@ export function ReceiptRestore({hasData,first=false}:{hasData:boolean;first?:boo
    {err&&<p role="alert" id="receipt-error" className="error">{err}</p>}
   </div>
   <button type="button" className="link" aria-pressed={show} onClick={()=>reveal(!show)}>{show?'입력한 조회키 숨기기':'입력한 조회키 보기'}</button>
-  <button className={'btn '+(first?'main':'soft')} disabled={wait}>{wait?'확인하고 있어요…':'후원 내역 확인하기'}</button>
+  <BusyButton busy={wait} text="확인 중…" className={'btn '+(first?'main':'soft')} disabled={wait}>후원 내역 확인하기</BusyButton>
  </form>
  if(first)return <section className="box personal-key">
   <h2><KeyRound size={21} aria-hidden="true"/> 비회원 후원 내역 찾기</h2>

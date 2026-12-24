@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react'
 import {ArrowRight,Check,ChevronRight,CircleAlert,Info,ShieldCheck} from 'lucide-react'
 import {Agree,Result,formatDate,type Run} from './Ride'
+import {BusyButton} from './Busy'
 import {closedIntake} from './event-status'
 import {MailLink} from './Mail'
 import {Scan,type ScanReport} from './Scan'
@@ -233,9 +234,9 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
      {problem.duplicate&&<details><summary>왜 이런 안내가 나오나요?</summary>{usedReceiptHelp.split('\n').map(p=><p key={p}>{p}</p>)}</details>}
      {problem.records&&!practiceReceipt&&<a className="btn white" href="#me">신청 내역 확인하기</a>}</div>
    </div>}
-   <button type="submit" disabled={processing||reading||sending} className="btn main">
-    {sending?'신청 중…':processing?'사진 처리 중…':reading?'영수증 확인 중…':amount>0?<><Check size={19}/>{won(amount)} 신청하기</>:'교통비 신청하기'}
-   </button>
+   <BusyButton busy={sending} text="신청 중…" type="submit" disabled={processing||reading||sending} className="btn main">
+    {processing?'사진 처리 중…':reading?'영수증 확인 중…':amount>0?<><Check size={19}/>{won(amount)} 신청하기</>:'교통비 신청하기'}
+   </BusyButton>
   </div>
  </form>
 }

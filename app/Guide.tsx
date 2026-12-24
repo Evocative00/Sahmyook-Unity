@@ -10,7 +10,11 @@ import './guide.css'
 const icons={account:UserRoundCheck,fare:Ticket,give:HeartHandshake,taxi:CarTaxiFront,trouble:CircleAlert,records:LockKeyhole}
 const groups=Object.keys(faqGroups) as FaqGroup[]
 
-export function Guide({c,topic=''}:{c:Config;topic?:string}){
+// Answers that quote an event setting differ between these two. They wait for the real settings, the rest never do.
+const [one,two]=[1,2].map(n=>faq({cap:n,responseMinutes:n}))
+const quoting=new Set(groups.flatMap(id=>one[id].filter(([,text],i)=>text!==two[id][i][1]).map(([title])=>title)))
+
+export function Guide({c,topic='',waiting=false}:{c:Config;topic?:string;waiting?:boolean}){
  const [picked,pick]=useState<FaqGroup|'all'>('all')
  const entries=faq(c),contact=supportContact(c.contact).kind
  const asked=Object.hasOwn(faqLinks,topic)?faqLinks[topic as keyof typeof faqLinks]:''
@@ -35,14 +39,14 @@ export function Guide({c,topic=''}:{c:Config;topic?:string}){
    return <section key={id} hidden={picked!=='all'&&picked!==id} aria-labelledby={'faq-'+id}>
     <h2 id={'faq-'+id}><Icon aria-hidden="true"/>{faqGroups[id]}</h2>
     <div className="box faq-list">{entries[id].map(([title,desc],i)=>
-     <details key={title} id={title===asked?'faq-asked':undefined} open={asked?title===asked:!g&&!i}><summary>{title}</summary>{desc.split('\n').map(p=><p key={p}>{p}</p>)}
+     <details key={title} id={title===asked?'faq-asked':undefined} open={asked?title===asked:!g&&!i}><summary>{title}</summary>{(waiting&&quoting.has(title)?'행사 정보를 불러오면 이곳에서 확인할 수 있어요.':desc).split('\n').map(p=><p key={p}>{p}</p>)}
       {title===receiptQuestion&&<div className="faq-receipt"><ReceiptPrivacy/><h3>교통수단별 제출 예시</h3><ReceiptExamples/><h3>올바른 예시와 잘못된 예시</h3><ReceiptCompare/></div>}</details>)}</div>
    </section>
   })}
   <section className="box faq-help">
    <div><h2>찾으시는 답변이 없나요?</h2>
-    <p>{contact==='chat'?'카카오톡 1:1 채팅으로 운영진에게 문의해 주세요.':contact==='empty'||contact==='invalid'?'자주 묻는 문제와 도움말을 확인해 주세요.':'운영진에게 문의해 주세요.'}</p></div>
-   <Support contact={c.contact} mode="button"/>
+    <p>{waiting?'도움말에서 자주 묻는 문제를 확인할 수 있어요.':contact==='chat'?'카카오톡 1:1 채팅으로 운영진에게 문의해 주세요.':contact==='empty'||contact==='invalid'?'자주 묻는 문제와 도움말을 확인해 주세요.':'운영진에게 문의해 주세요.'}</p></div>
+   <Support contact={c.contact} unread={waiting} mode="button"/>
   </section>
  </div>
 }

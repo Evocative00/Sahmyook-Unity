@@ -8,6 +8,7 @@ import {
 } from './data'
 import {koreaStamp} from './ledger'
 import type {Run} from './Ride'
+import {ActButton} from './Busy'
 import {Support} from './Support'
 import './dispute.css'
 
@@ -75,7 +76,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
     </div>
     {error&&<span id={warning} role="alert" className="error">{error}</span>}
     <div className="dr-buttons">
-      <button type="submit" className="btn main">신고하고 추가 연결 중지</button>
+      <ActButton action="report" record={r.id} type="submit" className="btn main">신고하고 추가 연결 중지</ActButton>
       <button type="button" className="btn soft" onClick={()=>{setOpen(false);setNote('');setError('')}}>취소</button>
     </div>
   </form>

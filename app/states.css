@@ -1,0 +1,68 @@
+/* Progress, results, keyboard access and small motion shared by the visitor screens */
+.sr-only,.working.is-quiet{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip-link{position:fixed;z-index:60;top:8px;left:8px;padding:12px 18px;border-radius:12px;background:var(--ink);color:white;font-weight:600;transform:translateY(-200%)}
+.skip-link:focus{transform:none}
+main:focus{outline:none}
+/* A button that is working keeps its own colour. Grey means it cannot be used. */
+[aria-busy=true]:is(button){position:relative;cursor:progress}
+.busy-keep{display:contents;visibility:hidden}
+.busy-now{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.spinner{flex:none;width:1.05em;height:1.05em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+.refresh[aria-busy=true] svg{animation:spin .8s linear infinite}
+/* Results */
+.toast{align-items:flex-start}
+.toast>svg{flex:none;width:20px;height:20px;margin-top:2px}
+.toast>span{flex:1;min-width:0}
+.toast button{justify-content:center;flex:none;min-width:44px;min-height:44px;margin:-11px -12px -11px 0}
+.toast.is-ok>svg{color:#90c2ff}
+.toast.is-warn{background:var(--warn)}
+@media(max-width:740px){
+ .mobile-nav+main .toast{width:calc(100% - 24px);padding:12px 14px}
+ .mobile-nav+main .toast button{margin:-10px -10px -10px 0}
+ /* The keyboard covers the bottom of the screen, so results move under the header while typing. */
+ html:has(main :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):focus) .mobile-nav+main .toast{top:calc(var(--header-clearance) + 4px);bottom:auto}
+}
+.load-failed{gap:8px}
+.load-failed>svg{margin-bottom:6px}
+.load-failed h2{margin-bottom:4px}
+.load-failed .btn{margin:10px 0 2px}
+.load-failed .help-link{min-height:44px}
+.blank h2{font-size:1.125rem}
+.blank>h2+p{margin-top:-10px}
+.ended-note{display:flex;align-items:center;gap:10px;margin-bottom:16px;padding:14px 16px;border-radius:12px;background:#fff3e0;color:var(--warn);font-size:.9375rem;font-weight:500}
+@media(max-width:740px){.ended-note{margin-top:12px}}
+.signin-wait{visibility:hidden}
+/* Small, short responses to a tap. Only what changes is animated. */
+.btn{transition:transform .12s ease-out,background-color .15s ease-out}
+.act-tile{transition:transform .12s ease-out,background-color .16s ease-out,border-color .16s ease-out}
+.menu-row strong,.menu-row h3{transition:color .16s ease-out}
+@media(hover:hover){
+ .btn.main:not([disabled]):hover{background:var(--green)}
+ .btn.soft:not([disabled]):hover{background:var(--line)}
+ .btn.white:not([disabled]):hover{background:#f9fafb}
+ .refresh:not([disabled]):hover{color:var(--ink)}
+ a.menu-row:hover :is(strong,h3){color:var(--green)}
+}
+/* A stage only moves when it really changes: the line is new on every load, so nothing plays on entry. */
+.route li,.route li::before,.route li::after{transition:color .3s ease-out,background-color .3s ease-out,border-color .3s ease-out}
+/* Answers open and close at their own height. Browsers without this support just switch. */
+main details{interpolate-size:allow-keywords}
+main :is(.faq-list details,.guide details,.box details:not([class]))::details-content{block-size:0;overflow:clip;overflow-clip-margin:4px;transition:block-size .22s ease-out,content-visibility .22s allow-discrete}
+main :is(.faq-list details,.guide details,.box details:not([class]))[open]::details-content{block-size:auto}
+main :is(.guide summary,.box details:not([class])>summary)::after{transition:transform .22s ease-out,margin .22s ease-out}
+/* Dialogs: a short fade in. Closing is immediate, so a result is never held back. */
+html{scrollbar-gutter:stable}
+html:has(dialog:modal){overflow:hidden}
+dialog{overscroll-behavior:contain}
+dialog:modal{animation:sk-in .18s ease-out}
+dialog:modal::backdrop{animation:sk-in .18s ease-out}
+@media(prefers-reduced-motion:reduce){
+ *,::before,::after,::backdrop{animation:none!important;transition:none!important}
+ main details::details-content{transition:none!important}
+ .sk-slow{display:none}
+}
+/* Readable on the grey page, and large enough to tap */
+footer .links a{color:var(--body)}
+.brand,.signin-link,footer .links a{min-height:44px}
+.signin-link,footer .links a{display:inline-flex;align-items:center}

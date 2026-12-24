@@ -44,7 +44,7 @@
  display:inline-flex;gap:5px;align-items:center;justify-content:center;min-height:44px;padding:6px 12px;
  font-size:.9375rem;font-weight:600;color:var(--green);background:#f9fafb;border:1px solid #e5e8eb;border-radius:10px;
 }
-.fare-copy:hover,.fare-suggest button:hover{background:#e8f3ff}
+@media(hover:hover){.fare-copy:hover,.fare-suggest button:hover{background:#e8f3ff}}
 .fare-total{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--mint);color:var(--green);padding:12px 16px;border-radius:12px;font-weight:600}
 .fare-total strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
 .fare-total small{display:block;font-size:.8125rem;font-weight:500}

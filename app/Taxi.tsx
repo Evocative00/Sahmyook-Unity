@@ -4,6 +4,7 @@ import {CarTaxiFront,MapPin,UsersRound,Check,ShieldCheck,UserRound,Clock3,Search
 import {MailLink} from './Mail'
 import {Support} from './Support'
 import {Field,Note,Agree,type Run} from './Ride'
+import {ActButton} from './Busy'
 import {showCode,type Dashboard,type TeamInfo,type TripSlot} from './data'
 import {StatusBadge,StatusText} from './RecordParts'
 import {recordStatus,taxiStatus} from './record-status'
@@ -71,10 +72,10 @@ function DepartureOption({slot:t,now,checked,select}:{slot:TripSlot;now:number;c
 function Depart({group,stamp,run}:{group:TeamInfo;stamp?:string;run:Run}){
  const {trip,team,size,present,settlementId}=group
  if(!settlementId||size<2||present!==size)return null
- return <button className="btn main" onClick={()=>{
+ return <ActButton action="taxiConfirm" className="btn main" onClick={()=>{
   if(confirm(team+'조 '+size+'명 모두 탑승에 동의했고 대표 결제자를 확인했나요? 출발을 확정하면 조원과 대표자를 변경할 수 없습니다.'))
    run('taxiConfirm',{trip,team,size,stamp,settlementId,consent:true},'출발을 확정했어요. 도착 후 대표 결제자가 택시비를 신청해 주세요.')
- }}>{stamp?'우리 조 출발 확정':team+'조 출발 확정'}</button>
+ }}>{stamp?'우리 조 출발 확정':team+'조 출발 확정'}</ActButton>
 }
 function Settlement({data}:{data:Dashboard}){
  const bill=data.taxi.settlement
@@ -103,8 +104,8 @@ export function MyTaxi({data,run}:Props){
  if(!t)return null
  if(t.confirmed)return <Note>출발이 확정됐어요. 새로고침해 조별 정산 번호를 확인해 주세요.</Note>
  const ref={trip:t.id,stamp:t.stamp}
- const leave=<button className="link danger" onClick={()=>{if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? 기존 자리가 다른 학생에게 배정될 수 있습니다.'))run('taxiLeave',ref,'택시 동행에서 나왔어요.','taxi')}}>동행 나가기</button>
- const release=<button className="link" onClick={()=>{if(confirm('대표 역할을 내려놓을까요? 다른 조원이 다시 대표를 맡을 수 있어요.'))run('taxiLead',{...ref,leader:false,settlementId:t.settlementId},'대표 역할을 내려놓았어요.')}}>대표 역할 내려놓기</button>
+ const leave=<ActButton action="taxiLeave" className="link danger" onClick={()=>{if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? 기존 자리가 다른 학생에게 배정될 수 있습니다.'))run('taxiLeave',ref,'택시 동행에서 나왔어요.','taxi')}}>동행 나가기</ActButton>
+ const release=<ActButton action="taxiLead" className="link" onClick={()=>{if(confirm('대표 역할을 내려놓을까요? 다른 조원이 다시 대표를 맡을 수 있어요.'))run('taxiLead',{...ref,leader:false,settlementId:t.settlementId},'대표 역할을 내려놓았어요.')}}>대표 역할 내려놓기</ActButton>
  // Before departure, participants from the previous verification flow can still free their seats.
  if(!data.mail.verified||!data.mail.school||data.enrollment.state!=='approved')return <section className="box stack">
   <h2>{t.destination} · {t.team}조</h2>
@@ -128,13 +129,13 @@ export function MyTaxi({data,run}:Props){
   <div className="row"><div><h3>일행 {t.size}명 / 4명</h3><p className="small">집결지 도착 {t.present}명 · 본인 포함</p></div>
    <div className="seats" aria-hidden="true">{[1,2,3,4].map(i=><span className={i<=t.present?'here':i<=t.size?'taken':''} key={i}>{i<=t.present?<Check/>:<UserRound/>}</span>)}</div></div>
   {t.waitingTeam&&!closed&&<div className="cheer"><b>이 회차에 혼자 기다리는 학생이 있어요.</b><p>원하면 {t.waitingTeam}조로 옮겨 함께 갈 수 있어요. {t.size>1?'이동하기 전에 지금 일행에게도 알려 주세요.':''}</p>
-   <button className="link" onClick={()=>{if(confirm((t.leader?'대표 역할을 내려놓고 ':'')+t.team+'조를 나와 같은 회차의 '+t.waitingTeam+'조로 이동할까요?'))run('taxiMove',{...ref,team:t.waitingTeam,consent:true},'바뀐 조 번호를 확인해 주세요.')}}>{t.waitingTeam}조로 옮기기</button></div>}
+   <ActButton action="taxiMove" className="link" onClick={()=>{if(confirm((t.leader?'대표 역할을 내려놓고 ':'')+t.team+'조를 나와 같은 회차의 '+t.waitingTeam+'조로 이동할까요?'))run('taxiMove',{...ref,team:t.waitingTeam,consent:true},'바뀐 조 번호를 확인해 주세요.')}}>{t.waitingTeam}조로 옮기기</ActButton></div>}
   <Note>운영진에게 확인 코드와 조 번호만 보여 주세요. 개인정보는 공유하지 마세요. 모두 동의할 때만 함께 타고, 불편하면 탑승하지 말고 운영진에게 알려 주세요.<Support contact={data.config.contact} mode="link"/></Note>
-  <button className={'btn '+(t.arrived?'soft':'main')} onClick={()=>run('taxiArrive',{...ref,arrived:!t.arrived},t.arrived?'도착 표시를 취소했어요.':'집결지 도착을 표시했어요.')}>{t.arrived?'도착 표시 취소':'집결지에 도착했어요'}</button>
+  <ActButton action="taxiArrive" className={'btn '+(t.arrived?'soft':'main')} onClick={()=>run('taxiArrive',{...ref,arrived:!t.arrived},t.arrived?'도착 표시를 취소했어요.':'집결지 도착을 표시했어요.')}>{t.arrived?'도착 표시 취소':'집결지에 도착했어요'}</ActButton>
   {(t.size>=2||t.leader)&&<div className="stack team-line">
    <div className="row"><h3>택시비 대표 결제자</h3><span className={'tag '+(t.hasLeader?'':'pending')}>{t.leader?'나':t.hasLeader?'선정 완료':'선정 전'}</span></div>
    <p>{t.hasLeader?'조원 모두 도착을 표시한 뒤 대표자나 운영진이 출발을 확정해 주세요. 확정 후에는 대표 교체와 조 이동이 불가능해요.':'함께 의논해서 택시비를 결제하고 영수증을 올릴 한 명을 정해 주세요. 대표자 본인이 아래 버튼을 눌러 주세요.'}</p>
-   {!t.hasLeader&&<button className="btn soft" onClick={()=>{if(confirm('우리 조의 대표로 택시비를 결제하고 도착 후 직접 신청할까요? 개인 교통비와 합산해 1인 최대 신청 한도가 적용됩니다.'))run('taxiLead',{...ref,leader:true},'대표 결제자로 등록했어요.')}}>제가 대표로 결제할게요</button>}
+   {!t.hasLeader&&<ActButton action="taxiLead" className="btn soft" onClick={()=>{if(confirm('우리 조의 대표로 택시비를 결제하고 도착 후 직접 신청할까요? 개인 교통비와 합산해 1인 최대 신청 한도가 적용됩니다.'))run('taxiLead',{...ref,leader:true},'대표 결제자로 등록했어요.')}}>제가 대표로 결제할게요</ActButton>}
    {t.leader&&<>
     <Depart group={{...t,trip:t.id}} stamp={t.stamp} run={run}/>
     {release}
@@ -204,7 +205,7 @@ export function Taxi({data,run}:Props){
     <details><summary>동행을 위한 정보 처리 안내</summary><p>자율 운영진이 학교 메일과 재학 인증 기록, 계정 식별값의 변환값으로 중복 참여를 확인합니다. 회차별 배정 예정 인원과 모집 완료·출발 확정 조 수를 공개합니다. 같은 조에는 인원, 도착 인원, 대표 선정 여부와 출발 확정 후 정산 번호를 표시합니다. 혼자 대기할 때 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요. 회차가 끝나도 중복 지원 방지를 위해 확정한 조와 대표자 기록은 이의 처리가 끝날 때까지 보관한 뒤 운영자가 삭제합니다. 동의를 거부하면 동행을 신청할 수 없습니다.</p></details>
     {verified?<>
      <Agree key={choice?.id||'select'}>동행 안내와 정보 처리에 동의합니다.</Agree>
-     <button className="btn main" disabled={!choice}><UsersRound/>택시 동행 신청하기</button>
+     <ActButton action="taxiJoin" className="btn main" disabled={!choice}><UsersRound aria-hidden="true"/>택시 동행 신청하기</ActButton>
     </>:<a className="btn soft" href="#verify">재학 인증하기</a>}
      </div>:<p>지금은 선택할 수 있는 회차가 없어요. 모집 시간을 확인해 주세요.</p>}
     </form>:<p className="trip-empty">조건에 맞는 회차가 없어요. 다른 지역을 고르거나 전체 보기를 눌러 보세요.</p>}

@@ -3,6 +3,7 @@ import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {ChevronDown,ImagePlus,LockKeyhole,ShieldCheck,Upload,ScanLine,MessageSquareWarning} from 'lucide-react'
 import {enrollmentFormat,selectedFormat,type Dashboard,type MemberKind} from './data'
 import {Field,Agree,Note,photo,time,type Run} from './Ride'
+import {BusyButton} from './Busy'
 import {CaptureIssue,prepareManual,prepareSuwings} from './suwings-crop'
 import {SuwingsSelect} from './SuwingsSelect'
 import {failureLabels,sendEnrollmentFeedback,type FailureReason} from './enrollment-feedback'
@@ -168,7 +169,7 @@ function SuwingsForm({run}:{run:Run}){
     {mismatch?'읽은 학번과 달라요. 수윙스 화면을 다시 확인해 주세요.':review?(capture.number?'미리보기와 학번이 같은지 확인해 주세요.':'미리보기에 보이는 학번을 입력해 주세요.'):'학적상태가 ‘재학’으로 읽혔어요. 학번이 맞는지 확인해 주세요. 제출 후 서버에서 다시 확인합니다.'}
    </p>
    <Agree key={selection}>미리보기 속 학번과 학적상태를 재학 확인 및 중복 방지에 사용하는 데 동의합니다. 자동 승인 시 이미지는 저장하지 않고, 수동 검토 시 처리가 끝나면 삭제합니다. 변환된 학번과 결과는 행사 마감 정리 때 삭제합니다.</Agree>
-   <button type="submit" className="btn main" disabled={!!busy||mismatch}>{busy?'제출 중…':review?'운영진 검토 요청 보내기':'재학 인증하기'}</button>
+   <BusyButton busy={busy==='sending'} text="인증 요청 중…" type="submit" className="btn main" disabled={!!busy||mismatch}>{review?'운영진 검토 요청 보내기':'재학 인증하기'}</BusyButton>
    </>}
   </>}
   <p className="small su-diagnostic">인증이 막히면 개선을 위해 실패 단계별 횟수를 집계해요. 필요하면 오류를 직접 신고해 주세요.</p>
@@ -206,7 +207,7 @@ function AlumniForm({run,busy,wait}:{run:Run;busy:boolean;wait:(value:boolean)=>
   {image&&<div className="preview"><img src={image} alt="제출할 졸업 증빙"/><button type="button" disabled={busy} onClick={()=>setImage('')}>삭제</button></div>}
   <Agree key={image?'selected':'empty'}>운영자가 졸업 사실을 확인하고 같은 사진의 중복 사용을 확인하는 데 동의합니다. 사진은 검토 후 삭제하고, 사진의 중복 확인용 변환값과 인증 결과는 마감 정리 때 삭제합니다. 동의하지 않아도 후원할 수 있습니다.</Agree>
   {message&&<p role="status">{message}</p>}
-  <button className="btn main" disabled={!image||busy}>{busy?'처리 중…':'동문 인증 요청'}</button>
+  <BusyButton busy={busy&&!!image} text="인증 요청 중…" className="btn main" disabled={!image||busy}>동문 인증 요청</BusyButton>
  </form>
 }
 

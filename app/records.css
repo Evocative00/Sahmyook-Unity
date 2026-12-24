@@ -49,7 +49,7 @@
 /* A guest's private key */
 .key-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;margin:12px 0}
 .key-line .secret{min-height:48px;user-select:all}
-.key-line .secret.is-hidden{user-select:none;white-space:nowrap;overflow:hidden;color:var(--muted)}
+.key-line .secret.is-hidden{user-select:none;white-space:nowrap;overflow:hidden;color:var(--body)}
 .key-line .btn{min-height:48px;padding:10px 14px;font-size:.9375rem}
 .personal-key .key-warn{color:var(--warn);font-weight:600}
 .personal-key form .btn{min-height:52px}

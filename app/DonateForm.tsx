@@ -3,6 +3,7 @@
 import {useRef, useState, type FormEvent} from 'react'
 import {ChevronDown, ChevronRight, Heart, Info} from 'lucide-react'
 import {Agree, Field, Result, type Run} from './Ride'
+import {ActButton} from './Busy'
 import {privacy, won, type Dashboard} from './data'
 import {closedIntake} from './event-status'
 import {donationPolicy,pendingReceiptLimit} from './donation-policy'
@@ -68,7 +69,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
  const invalidCheer=/(https?:|www\.|@|\d[\d .-]{5,}\d)/i.test(cheer)
  const {pending,blocked,reason}=donationStatus(d)
  if(practice&&(reason||pending))return null
- if(reason)return blocked||pending?<Result link="me" label="후원 내역 확인">{reason}</Result>
+ if(reason)return blocked||pending?<Result link="me" label="후원 내역 확인" title="지금은 새 후원을 연결할 수 없어요">{reason}</Result>
   :<section className="box stack">
    {d.config.stage!=='closed'&&<DonateIntro/>}
    <p className="donate-status">{reason}</p>
@@ -161,8 +162,8 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
   <Agree>입금 확인을 위해 처리 종료 시까지 연결된 학생 한 명에게 표시명{d.enrollment.state==='alumni'&&'과 동문 인증 여부'}{d.enrollment.state==='alumni'?'를':'을'} 제공하는 데 동의합니다. 거부하면 연결할 수 없습니다.</Agree>
   </>}
-  <button type="submit" className="btn main">
+  <ActButton action="match" type="submit" className="btn main">
    {valid&&<span>최대 {won(max)}</span>}후원 연결 요청
-  </button>
+  </ActButton>
  </form>
 }

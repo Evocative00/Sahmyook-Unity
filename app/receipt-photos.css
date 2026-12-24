@@ -20,7 +20,7 @@
 .receipt-choices label{
   position:relative;min-height:64px;padding:12px 5px;background:var(--light);color:var(--body);border-radius:16px;
 }
-.receipt-choices label:hover{background:var(--mint)}
+@media(hover:hover){.receipt-choices label:hover{background:var(--mint)}}
 :is(.receipt-choices,.receipt-actions) label:focus-within{outline:3px solid #3182f6;outline-offset:2px}
 :is(.receipt-choices,.receipt-actions) label:has(:disabled){opacity:.55}
 :is(.receipt-choices,.receipt-actions) input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}

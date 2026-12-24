@@ -1,10 +1,9 @@
 /* Questions by topic */
-html:has(.faq){overflow-y:scroll}
 .faq [hidden]{display:none}
 .faq-filter{display:flex;flex-wrap:wrap;gap:8px 6px;margin-top:14px}
 .faq-filter button{min-height:44px;padding:8px 12px;border-radius:12px;background:white;color:var(--body);font-size:.875rem;font-weight:600;white-space:nowrap}
-.faq-filter button:hover{background:var(--line)}
-.faq-filter button[aria-pressed=true]{background:#2272eb;color:white}
+@media(hover:hover){.faq-filter button:hover{background:var(--line)}}
+.faq-filter button[aria-pressed=true]{background:#1f6fe6;color:white}
 .faq>section>h2{display:flex;align-items:center;gap:8px;margin:13px 0 12px}
 .faq>section>h2 svg{width:20px;height:20px;color:var(--green)}
 main .box.faq-list{padding:0;overflow:hidden}
@@ -12,7 +11,7 @@ main .box.faq-list{padding:0;overflow:hidden}
 .faq-list details+details{border-top:1px solid var(--line)}
 .faq-list details[open]{background:#f9fafb}
 .faq-list summary{padding:17px 32px}
-.faq-list summary:hover{background:#f9fafb}
+@media(hover:hover){.faq-list summary:hover{background:#f9fafb}}
 .faq-list summary:active{background:var(--light)}
 .faq-list summary:focus-visible{outline-offset:-3px;border-radius:16px}
 .faq-list details[open]>summary{color:var(--green)}

@@ -7,7 +7,7 @@ import './support.css'
 
 // Do not navigate away from an unfinished signup or collect a screenshot.
 // An external link only ever receives the operator's public destination.
-export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'panel'|'link'|'button'|'tile'}){
+export function Support({contact,mode='panel',unread=false}:{contact:string;unread?:boolean;mode?:'menu'|'panel'|'link'|'button'|'tile'}){
  const ref=useRef<HTMLDialogElement>(null)
  const [copy,setCopy]=useState<'done'|'manual'|null>(null)
  const {kind,value,href}=supportContact(contact)
@@ -36,7 +36,7 @@ export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'pan
    {href?<a href={href} target={chat?'_blank':undefined} referrerPolicy="no-referrer" rel="noopener noreferrer"
      className={'btn '+(chat?'help-chat':'main')}>
      {chat?<><MessageCircle size={20} fill="currentColor" aria-hidden="true"/>카카오톡 1:1 문의하기<ExternalLink size={16} aria-hidden="true"/></>:kind==='email'?'이메일 보내기':'전화 걸기'}
-    </a>:<p className="help-address">{kind==='text'?value:'운영진 문의처를 준비하고 있어요. 아래 도움말을 먼저 확인해 주세요.'}</p>}
+    </a>:<p className="help-address">{kind==='text'?value:unread?'운영진 문의처를 아직 불러오지 못했어요. 아래 도움말을 먼저 확인해 주세요.':'운영진 문의처를 준비하고 있어요. 아래 도움말을 먼저 확인해 주세요.'}</p>}
    {chat?<div className="help-copy">
     <button type="button" className="link" onClick={copyLink}><Copy size={16} aria-hidden="true"/>문의 링크 복사</button>
     <span role="status">{copy==='done'?'링크를 복사했어요.':copy==='manual'?'주소를 길게 눌러 복사해 주세요.':''}</span>
