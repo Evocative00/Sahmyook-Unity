@@ -42,6 +42,12 @@ function DonateIntro(){
  </div>
 }
 
+/** For people who already gave, whether or not donations are open. */
+export function GivingLink({signed,known}:{signed:boolean;known:boolean}){
+ return <section className="box guest-find"><p><b>이미 후원에 참여하셨나요?</b>{signed||known?'진행 상태와 송금 정보를 내역에서 확인해 주세요.':'이 브라우저나 보관한 개인 조회키로 다시 확인할 수 있어요.'}</p>
+  <a className="btn soft" href="#me">{signed||known?'후원 내역 확인하기':'비회원 후원 내역 찾기'}</a></section>
+}
+
 /** How a donation reaches the student. Stays on the page whether or not donations are open. */
 export function DonateGuide(){
  return <section className="box donate-guide">

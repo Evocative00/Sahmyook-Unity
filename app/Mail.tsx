@@ -316,7 +316,13 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  </fieldset>
  {guard.panel}</>
 }
-function GuestEntry(){
+function GuestEntry({login}:{login:boolean}){
+ if(login)return <section className="box stack guest-entry" aria-labelledby="guest-title">
+  <h2 id="guest-title">회원가입 없이 후원하셨나요?</h2>
+  <p>이 브라우저나 개인 조회키로 후원 내역을 다시 확인할 수 있어요.</p>
+  <a className="btn soft" href="#me">비회원 후원 내역 찾기</a>
+  <p className="small">처음이라면 회원가입 없이 <a href="#give" className="link">비회원으로 후원</a>할 수 있어요. 교통비를 신청하려면 재학 인증이 필요해요.</p>
+ </section>
  return <section className="box stack guest-entry" aria-labelledby="guest-title">
   <h2 id="guest-title">비회원으로 계속하기</h2>
   <p>회원가입 없이 후원할 수 있어요. 교통비를 신청하려면 학교 이메일과 수윙스로 재학 인증을 마쳐 주세요.</p>
@@ -337,8 +343,7 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
    <div className="mail-emblem"><MailCheck/></div>
    {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login+':'+d.mail.pilot} apiKey={d.mail.apiKey} open={d.mail.open} pilot={d.mail.pilot} login={login} run={run}/>:<><h2>지금은 로그인과 회원가입을 이용할 수 없어요</h2><p>운영진이 계정 서비스를 준비하고 있어요.</p></>}
   </section>
-  <Support contact={d.config.contact}/>
-  <GuestEntry/>
+  {login?<><GuestEntry login/><Support contact={d.config.contact}/></>:<><Support contact={d.config.contact}/><GuestEntry login={false}/></>}
   <section className="box guide">
    <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 학교 이메일이나 개인 이메일로 가입해 주세요. {alumniGuide}</p><p>인증 후 로그인하고 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않아요. 인증하지 않아도 후원할 수 있어요.</p></details>
    <details><summary>학교 이메일은 어디서 만드나요?</summary><p>SU-WINGs의 학생 서비스에서 기타 → 오피스365를 찾아 가입한 뒤 <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer">Outlook</a>에서 메일을 확인해 주세요.</p></details>
