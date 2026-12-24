@@ -21,6 +21,7 @@ declare namespace Cloudflare {
     SCHOOL_MAIL_MODE?: string;
     RESEND_API_KEY?: string;
     DB?: D1Database;
+    PRACTICE_DB?: D1Database;
     BUCKET?: R2Bucket;
   }
 }

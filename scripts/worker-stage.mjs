@@ -5,7 +5,8 @@ import {fileURLToPath} from 'node:url'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const fail=message=>{throw Error(message)}
 
-export function stageWorker({worker,url,name,id,forbidden}){
+export function stageWorker({worker,url,name,id,practiceId,forbidden}){
+ if(practiceId===id)fail('운영 DB와 연습 DB를 분리하세요.')
  const server=path.join(root,'dist/server'),client=path.join(root,'dist/client')
  const built=JSON.parse(fs.readFileSync(path.join(server,'wrangler.json'),'utf8'))
  if(!built.no_bundle||built.main!=='index.js')fail('빌드 출력 구조를 검토하세요.')
@@ -41,7 +42,8 @@ export function stageWorker({worker,url,name,id,forbidden}){
   compatibility_flags:built.compatibility_flags,workers_dev:true,preview_urls:false,
   assets:{directory:posix(path.relative(stage,client))},vars:{FREE_PROOFS:'1'},
   ratelimits:[{name:'OWNER_LOGIN_LIMIT',namespace_id:'83117',simple:{limit:8,period:60}}],
-  d1_databases:[{binding:'DB',database_name:name,database_id:id,migrations_dir:posix(path.relative(stage,path.join(root,'drizzle')))}]
+  d1_databases:[{binding:'DB',database_name:name,database_id:id,migrations_dir:posix(path.relative(stage,path.join(root,'drizzle')))},
+    ...(practiceId?[{binding:'PRACTICE_DB',database_name:'samyook-donghaeng-practice',database_id:practiceId}]:[])]
  },null,2))
  return config
 }

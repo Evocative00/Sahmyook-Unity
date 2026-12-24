@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {active,buildIdentity,checkBindings,checkSchema,mailBindings,worker} from './guards.mjs'
+import {active,buildIdentity,checkBindings,checkSchema,mailBindings,practiceDatabase,worker} from './guards.mjs'
 import {promote} from './promote.mjs'
 import {checkPreview} from './health.mjs'
 
@@ -77,6 +77,13 @@ test('school mail deploys with an intact secret set or without any production ma
   assert.throws(()=>mailBindings([bindings[0],bindings[0],bindings[2]]))
   bindings[0].type='plain_text'
   assert.throws(()=>mailBindings(bindings))
+})
+
+test('the private practice binding is required, pinned and separate',()=>{
+  const wrong={name:'PRACTICE_DB',type:'d1',id:'wrong'}
+  for(const bindings of [[],[wrong],[wrong,wrong],[{...wrong,type:'plain_text'}]]){
+    assert.throws(()=>practiceDatabase(bindings),/연습 D1/)
+  }
 })
 
 test('the latest deployment must have exactly one active version',()=>{

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {stageWorker} from '../scripts/worker-stage.mjs'
-import {active,buildIdentity,checkBindings,checkHead,checkSchema,mailBindings,publicUrl,worker} from './guards.mjs'
+import {active,buildIdentity,checkBindings,checkHead,checkSchema,mailBindings,practiceDatabase,publicUrl,worker} from './guards.mjs'
 import {homeAssets,smoke} from './health.mjs'
 import {promote} from './promote.mjs'
 
@@ -33,11 +33,19 @@ function inspect(id){
 
 const previous=current()
 const resources=inspect(previous.version)
-const db=checkBindings(resources)
+// The first rollout takes the new binding from an inactive version. Builds
+// have Workers Scripts permissions only. No D1 access or DB IDs in Git.
+const beforeUpgrade=previous.version==='0da4c528-d646-4090-805f-938128895ce9'
+const db=checkBindings(resources,{beforeUpgrade})
+const source=beforeUpgrade?inspect('9b4d7843-c0b2-4b5b-a4b6-4b27cdf52aa4'):resources
+assert.equal(checkBindings(source),db)
+const practiceId=practiceDatabase(source.bindings)
 const expected=homeAssets()
-const config=stageWorker({worker,url:publicUrl,name:'samyook-donghaeng-free',id:db,
-  forbidden:[db,process.env.CLOUDFLARE_API_TOKEN,process.env.CF_API_TOKEN].filter(Boolean)})
-checkBindings({...resources,script_runtime:read(config)})
+const config=stageWorker({worker,url:publicUrl,name:'samyook-donghaeng-free',id:db,practiceId,
+  forbidden:[db,practiceId,process.env.CLOUDFLARE_API_TOKEN,process.env.CF_API_TOKEN].filter(Boolean)})
+const staged=read(config)
+assert.deepEqual(staged.d1_databases.map(d=>[d.binding,d.database_id]),[['DB',db],['PRACTICE_DB',practiceId]])
+checkBindings({...source,script_runtime:staged})
 wrangler(config,'deploy','--dry-run')
 await smoke()
 console.log('운영 설정, D1 대상, 빌드 및 현재 서비스 확인 완료. 기존 버전',previous.version)

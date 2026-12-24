@@ -15,9 +15,9 @@ const koreaTime = new Intl.DateTimeFormat('ko-KR', {
   hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
 })
 
-type Props = {data:Dashboard; go:(tab:string, filter?:string)=>void}
+type Props = {data:Dashboard; go:(tab:string, filter?:string)=>void; practiceAvailable?:boolean}
 
-export function OperationsHome({data, go}:Props){
+export function OperationsHome({data, go, practiceAvailable}:Props){
   const {config, serverNow, queue, enrollment, taxi} = data
   const summary = totals(queue.map(ledger))
   const taxiCount = queue.filter(r=>r.settlement).length
@@ -71,6 +71,7 @@ export function OperationsHome({data, go}:Props){
     <section className="box op-tasks">
       <div className="row">
         <h2>신청부터 수령까지</h2>
+        {practiceAvailable&&<a className="btn soft" href="/admin/practice">신청·후원 연습<ChevronRight size={17} aria-hidden="true"/></a>}
         <span className="small">{serverNow?koreaTime.format(serverNow)+' 기준 · 한국 시각':'갱신 중'}</span>
       </div>
       <div className="op-steps">
