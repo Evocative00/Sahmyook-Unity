@@ -47,7 +47,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
     }
     const summary='연결 '+showCode(r.id)+' · '+won(r.amount)+'\n'+disputeCategories[category as keyof typeof disputeCategories]
     if(!window.confirm(summary+' 문제를 신고할까요?\n'+disputePause+'\n이 건의 이체를 멈추고 은행 거래 내역을 확인해 주세요.'))return
-    const saved=await run('report',{id:r.id,rev:r.rev,category,note:detail,confirm:true},'신고가 접수됐습니다. 신고 내역에서 진행 상황을 확인하세요.')
+    const saved=await run('report',{id:r.id,rev:r.rev,category,note:detail,confirm:true},'신고를 접수했어요. 신고 내역에서 진행 상황을 확인해 주세요.')
     if(saved){
       setNote('');setOpen(false)
       requestAnimationFrame(()=>{
@@ -60,7 +60,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
     <p className="dr-stop">{disputePause} 이 건에는 다시 송금하지 마세요.</p>
     <label className="field">신고 유형
       <select name="category" defaultValue="" required>
-        <option value="" disabled>유형을 선택하세요</option>
+        <option value="" disabled>유형을 선택해 주세요</option>
         {Object.entries(disputeCategories).map(([id,text])=><option value={id} key={id}>{text}</option>)}
       </select>
     </label>
@@ -70,7 +70,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
         aria-describedby={error?hint+' '+warning:hint} placeholder="어떤 문제가 있었는지 적어 주세요."/>
     </label>
     <div className="dr-help small" id={hint}>
-      <span>상세 내용은 운영자만 볼 수 있어요. 이름, 연락처, 계좌번호, 링크는 적지 마세요.</span>
+      <span>상세 내용은 운영진만 볼 수 있어요. 이름, 연락처, 계좌번호, 링크는 적지 마세요.</span>
       <span>{note.length}/160</span>
     </div>
     {error&&<span id={warning} role="alert" className="error">{error}</span>}
@@ -81,8 +81,8 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
   </form>
 }
 
-const labels={open:'신고 접수',review:'운영자 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
-export const disputeTitle=(c:Dispute)=>c.state==='released'&&!c.reviewed?'운영자 연결 해제':disputeCategories[c.category]
+const labels={open:'신고 접수',review:'운영진 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
+export const disputeTitle=(c:Dispute)=>c.state==='released'&&!c.reviewed?'운영진 연결 해제':disputeCategories[c.category]
 const isOpen=(c:Dispute)=>c.state==='open'||c.state==='review'
 const when=(ms:number)=>koreaStamp(ms).slice(0,16)
 const answerLabel=(answer:Answer,student:boolean)=>{
@@ -99,11 +99,11 @@ function nextStep(c:Dispute){
   const mine=c.mine==='student'?c.studentAnswer:c.donorAnswer
   if(!mine)return '은행 앱에서 실제 거래 내역을 확인하고 아래에서 답변해 주세요.'
   if(c.studentAnswer==='issue'||c.donorAnswer==='issue'||(c.studentAnswer&&c.donorAnswer&&c.studentAnswer!==c.donorAnswer)){
-    return '처리를 보류하고 있어요. 신고 번호를 운영자에게 알려 주세요. 잘못 답했다면 아래에서 정정하세요.'
+    return '처리를 보류하고 있어요. 신고 번호를 운영진에게 알려 주세요. 잘못 답했다면 아래에서 정정해 주세요.'
   }
   if(!c.studentAnswer||!c.donorAnswer)return '상대방의 답변을 기다리고 있어요. 처리가 끝나기 전까지 답변을 바꿀 수 있어요.'
-  if(mine==='paid')return '양쪽 모두 전액 송금과 수령을 확인했어요. 운영자가 확인하면 수령 완료로 처리돼요.'
-  return '양쪽 모두 거래가 없다고 확인했어요. 운영자가 검토 후 연결을 해제할 수 있어요.'
+  if(mine==='paid')return '양쪽 모두 전액 송금과 수령을 확인했어요. 운영진이 확인하면 수령 완료로 처리돼요.'
+  return '양쪽 모두 거래가 없다고 확인했어요. 운영진이 검토 후 연결을 해제할 수 있어요.'
 }
 
 function AnswerButtons({c,run}:{c:Dispute;run:Run}){
@@ -111,7 +111,7 @@ function AnswerButtons({c,run}:{c:Dispute;run:Run}){
   const current=student?c.studentAnswer:c.donorAnswer
   const amount=won(c.amount)
   const choices:[Exclude<Answer,''>,string,string][]=[
-    ['issue','아직 문제가 있어요','중복 송금, 일부 입금, 오입금 등 해결되지 않은 문제가 있어요. 이체를 멈추고 운영자의 확인을 기다릴게요.'],
+    ['issue','아직 문제가 있어요','중복 송금, 일부 입금, 오입금 등 해결되지 않은 문제가 있어요. 이체를 멈추고 운영진의 확인을 기다릴게요.'],
     ['none',student?'전혀 받지 않았어요':'보내지 않았어요',student?
       '한 푼도 받지 않았어요. 이 연결로는 더 이상 송금을 요청하지 않겠습니다.':
       '송금한 내역과 예약·처리 중인 이체가 없어요. 이 연결로는 더 이상 송금하지 않겠습니다.'],
@@ -120,7 +120,7 @@ function AnswerButtons({c,run}:{c:Dispute;run:Run}){
   ]
   function answer(value:Answer,description:string){
     if(!window.confirm('신고 '+showCode(c.id)+' · '+amount+'\n\n'+description+'\n\n이 내용으로 '+(current?'답변을 바꿀까요?':'답변할까요?')))return
-    void run('answerDispute',{id:c.id,version:c.version,answer:value,confirm:true},'답변을 저장했습니다.')
+    void run('answerDispute',{id:c.id,version:c.version,answer:value,confirm:true},'답변을 저장했어요.')
   }
   return <div className="dr-answers" role="group" aria-label="내 거래 확인 답변">
     <strong>{current?'내 답변 변경':'내 거래 확인'}</strong>
@@ -128,7 +128,7 @@ function AnswerButtons({c,run}:{c:Dispute;run:Run}){
       aria-pressed={value===current} key={value} onClick={()=>answer(value,description)}>
       {text}{value===current&&<CheckCircle2 size={18} aria-hidden="true"/>}
     </button>)}
-    <span className="small">답변은 상대방과 운영자에게 표시됩니다. 중복·일부·오입금이 남아 있으면 ‘아직 문제가 있어요’를 선택하세요.</span>
+    <span className="small">답변은 상대방과 운영진에게 표시됩니다. 중복·일부·오입금이 남아 있으면 ‘아직 문제가 있어요’를 선택해 주세요.</span>
   </div>
 }
 
@@ -155,8 +155,8 @@ function Case({c,run,superseded=false}:{c:Dispute;run:Run;superseded?:boolean}){
         </div>
       })}
     </dl>
-    {!!c.resolution&&<p><strong>운영자 처리 내용</strong>　{c.resolution}</p>}
-    <p>{superseded?'재검토 전 기록입니다. 이 연결의 최신 신고에서 진행 상황을 확인하세요. 추가 송금하지 마세요.':nextStep(c)}</p>
+    {!!c.resolution&&<p><strong>운영진 처리 내용</strong>　{c.resolution}</p>}
+    <p>{superseded?'재검토 전 기록입니다. 이 연결의 최신 신고에서 진행 상황을 확인해 주세요. 추가 송금하지 마세요.':nextStep(c)}</p>
     {active&&<AnswerButtons c={c} run={run}/>}
   </article>
 }
