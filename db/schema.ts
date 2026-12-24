@@ -25,7 +25,9 @@ export const requests=sqliteTable("requests",{
   state:text().notNull(), created:integer().notNull(), changed:integer().notNull(),
   expiresAt:integer(), donor:text(), email:text(), payment:text(), proof:text(), note:text(), rev:integer().notNull(), sender:text(), cheer:text(),settlement:text(),scan:text(),received:integer().notNull().default(0)
 },t=>[
-  uniqueIndex("one_personal").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled')`),
+  // A legacy personal claim without a known direction reserves both directions.
+  uniqueIndex("one_personal_inbound").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled') AND (inbound>0 OR outbound=0)`),
+  uniqueIndex("one_personal_outbound").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled') AND (outbound>0 OR inbound=0)`),
   uniqueIndex("one_taxi_claim").on(t.settlement).where(sql`settlement IS NOT NULL AND state NOT IN ('rejected','cancelled')`),
   uniqueIndex("one_direct_payment").on(t.donor).where(sql`state IN ('offered','authorized')`),
   index('request_expiry').on(t.expiresAt).where(sql`state='offered'`),

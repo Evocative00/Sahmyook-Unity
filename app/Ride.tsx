@@ -27,6 +27,7 @@ import {RouteLine} from './RouteLine'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
+const personalRoute='apply/personal'
 const nav=[['home','홈'],['verify','회원가입'],['login','로그인'],['apply','교통비 신청'],['give','후원하기'],['taxi','택시 동행'],['guide','이용 안내'],['me','마이페이지'],['admin','운영 관리']];
 const shortcuts=[['home','홈',House],['apply','교통비 신청',Ticket],['taxi','택시 동행',CarTaxiFront],['give','후원하기',Heart]] as const
 // Guests still need the private record screen for bank details and their receipt key.
@@ -52,15 +53,24 @@ export function Field({label,children}:{label:string;children:ReactNode}){return
 export function Agree({children}:{children:ReactNode}){return <label className="agree"><input type="checkbox" name="consent" required/><span>{children}</span></label>}
 export function Note({children}:{children:ReactNode}){return <div className="note"><Info size={18}/><div>{children}</div></div>}
 export function Result({children,link='home',label='홈으로'}:{children:ReactNode,link?:string,label?:string}){return <div className="box blank"><Route size={36}/><p>{children}</p><a className="btn soft" href={'#'+link}>{label}</a></div>}
+function additionalClaim(d:Dashboard,access:ReturnType<typeof eligibility>){
+ const {left,canSelf,canGroup,canInbound,canOutbound}=access
+ if(!d.config.accepting||!d.mine.length||alumniAccount(d)||(!canSelf&&!canGroup))return
+ const label=!canSelf?'조별 택시비':canInbound&&canOutbound?'개인 교통비':canInbound?'오는 길':'귀갓길'
+ // The ordinary #apply link from the taxi ticket defaults to the group form.
+ const href=canSelf&&canGroup?'#'+personalRoute:'#apply'
+ return [href,label+' 신청하기','남은 한도 '+won(left)] as const
+}
 function Home({data}:{data:Dashboard}){
  const c=data.config,t=data.stats,stage=c.stage as Phase
- const {complete}=eligibility(data)
+ const access=eligibility(data),extra=additionalClaim(data,access)
  const {pending,blocked,reason}=donationStatus(data)
  const activeTrips=data.taxi.slots.filter(s=>s.state==='open'&&(s.opensAt||0)<=data.serverNow&&(s.closesAt||s.departure)>data.serverNow).length
  const [headline,ending]=({pre:['오는 길부터','집에 닿을 때까지'],event:['총회에 오는 길','교통비를 나눠요'],return:['같은 방향이라면','함께 돌아가요'],settle:['학생들의 귀갓길에','힘을 보태 주세요'],closed:['함께해 주셔서','감사합니다']} as const)[stage]
  const first=alumniAccount(data)?['#me','내 참여 내역','후원과 인증 상태를 확인해요'] as const
+  :extra?extra
   :stage==='return'?['#taxi','택시 동행 찾기','같은 방향 2~4명이 함께 가요'] as const
-  :complete||stage==='closed'||stage==='settle'?['#me','내 참여 내역','신청과 후원 상태를 확인해요'] as const
+  :access.complete||stage==='closed'||stage==='settle'?['#me','내 참여 내역','신청과 후원 상태를 확인해요'] as const
   :stage==='pre'&&!c.accepting&&data.mail.open&&data.enrollment.state!=='approved'?['#verify','학생 사전 인증','학교 메일과 수윙스가 필요해요'] as const
   :['#apply','교통비 신청하기','낸 교통비와 영수증을 등록해요'] as const
  const second=pending&&!reason?['#give','다른 학생 후원하기','수령 확인 대기 '+pending+'건 · 최대 '+pendingReceiptLimit+'건'] as const
@@ -91,14 +101,15 @@ function Home({data}:{data:Dashboard}){
  <p className="small">학생이 실제로 받았다고 확인한 금액만 집계해요. 분할 후원 한 건이 여러 상태에 표시될 수 있어요.</p>
  </section>
  <section className="box menu-list"><h2>어떻게 참여하나요?</h2>
- <a className="menu-row" href="#apply"><div><h3>학생으로 신청하기</h3><p>재학 인증 후 실제 결제한 교통비와 개인 정보를 가린 영수증을 등록하세요.</p></div><ChevronRight aria-hidden="true"/></a>
+ <a className="menu-row" href="#apply"><div><h3>학생으로 신청하기</h3><p>재학 인증 후 오는 길과 귀갓길을 한 번에 또는 따로 신청하세요. 실제 결제한 금액과 개인정보를 가린 영수증이 필요해요.</p></div><ChevronRight aria-hidden="true"/></a>
  <a className="menu-row" href="#give"><div><h3>교통비 보태기</h3><p>후원 한도를 정하면 운영자가 확인한 신청 중 가장 오래 기다린 한 건과 연결됩니다.</p></div><ChevronRight aria-hidden="true"/></a>
  <a className="menu-row" href="#me"><div><h3>내역에서 확인하기</h3><p>연결과 송금 상태를 확인하세요. 입금이 되지 않았다면 바로 신고할 수 있어요.</p></div><ChevronRight aria-hidden="true"/></a>
  </section></>
 }
 function Guide({c}:{c:Config}){
  const qa=[
- ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 지불한 버스·지하철·철도·택시 비용을 편도 또는 왕복으로 합산합니다. 개인 신청은 1인 1건입니다. 출발을 확정한 조 대표자만 공동 택시비 1건을 따로 신청할 수 있습니다. 개인·대표 합산 '+(c.cap?'한도는 '+won(c.cap)+'입니다.':'한도는 행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외합니다. 함께 탄 택시는 대표 결제자만 본인이 부담한 만큼 신청합니다.'],
+ ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 낸 버스·지하철·철도·택시 비용을 신청할 수 있어요. 오는 길과 귀갓길은 각각 한 번씩, 한꺼번에 또는 따로 신청하세요. 출발을 확정한 조의 대표만 공동 택시비 중 실제로 부담한 금액을 별도로 한 번 신청할 수 있어요. 개인 교통비와 조별 택시비를 합한 1인 한도는 '+(c.cap?won(c.cap)+'입니다.':'행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외하세요.'],
+ ['한쪽만 신청했어요. 나머지는 언제 신청하나요?','어느 쪽을 먼저 신청해도 돼요. 접수 기간에 한도가 남아 있으면 첫 신청이 검토 중이어도 홈이나 마이페이지에서 다른 방향을 신청할 수 있어요. 각 신청에 해당하는 영수증을 따로 첨부하세요. 같은 방향으로 여러 번 갈아탔다면 비용을 합산해 한 번에 신청하세요. 반려되거나 취소된 방향은 다시 신청할 수 있어요.'],
  ['재학 인증은 어떻게 하나요?','@syuin.ac.kr 학교 메일로 가입하세요. 메일로 받은 6자리 번호를 가입 화면에 입력하세요. 링크 방식이라면 메일의 링크를 열어 인증한 뒤 삼육동행으로 돌아오세요. 휴대폰이나 PC에서 수윙스(SU-WINGs) 학적정보조회 → 학적기본 화면을 캡처하세요. 학번 10자리와 학적상태 두 칸이 잘 보이는지 확인해 제출하세요. 학적상태가 정확히 ‘재학’이면 자동 승인됩니다. 학적변동상태는 사용하지 않아요. 글자를 읽기 어려울 때만 운영자가 검토해요.'],
  ['후원하는 사람도 인증해야 하나요?','후원은 가입이나 재학 인증 없이 참여할 수 있어요. 비회원 후원 내역은 이 브라우저에 저장된 개인 조회키로 확인하세요. 교통비를 지원받으려면 재학 인증이 필요해요.'],
  ['택시 동행은 어떻게 참여하나요?','재학 인증 후 방향과 세부 지역을 고르거나 역 이름으로 찾고 한국 시간 기준 모집 일정을 확인하세요. 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
@@ -133,11 +144,12 @@ export async function photo(file:File){
 export function AlumniBadge({children}:{children:ReactNode}){return <span className="alumni-badge"><GraduationCap aria-hidden="true"/>{children}</span>}
 export function RecordHead({r}:{r:RecordView}){
  const reviewing=r.parts?.some(p=>p.state==='hold')
+ const fares=[r.inbound&&'오는 길 '+won(r.inbound),r.outbound&&(r.settlement?'택시비 실부담액 ':'귀갓길 ')+won(r.outbound)].filter(Boolean)
  return <><div className="row"><span className={'tag '+r.state}>{reviewing?'입금 확인 보류':r.state==='ready'&&r.parts?.length?'후원 진행 중':states[r.state]}</span><span className="small">{time(r.created)} 접수</span></div>
  <div className="row"><h3 className="id">{showCode(r.id)}</h3><strong className="amount">{won(r.amount)}</strong></div>
  {r.settlement&&<p className="small">조별 택시비 · {showCode(r.settlement)}</p>}
  {r.parent&&<p className="small">신청 {showCode(r.parent)} · 전체 {won(r.fullAmount||r.amount)} 중 이번 후원 {won(r.amount)}</p>}
- {r.inbound!==undefined&&<div className="muted">오는 길 {won(r.inbound)} · 귀갓길 {won(r.outbound||0)}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
+ {fares.length>0&&<div className="muted">{fares.join(' · ')}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
 }
 export function Card({r,run,student,approved,practice=false}:{r:RecordView,run:Run,student:boolean,approved:boolean,practice?:boolean}){
  const openDisputes=()=>focusDispute(r.id)
@@ -221,7 +233,8 @@ function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onT
   const timer=setTimeout(()=>{
    if(['reported','reviewing','answered','resolved','released','unconfirmed','reopened'].includes(focus.kind)&&focusDispute(focus.ref))return
    const card=document.getElementById('record-'+focus.ref)
-   card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'})
+   const section=focus.kind==='submitted'&&focus.role==='student'?document.getElementById('my-applications'):null
+   card?.focus({preventScroll:true});(section||card)?.scrollIntoView({block:'start'})
   },80)
   return()=>clearTimeout(timer)
  },[focus,target])
@@ -235,6 +248,7 @@ function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onT
  const missing=focus&&![...d.mine,...d.giving,...incoming].some(r=>r.id===focus.ref)
  const endedNotice=missing&&d.inbox.find(n=>n.ref===focus.ref&&['expired','released','resolved'].includes(n.kind))
  const awaitingRecord=missing&&focus.kind==='submitted'&&!endedNotice
+ const access=eligibility(d),extra=additionalClaim(d,access)
  const ended=awaitingRecord?<Note>새 내역을 불러오지 못했어요. 다시 신청하기 전에 새로고침해 주세요.</Note>:missing&&<Note>{showCode(focus.ref)} · {won(endedNotice?endedNotice.amount:focus.amount)} 연결은 종료됐어요. {focus.role==='donor'?'이 건으로는 송금하지 마세요.':'교통비 신청에서 현재 잔액을 확인하세요.'}</Note>
  const {pending,blocked,reason}=donationStatus(d)
  const pastGiftsOnly=!d.giving.length&&d.inbox.some(n=>n.role==='donor')
@@ -276,9 +290,12 @@ function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onT
     <button key={id} type="button" aria-pressed={tab===id} onClick={()=>choose(id)}>{title}{n>0&&<span aria-hidden="true">{n}</span>}</button>)}
   </div>
   {tab===target&&ended}
-  {tab==='apply'&&<section className="stack">
-   <div className="row"><h2>내 교통비 신청</h2>{!!d.config.accepting&&!alumniAccount(d)&&d.mine.length>0&&<a className="link" href="#apply">추가 신청</a>}</div>
-   {d.mine.length?list(d.mine,true):<Result link={d.config.accepting&&!alumniAccount(d)?'apply':'home'} label={d.config.accepting&&!alumniAccount(d)?'교통비 신청하기':'행사 안내 보기'}>아직 신청한 교통비가 없어요.</Result>}
+  {tab==='apply'&&<section className="stack" id="my-applications">
+   <div className="row"><h2>내 교통비 신청</h2>
+    {!awaitingRecord&&d.mine.length>0&&access.approved&&<span className="small">{access.complete&&access.left?'양쪽 모두 신청 완료':'남은 한도 '+won(access.left)}</span>}
+   </div>
+   {!awaitingRecord&&extra&&<a className="btn main" href={extra[0]}><Ticket aria-hidden="true"/>{extra[1]}</a>}
+   {d.mine.length?list(d.mine,true):!awaitingRecord&&<Result link={d.config.accepting&&!alumniAccount(d)?'apply':'home'} label={d.config.accepting&&!alumniAccount(d)?'교통비 신청하기':'행사 안내 보기'}>아직 신청한 교통비가 없어요.</Result>}
   </section>}
   {tab==='taxi'&&(trip||settled?<MyTaxi data={d} run={run}/>:<Result link={alumniAccount(d)?'home':'taxi'} label={alumniAccount(d)?'행사 안내 보기':'택시 동행 찾기'}>참여 중이거나 출발이 확정된 택시가 없어요.</Result>)}
   {tab==='sponsor'&&<>
@@ -292,7 +309,8 @@ function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onT
 }
 export default function Ride({consolePage=false,logout,practiceAvailable}:{consolePage?:boolean,logout?:string,practiceAvailable?:boolean}){
  const ownerConsole=consolePage&&logout==='/owner'
- const [d,set]=useState(empty), [page,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
+ const [d,set]=useState(empty), [route,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
+ const page=route===personalRoute?'apply':route
  const [focus,setFocus]=useState<RecordFocus>()
  const [historyTaxi,setHistoryTaxi]=useState(false)
  const menuButton=useRef<HTMLButtonElement>(null)
@@ -315,7 +333,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   }
  },[menu])
  const [draft,saveDraft]=useState<FareDraft>()
- const returnToForm=useRef(false)
+ const returnToForm=useRef('')
  const [offset,setOffset]=useState(0)
  const [notifications,setNotifications]=useState(false)
  const [reads]=useState(()=>refreshGate<'updated'|'expired'|'failed'|'cancelled'>())
@@ -350,7 +368,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  },[])
  const resetAccount=useCallback((message:string,expired:boolean,reloadHere=false)=>{
   invalidate()
-  forgetLogin();setFocus(undefined);saveDraft(undefined);returnToForm.current=false
+  forgetLogin();setFocus(undefined);saveDraft(undefined);returnToForm.current=''
   set(empty);setLoading(false);toggle(false);fail('');notify(message)
   const target=expired?'login':'me'
   view(target)
@@ -386,8 +404,11 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}
    const screen=location.hash.slice(1)||'home'
    if(screen!=='me')setFocus(undefined)
-   if(screen!=='login'&&screen!=='verify')returnToForm.current=false
-   else if(event&&new URL(event.oldURL).hash==='#apply')returnToForm.current=true
+   if(screen!=='login'&&screen!=='verify')returnToForm.current=''
+   else if(event){
+    const from=new URL(event.oldURL).hash.slice(1)
+    if(from==='apply'||from===personalRoute)returnToForm.current=from
+   }
    const fresh=!!event&&refreshedRoute.current===screen
    refreshedRoute.current=''
    view(consolePage?'admin':screen);toggle(false);window.scrollTo(0,0)
@@ -460,8 +481,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    const issued={session:j.session,expiresAt:j.expiresAt,masked:j.masked}
    try{rememberLogin(issued)}catch(e){await revokeLogin(issued).catch(()=>{});fail((e as Error).message);return}
    invalidate();setFocus(undefined);saveDraft(undefined);set(empty);setLoading(true)
-   if(returnToForm.current&&go==='me'&&values.kind!=='alumni')go='apply'
-   returnToForm.current=false
+   if(returnToForm.current&&go==='me'&&values.kind!=='alumni')go=returnToForm.current
+   returnToForm.current=''
   }
   if(action==='apply')saveDraft(undefined)
   if(j.id&&(action==='apply'||action==='match')){
@@ -518,7 +539,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
  {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');sync()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
- <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?
+ <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}/>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:
  page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus} onTaxiVisible={setHistoryTaxi}/></ServerOffset.Provider>}</fieldset>

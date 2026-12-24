@@ -26,6 +26,9 @@ class Alert extends Error {constructor(message:string,readonly status=400){super
 function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asserts v {if(!v)throw new Alert(msg,code)}
 // The duplicate check belongs to the INSERT, not a prior read. Concurrent applications cannot both pass.
 const sameProof="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.scan IS NOT NULL AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.digest') IN (?,?)"
+// Keep this in sync with guard_claim_budget and eligibility(). A partial close is
+// final. Unconfirmed funds can still be corrected, so reserve the full amount.
+const usedSql="SELECT COALESCE(SUM(CASE WHEN state='partial' THEN received ELSE amount END),0) used FROM requests WHERE student=? AND state NOT IN ('rejected','cancelled')"
 const duplicate="이미 접수된 영수증입니다. 내 신청을 먼저 확인하세요. 잘못 차단됐다면 운영 문의처로 알려 주세요."
 const stale="다른 작업으로 상태가 바뀌었습니다. 새로고침 후 확인해 주세요.";
 function str(v:unknown,max=100,required=true) {
@@ -165,7 +168,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const info:RecordView={...review(r),state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    if(operator){
     const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
-    queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,riskCheckedAt:r.riskCheckedAt||undefined})
+    queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,taxiOverlap:!!r.overlap,riskCheckedAt:r.riskCheckedAt||undefined})
    }
    else if(r.student===user)mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
@@ -280,7 +283,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(!kakao||/^[a-f0-9]{32}$/i.test(kakao),'카카오 JavaScript 키 32자를 확인해 주세요.')
   if(!date||!contact)check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'택시 동행 회차가 남아 있습니다. 행사 날짜와 문의처를 유지해 주세요.')
   const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,urgent=excluded.urgent,urgentId=excluded.urgentId,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev).run()
-  check(res.meta.changes,stale,409)
+  check(res.meta.changes,cap<cfg.cap?'이미 접수된 개인별 합산 금액보다 한도를 낮출 수 없습니다. 최신 설정과 신청 내역을 확인해 주세요.':stale,409)
  }else if(a==='issue'){
   throw new Alert('현장 코드 발급이 종료되었습니다. 학교 이메일과 수윙스로 재학 인증을 진행하세요.',403)
  }else if(a==='revoke'){
@@ -298,12 +301,22 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(!inbound&&b.photos?.length===1,'확정된 조의 공동 택시비 영수증 한 장만 첨부하세요.')
    check(await sql('SELECT 1 WHERE '+eligibleSettlement('?','?'),settlement,user).first(),'조원 모두 재학 인증을 마친 뒤 출발을 확정한 대표자만 정산할 수 있습니다.',403)
   }
-  check(!await sql("SELECT 1 FROM requests WHERE code=? OR (student=? AND settlement IS ? AND state NOT IN ('rejected','cancelled'))",code,user,settlement).first(),'이미 접수한 신청입니다. 내역을 확인해 주세요.',409)
+  // The unique indexes are the final authority on overlapping submissions.
+  // A joint round trip occupies both directions. The guided practice has one bill.
+  const conflict=()=>settlement?
+   sql("SELECT 1 FROM requests WHERE settlement=? AND state NOT IN ('rejected','cancelled')",settlement).first():
+   sql(`SELECT 1 FROM requests WHERE student=? AND settlement IS NULL AND state NOT IN ('rejected','cancelled')
+     AND (?=1 OR (inbound>0 AND ?>0) OR (outbound>0 AND ?>0) OR (inbound=0 AND outbound=0))`,
+     user,practice?1:0,inbound,outbound).first()
+  const alreadyClaimed=settlement?'이미 접수한 조별 택시비입니다. 내역을 확인해 주세요.':
+   '이미 신청한 방향이 포함돼 있어요. 내역에서 확인하고 아직 신청하지 않은 방향만 제출해 주세요.'
+  check(!await conflict(),alreadyClaimed,409)
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
-  const usedSql="SELECT COALESCE(SUM(CASE WHEN state='partial' THEN received ELSE amount END),0) used FROM requests WHERE student=? AND state NOT IN ('rejected','cancelled')"
+  const expected=b.expectedUsed===undefined?null:integer(b.expectedUsed)
   const used=Number(await sql(usedSql,user).first<number>('used'))
-  const amount=Math.min(cfg.cap-used,inbound+outbound)
-  check(amount>0,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
+  const changedLimit='다른 신청으로 남은 지원 한도가 바뀌었어요. 최신 금액을 확인하고 다시 제출해 주세요.'
+  check(expected===null||expected===used,changedLimit,409)
+  check(cfg.cap>used,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
   const id=rng(),upload=new ProofUpload('proof',id),marks:Awaited<ReturnType<typeof mark>>[]=[]
   try{
    for(const photo of b.photos){
@@ -318,8 +331,19 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const gate=eligibleStudent('?')+(settlement?' AND '+eligibleSettlement('?','?'):'')
    const args=settlement?[user,settlement,user]:[user]
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
-   const res=await upload.commit(sql("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan) SELECT ?,?,?,?,?,?,'pending',?,?,?,1,?,? FROM settings WHERE id=1 AND accepting=1 AND rev=? AND ("+usedSql+")=? AND "+gate+" AND NOT EXISTS("+sameProof+")",id,user,code,inbound,outbound,amount,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),cfg.rev,user,used,...args,...digests))
-   if(!res.meta.changes)throw new Alert(await sql(sameProof,...digests).first()?duplicate:stale,409)
+   // Calculate the remaining cap inside the actual insert. Two devices cannot
+   // spend the same budget. New clients must reconfirm an updated preview.
+   const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan)
+    SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,? FROM settings CROSS JOIN (${usedSql})
+    WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
+      AND ${gate} AND NOT EXISTS(${sameProof})`,
+    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),
+    user,cfg.rev,expected,expected,...args,...digests))
+   if(!res.meta.changes){
+    if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
+    if(await conflict())throw new Alert(alreadyClaimed,409)
+    throw new Alert(Number(await sql(usedSql,user).first('used'))!==used?changedLimit:stale,409)
+   }
   }catch(e){await upload.cancel();throw e}
   if(!practice)await notify(a)
   return json({id})
@@ -413,7 +437,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(await sql('SELECT 1 FROM requests r WHERE r.id=? AND '+eligibleClaim('r'),part?r.parent:id).first(),'수령인의 수윙스 재학 인증이 필요합니다.',403)
   }
   const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
-  let riskAt:number|null=null
+  let riskAt:number|null=null,overlap=0
   let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
   switch(a){
    case 'closePartial':
@@ -426,7 +450,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
     if(a==='reject')note=str(b.note,160)
     else {
-     const warnings=await approvalRisk(id)
+     const {warnings,overlapsTaxi}=await approvalRisk(id)
+     overlap=Number(overlapsTaxi)
+     // A previous admin tab can confirm other warnings without having seen
+     // the taxi overlap. Require its explicit snapshot whenever it exists.
+     check((b.taxiOverlap??false)===overlapsTaxi,'개인 귀갓길과 조별 택시비의 중복 확인 상태가 바뀌었습니다. 새로고침 후 다시 검토해 주세요.',409)
      check(!warnings.length||b.riskConfirmed===true,'추가 확인 항목과 증빙 원본을 먼저 대조하세요.',409)
      if(warnings.length)riskAt=Date.now()
     }
@@ -481,7 +509,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
    check(result[0].meta.changes,stale,409)
   }else{
-   const guardApproval=(a==='approve'||a==='accept'?' AND '+eligibleClaim('requests'):'')+(a==='approve'?` AND NOT EXISTS (
+   const guardApproval=(a==='approve'||a==='accept'?' AND '+eligibleClaim('requests'):'')+(a==='approve'?`
+   AND (SELECT ${taxiOverlap} FROM requests r WHERE r.id=requests.id)=${overlap} AND NOT EXISTS (
     SELECT 1 FROM requests old JOIN json_each(old.scan) f JOIN json_each(requests.scan) n
     WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected','pending')
      AND json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')

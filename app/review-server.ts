@@ -233,5 +233,5 @@ export const taxiOverlap=`CASE WHEN r.outbound>0 THEN EXISTS(
 export async function approvalRisk(id:string){
  const rows=(await q("SELECT id,scan,state,CASE WHEN id=? THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE state NOT IN ('rejected','cancelled') AND student NOT LIKE 'archived:%'",id).all<{id:string;scan:string|null;state:string;overlap:number}>()).results
  const item=rows.find(r=>r.id===id)
- return receiptIndex(rows)(id,item?.scan,item?.overlap)
+ return {warnings:receiptIndex(rows)(id,item?.scan,item?.overlap),overlapsTaxi:!!item?.overlap}
 }

@@ -10,10 +10,25 @@ export function eligibility(d:Dashboard){
  const claims=d.mine.filter(r=>!['rejected','cancelled'].includes(r.state))
  const used=claims.reduce((a,r)=>a+(r.state==='partial'?r.received||0:r.amount),0)
  const left=Math.max(0,d.config.cap-used)
- const canGroup=!!bill?.leader&&!claims.some(r=>r.settlement===bill.id)
- const canSelf=!claims.some(r=>!r.settlement)
+ const groupAvailable=!!bill?.leader&&!claims.some(r=>r.settlement===bill.id)
+ let inboundTaken=false,outboundTaken=false
+ for(const r of claims){
+  if(r.settlement)continue
+  const inbound=(r.inbound||0)>0,outbound=(r.outbound||0)>0
+  // Legacy records without a fare breakdown reserve both directions.
+  if(!inbound&&!outbound){inboundTaken=outboundTaken=true;break}
+  if(inbound)inboundTaken=true
+  if(outbound)outboundTaken=true
+ }
  const approved=d.mail?.verified===true&&d.enrollment.state==='approved'
- return {left,canGroup:approved&&canGroup,canSelf:approved&&canSelf,approved,complete:!canSelf&&!canGroup||!left&&claims.length>0}
+ const canApply=approved&&left>0
+ const canInbound=canApply&&!inboundTaken,canOutbound=canApply&&!outboundTaken
+ const complete=inboundTaken&&outboundTaken&&!groupAvailable||!left&&claims.length>0
+ return {used,left,canInbound,canOutbound,canSelf:canInbound||canOutbound,canGroup:canApply&&groupAvailable,approved,complete}
+}
+// Drafts can outlive a dashboard refresh or a claim filed on another device.
+export function availableFares(fares:Fares|undefined,canInbound:boolean,canOutbound:boolean):Fares{
+ return {inbound:canInbound&&fares?fares.inbound:'',outbound:canOutbound&&fares?fares.outbound:''}
 }
 export function parseFare(value:string){
  const s=value.trim().normalize('NFKC').replace(/원$/,'').trim()

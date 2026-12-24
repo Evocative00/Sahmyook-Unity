@@ -84,7 +84,7 @@ function RoleView({view,run}:{view:Snapshot;run:Run}){
   const canGive=!student&&data.stats.waiting>0&&!records.some(r=>['offered','authorized','sent','hold'].includes(r.state))
   return <ServerOffset.Provider value={view.offset}>
     <div className="stack">
-      {student&&!eligibility(data).complete&&<Application data={data} run={run} draft={draft} save={save}
+      {student&&!eligibility(data).complete&&!data.mine.some(r=>!['cancelled','rejected'].includes(r.state))&&<Application data={data} run={run} draft={draft} save={save}
         practiceReceipt={()=>sampleReceipt(data.config.date)}/>}
       {canGive&&<DonateForm data={data} run={run} practiceLimit={remaining}/>}
       {!student&&!canGive&&!records.length&&<p className="box">운영자가 영수증을 승인하면 후원을 연결할 수 있어요.</p>}

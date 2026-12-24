@@ -2,7 +2,7 @@
 import {useState} from 'react'
 import {ChevronDown,FileSpreadsheet,Search,CheckCheck,RotateCcw,SlidersHorizontal} from 'lucide-react'
 import {showCode,won,states,type Dashboard,type ReconciliationEvent} from './data'
-import {defaultFilter,filterLedger,koreaStamp,ledger,statusFilters,totals,type LedgerFilter,type LedgerRow} from './ledger'
+import {claimKind,claimKinds,defaultFilter,filterLedger,koreaStamp,ledger,statusFilters,totals,type LedgerFilter,type LedgerRow} from './ledger'
 import type {Run} from './Ride'
 import './settlement.css'
 
@@ -20,7 +20,7 @@ export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['
   }
   return <details className="st-item">
     <summary>
-      <span className="st-id"><b>{showCode(r.id)}</b><small>{r.settlement?'택시':'개인'} · {clock(r.created)}</small></span>
+      <span className="st-id"><b>{showCode(r.id)}</b><small>{claimKinds[claimKind(r)]} · {clock(r.created)}</small></span>
       <span className="st-state">{label}{row.unconfirmed>0&&<small>미확인 {won(row.unconfirmed)}</small>}</span>
       <span className="st-amount"><b>{won(received)}</b><small>신청 {won(r.amount)}</small></span>
       <span className="st-badge" data-kind={row.mismatch?'error':checked?'ok':eligible?'due':'other'}>{badge}</span>
@@ -28,7 +28,7 @@ export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['
     </summary>
     <div className="st-detail">
       <div className="row">
-        <strong>{r.settlement?'택시 정산 '+showCode(r.settlement):'개인 교통비'}</strong>
+        <strong>{r.settlement?'택시 정산 '+showCode(r.settlement):claimKinds[claimKind(r)]+' 교통비'}</strong>
         <button type="button" className="link" onClick={()=>review(r.id)}>신청 내역 보기</button>
       </div>
       <p className="small">{koreaStamp(r.created)} 접수 · 한국 시각</p>
@@ -102,7 +102,8 @@ export function Settlement({data,run,initial,review}:Props){
         <div className="st-inputs">
           <label className="st-query"><Search size={18} aria-hidden="true"/><input type="search" aria-label="신청·연결·택시 정산 번호" placeholder="신청·연결·택시 정산 번호" value={filter.term} onChange={e=>update({term:e.target.value})}/></label>
           <select aria-label="교통비 유형" value={filter.kind} onChange={e=>update({kind:e.target.value})}>
-            <option value="">전체 유형</option><option value="personal">개인</option><option value="taxi">택시</option>
+            <option value="">전체 유형</option>
+            {Object.entries(claimKinds).map(([value,text])=><option key={value} value={value}>{value==='personal'?'개인 전체':text}</option>)}
           </select>
           <select aria-label="정산 상태" value={filter.status} onChange={e=>update({status:e.target.value as LedgerFilter['status']})}>
             {Object.entries(statusFilters).map(([k,v])=><option key={k} value={k}>{v}</option>)}

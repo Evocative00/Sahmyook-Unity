@@ -17,6 +17,13 @@ export const statusFilters = {
 export type LedgerFilter={term:string; kind:string; from:string; to:string; status:keyof typeof statusFilters}
 export const defaultFilter:LedgerFilter={term:'',kind:'',from:'',to:'',status:'all'}
 
+export const claimKinds={personal:'개인',inbound:'개인 · 오는 길',outbound:'개인 · 귀갓길',both:'개인 · 왕복',taxi:'조별 택시'}
+export function claimKind(r:RecordView):keyof typeof claimKinds{
+  if(r.settlement)return 'taxi'
+  if(r.inbound)return r.outbound?'both':'inbound'
+  return r.outbound?'outbound':'personal'
+}
+
 // One row per claim. A live split may have both money received and money still waiting.
 export function ledger(request:RecordView) {
   const {state,amount,parts=[],reconciliation}=request
@@ -65,7 +72,7 @@ export function totals(rows:LedgerRow[]) {
 export function filterLedger(rows:LedgerRow[],f:LedgerFilter) {
   return rows.filter(row=>{
     const r=row.request
-    if(f.kind&&(!!r.settlement!==(f.kind==='taxi')))return false
+    if(f.kind&&(f.kind==='personal'?!!r.settlement:claimKind(r)!==f.kind))return false
     if(!matchesId(r,f.term))return false
     const day=koreaStamp(r.created).slice(0,10)
     if((f.from&&day<f.from)||(f.to&&day>f.to))return false

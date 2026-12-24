@@ -25,6 +25,31 @@ const {donationPolicy,pendingReceiptLimit}=await import(source('donation-policy'
 const {onPaymentStop,stopPayment}=await import(source('payment-visibility'))
 
 const now = Date.parse('2090-03-13T15:00:00Z')
+test('기존 편도와 방향 미상 신청을 보존하고 남은 방향·한도만 허용한다',async()=>{
+  const {DatabaseSync}=await import('node:sqlite')
+  const db=new DatabaseSync(':memory:')
+  try{
+    const dir=new URL('../drizzle/',import.meta.url)
+    const migrate=name=>db.exec(readFileSync(new URL(name,dir),'utf8'))
+    for(const file of readdirSync(dir).sort().filter(n=>n.endsWith('.sql')&&n<'0019'))migrate(file)
+    db.exec("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,rev) VALUES(1,'','','',20000,'',1,0,1)")
+    const add=(id,student,i,o,amount=i+o)=>db.prepare(`INSERT INTO requests
+      (id,student,code,inbound,outbound,amount,state,created,changed,rev)
+      VALUES(?,?,?,?,?,?,'pending',1,1,1)`).run(id,student,id,i,o,amount).changes
+    add('one','A',8000,0)
+    add('old','B',0,0,4000)
+    assert.throws(()=>add('two','A',0,12000),/UNIQUE/)
+    migrate('0019_directional_claims.sql')
+    for(const [i,o] of [[1,0],[0,1],[1,1]])assert.throws(()=>add('other','B',i,o),/UNIQUE/)
+    assert.throws(()=>add('repeat','A',1,0),/UNIQUE/)
+    assert.equal(add('over','A',0,12001),0)
+    assert.equal(add('two','A',0,12000),1)
+    assert.equal(db.prepare('UPDATE settings SET cap=19999 WHERE id=1').run().changes,0)
+    assert.equal(db.prepare('SELECT sum(amount) AS total FROM requests WHERE student=?').get('A').total,20000)
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok')
+  }finally{db.close()}
+})
+
 test('다른 탭의 송금 알림은 같은 연결과 같은 버전의 계좌만 숨긴다',async()=>{
   const received=[]
   let done
@@ -270,6 +295,20 @@ function workbook(dashboard, selection=rows, filter=defaultFilter) {
 }
 const files = workbook(data)
 const sheet = (book, n) => book.get('xl/worksheets/sheet' + n + '.xml')
+test('정산 필터와 엑셀에서 편도 두 건과 왕복, 조별 택시를 구분한다',()=>{
+  const fares=[
+    row('A00000000001','ready',8000,{inbound:8000}),
+    row('A00000000002','ready',12000,{outbound:12000}),
+    row('A00000000003','ready',5000,{inbound:3000,outbound:2000}),
+    row('A00000000004','ready',5000,{outbound:5000,settlement:'FF0011223344'}),
+  ].map(ledger)
+  const pick=kind=>filterLedger(fares,{...defaultFilter,kind})
+  assert.deepEqual(pick('personal'),fares.slice(0,3))
+  for(const [i,kind] of ['inbound','outbound','both','taxi'].entries())assert.deepEqual(pick(kind),[fares[i]])
+  const xml=sheet(workbook(data,pick('outbound'),{...defaultFilter,kind:'outbound'}),2)
+  assert.match(xml,/개인 · 귀갓길/)
+  assert.doesNotMatch(xml,/개인 · 오는 길|개인 · 왕복|조별 택시/)
+})
 const allXML = book => [...book.values()].join('\n')
 const rowCount = xml => [...xml.matchAll(/<row /g)].length - 1
 const summaryAmounts = book => Object.fromEntries(Array.from(

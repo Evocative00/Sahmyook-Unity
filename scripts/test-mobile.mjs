@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {eligibility, parseFare, suggestedFare} from '../app/application-flow.ts'
+import {availableFares, eligibility, parseFare, suggestedFare} from '../app/application-flow.ts'
 import {interpretReceipt} from '../app/receipt-reader.ts'
 import {areasIn, directionOf, directions, otherDirection} from '../app/taxi-areas.ts'
 
@@ -31,11 +31,76 @@ test('학교 메일과 수윙스 재학 확인을 모두 마쳐야 개인 신청
     const result = eligibility(dashboard({taxi: leader, config: {cap: 20000, requireCode: 0}, ...change}))
     assert.equal(result.approved, false)
     assert.equal(result.canSelf, false)
+    assert.equal(result.canInbound, false)
+    assert.equal(result.canOutbound, false)
     assert.equal(result.canGroup, false)
     assert.equal(result.complete, false)
   }
   const approved = eligibility(dashboard({taxi: leader}))
-  assert(approved.approved && approved.canSelf && approved.canGroup)
+  assert(approved.approved && approved.canSelf && approved.canGroup && approved.canInbound && approved.canOutbound)
+  assert.equal(approved.used, 0)
+})
+
+const inbound = {state: 'pending', amount: 3500, inbound: 3500, outbound: 0}
+const outbound = {state: 'pending', amount: 6500, inbound: 0, outbound: 6500}
+const taxi = {...outbound, settlement: 'group'}
+
+test('개인 교통비는 신청 순서와 진행 상태에 관계없이 남은 방향만 허용한다', () => {
+  for (const state of ['pending', 'ready', 'offered', 'authorized', 'sent', 'hold', 'done', 'partial', 'unconfirmed']) {
+    for (const first of [inbound, outbound]) {
+      const mine = [{...first, state, received: 1000}]
+      const result = eligibility(dashboard({mine}))
+      assert.equal(result.used, state === 'partial' ? 1000 : first.amount, state)
+      assert.equal(result.left, 20000 - result.used)
+      assert.equal(result.canInbound, first === outbound)
+      assert.equal(result.canOutbound, first === inbound)
+      assert(result.canSelf && !result.complete)
+    }
+  }
+})
+
+test('왕복 한 건, 양쪽 두 건 또는 방향이 불분명한 기존 신청이 있으면 개인 추가 신청을 막는다', () => {
+  const roundTrip = {...inbound, outbound: outbound.amount, amount: 10000}
+  for (const mine of [[inbound, outbound], [outbound, inbound], [roundTrip],
+    [{state: 'done', amount: 10000}], [{...roundTrip, inbound: 0, outbound: 0}]]) {
+    const result = eligibility(dashboard({mine}))
+    assert.equal(result.used, 10000)
+    assert(result.complete && !result.canSelf && !result.canInbound && !result.canOutbound)
+    const withTaxi = eligibility(dashboard({mine, taxi: leader}))
+    assert(!withTaxi.complete && !withTaxi.canSelf && withTaxi.canGroup)
+  }
+})
+
+test('반려·취소된 편도만 다시 열고 다른 편도와 조별 택시비의 한도는 유지한다', () => {
+  for (const state of ['rejected', 'cancelled']) {
+    const result = eligibility(dashboard({taxi: leader, mine: [inbound, {...outbound, state}, taxi]}))
+    assert.equal(result.used, 10000)
+    assert.equal(result.left, 10000)
+    assert(result.canOutbound && !result.canInbound && !result.canGroup)
+  }
+})
+
+test('조별 택시비는 개인 방향을 차지하지 않고 한도 소진 시에는 모든 신청을 막는다', () => {
+  const onlyTaxi = eligibility(dashboard({taxi: leader, mine: [taxi]}))
+  assert(onlyTaxi.canInbound && onlyTaxi.canOutbound && !onlyTaxi.canGroup)
+  assert.equal(onlyTaxi.used, taxi.amount)
+  const full = eligibility(dashboard({taxi: leader, mine: [{...inbound, amount: 20000, inbound: 20000}]}))
+  assert(full.complete && !full.canSelf && !full.canGroup && !full.canOutbound)
+  const over = eligibility(dashboard({config: {cap: 5000}, mine: [taxi]}))
+  assert.equal(over.used, taxi.amount)
+  assert.equal(over.left, 0)
+  assert(over.complete && !over.canSelf)
+})
+
+test('다른 기기에서 신청한 방향은 임시 저장 금액이나 잘못된 입력값이 있어도 계산에서 제외한다', () => {
+  const draft = {inbound: '12,300', outbound: '잘못된 값'}
+  for (const claim of [inbound, outbound]) {
+    const {canInbound, canOutbound} = eligibility(dashboard({mine: [claim]}))
+    const fares = availableFares(draft, canInbound, canOutbound)
+    assert.equal(fares.inbound, canInbound ? draft.inbound : '')
+    assert.equal(fares.outbound, canOutbound ? draft.outbound : '')
+    assert.equal(parseFare(canInbound ? fares.outbound : fares.inbound), 0)
+  }
 })
 
 test('반려·취소된 개인 신청은 한도를 돌려받아 재학 인증 후 다시 신청할 수 있다', () => {
