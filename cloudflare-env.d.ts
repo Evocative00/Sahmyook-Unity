@@ -17,6 +17,8 @@ declare namespace Cloudflare {
     MAIL_PILOT_FORMAT?: 'code' | 'link';
     MAIL_PILOT_RECIPIENTS?: string;
     FIREBASE_ACCESS_TOKEN?: string;
+    FIREBASE_MAIL_SERVICE?: string;
+    SCHOOL_MAIL_MODE?: string;
     RESEND_API_KEY?: string;
     DB?: D1Database;
     BUCKET?: R2Bucket;

@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import {addressId} from '../mail-server'
 import {randomCode,sendNumber,issueAction,type Kind} from './deliver-mail'
+import {googleMailToken,mailCredential} from './google-mail'
 
 const lifetime=5*60_000
 const maxGuesses=5
@@ -30,10 +31,10 @@ export async function startNumber(ctx:Purpose,id:string){
  const result=await sendNumber(ctx.kind,ctx.email,env.RESEND_API_KEY!,code)
  if(result!=='accepted'){
   await query('DELETE FROM mail_challenges WHERE id=?',id).run()
-  return false
+  return typeof result==='object'?result:null
  }
  const sent=await query('UPDATE mail_challenges SET sent=1 WHERE id=? AND created>?',id,Date.now()-lifetime).run()
- return sent.meta.changes===1
+ return sent.meta.changes===1?{expiresAt:now+lifetime}:null
 }
 
 export async function consumeNumber(ctx:Purpose,id:string,code:string){
@@ -54,7 +55,10 @@ export async function consumeNumber(ctx:Purpose,id:string,code:string){
 // No new password is sent through our server. Firebase only creates an action
 // after the email challenge is consumed successfully, never during test delivery.
 export async function fulfillNumber(ctx:Purpose,apiKey:string){
- const action=await issueAction({...ctx,googleToken:env.FIREBASE_ACCESS_TOKEN!})
+ const credential=env.SCHOOL_MAIL_MODE==='school'?mailCredential(ctx.project,env.FIREBASE_MAIL_SERVICE):null
+ const refresh=credential?(stale?:string)=>googleMailToken(credential,stale):undefined
+ const googleToken=refresh?await refresh():env.FIREBASE_ACCESS_TOKEN!
+ const action=await issueAction({...ctx,googleToken},refresh)
  if(!action||action.absent)return null
  const {oobCode}=action
  const apply=async(method:'resetPassword'|'update')=>{

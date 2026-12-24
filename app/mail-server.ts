@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import type {MailState} from './data'
 import {pilotAddresses} from './auth/deliver-mail'
+import {mailCredential} from './auth/google-mail'
 
 type Provider={apiKey:string;project:string}
 type Config={secret:string;enabled:number;rev:number}
@@ -67,8 +68,15 @@ export async function emailActionProject(){
  return row&&keyReady()?provider(row):null
 }
 export function pilotEnabled(project:string){
- return env.MAIL_PILOT_ENABLED==='1'&&!!project&&project===env.FIREBASE_PROJECT_ID&&
+ return !env.SCHOOL_MAIL_MODE&&env.MAIL_PILOT_ENABLED==='1'&&!!project&&project===env.FIREBASE_PROJECT_ID&&
    !!env.FIREBASE_ACCESS_TOKEN&&!!env.RESEND_API_KEY&&pilotAddresses(env.MAIL_PILOT_RECIPIENTS).length>0
+}
+export function schoolCodes(project:string){
+ return env.SCHOOL_MAIL_MODE==='school'&&project===env.FIREBASE_PROJECT_ID&&!!env.RESEND_API_KEY&&
+   !!mailCredential(project,env.FIREBASE_MAIL_SERVICE)
+}
+export async function knownSchoolAccount(email:string){
+ return !!await q('SELECT 1 FROM student_mail WHERE address=? AND school=1 AND account IS NOT NULL',await addressId(email)).first()
 }
 export async function mailState(user:string|null,admin:boolean):Promise<MailState>{
  const cfg=await config(),p=provider(cfg)
@@ -78,6 +86,7 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  if(school!==null)data.school=!!school
  if(p&&keyReady())data.apiKey=p.apiKey
  if(p&&keyReady()&&pilotEnabled(p.project))data.pilot=env.MAIL_PILOT_FORMAT==='link'?'link':'code'
+ if(p&&keyReady()&&schoolCodes(p.project))data.pilot='school'
  if(admin){
   const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
   data.manager={connected:!!p,rev:cfg.rev,total:total||0,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
@@ -124,8 +133,8 @@ export async function passwordAccount(token:string,p:Provider,purpose:'login'|'v
   const info=await r.json() as {users?:{localId:string;email?:string;emailVerified?:boolean;disabled?:boolean;tenantId?:string}[]}
   const u=info.users?.[0]
   const needsVerified=purpose==='login'
-  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==needsVerified)
-   return response(needsVerified?'가입한 이메일의 받은편지함에서 인증 링크를 먼저 열어 주세요.':'인증 대기 중인 계정으로 다시 로그인하세요.',403)
+  if(!u?.localId||u.disabled||u.tenantId||(needsVerified?u.emailVerified!==true:!(u.emailVerified===false||u.emailVerified===undefined)))
+   return response(needsVerified?'가입한 주소로 이메일 인증을 먼저 마쳐 주세요.':'인증 대기 중인 계정으로 다시 로그인하세요.',403)
   const claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
   if(claims.aud!==p.project||claims.iss!=='https://securetoken.google.com/'+p.project||claims.sub!==u.localId||claims.firebase?.sign_in_provider!=='password')
    return response('삼육동행에서 만든 이메일 계정으로 다시 로그인하세요.',403)
@@ -173,13 +182,20 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
  return Response.json({ok:true,session,expiresAt,masked:email.slice(0,1)+'***'+email.slice(email.indexOf('@'))},{headers:{'Cache-Control':'private, no-store'}})
 }
 // D1 serializes concurrent reservations. Expired rows are reclaimed on the next request.
-export async function reserveMailSlot(scope:string,limit:number,lifetime:number){
+export async function reserveMailSlot(scope:string,limit:number,lifetime:number,deadline?:number){
  const bucket=await addressId('pilot:'+scope),now=Date.now()
  const [,result]=await env.DB!.batch([
   q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
-  q('INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 WHERE hits<?',bucket,now+lifetime,limit)
+  q('INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 WHERE hits<?',bucket,deadline??now+lifetime,limit)
  ])
  return result.meta.changes===1
+}
+// Team-wide backoff survives Worker restarts. Only public durations reach the browser.
+export async function resendBackoff(seconds=0){
+ const bucket=await addressId('resend-backoff'),now=Date.now()
+ if(seconds>0)await q('INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET expires=max(expires,excluded.expires)',bucket,now+seconds*1000).run()
+ const until=await q('SELECT expires FROM auth_mail_quota WHERE bucket=?',bucket).first<number>('expires')
+ return Math.max(0,Math.ceil(((until||0)-now)/1000))
 }
 async function sessionHash(session:string){
  return base(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('student-session:'+session))))

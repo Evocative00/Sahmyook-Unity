@@ -6,6 +6,7 @@ import {mark,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction}
 import {ProofUpload,ProofStorageError,deleteProofs,readProof} from '../proof-store'
 import {disputeQuery,disputeAction,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
+import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
@@ -161,6 +162,8 @@ export async function GET(req:Request){
  if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
  const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
+ // The alternate workers.dev origin intentionally has no OTP endpoint.
+ if(mail.pilot==='school'&&new URL(req.url).protocol==='https:'&&new URL(req.url).origin!==new URL(publicSiteUrl).origin)delete mail.pilot
  // Pre-version tabs poll this endpoint but cannot load a new form via JSON.
  // Show instructions in their existing notice UI before another full upload.
  // Do not modify event settings, hide an organizer notice or block v1 crops.

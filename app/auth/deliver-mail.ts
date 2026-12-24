@@ -42,15 +42,17 @@ function readCode(data:GoogleResult, mode:string, project:string) {
   return typeof code==='string'?code:''
 }
 
-export type MailResult = 'accepted'|'absent'|'firebase-error'|'resend-error'
+export type MailResult = 'accepted'|'absent'|'firebase-error'|'resend-error'|{retryAfter:number}
 // Server only. The caller checks the allowlist and reserves a quota slot before issuing a code.
 // Do not log provider bodies, expose action links or retry a possibly accepted delivery.
-export async function issueAction({kind,email,project,googleToken}:Omit<Delivery,'resendKey'>){
+export async function issueAction({kind,email,project,googleToken}:Omit<Delivery,'resendKey'>,refresh?:(stale:string)=>Promise<string>){
   if(!schoolAddress(email)||!project||!googleToken||
       !['VERIFY_EMAIL','PASSWORD_RESET'].includes(kind))return null
   try{
-    const response=await post('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode',
-      googleToken,{requestType:kind,email,targetProjectId:project,returnOobLink:true})
+    const issue=(token:string)=>post('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode',
+      token,{requestType:kind,email,targetProjectId:project,returnOobLink:true})
+    let response=await issue(googleToken)
+    if(response.status===401&&refresh)response=await issue(await refresh(googleToken))
     const data=await response.json() as GoogleResult
     if(!response.ok){
       const missing=['EMAIL_NOT_FOUND','USER_NOT_FOUND'].includes(data.error?.message||'')
@@ -70,6 +72,13 @@ async function sendMessage(email:string,resendKey:string,message:ReturnType<type
     const sent=await post('https://api.resend.com/emails',resendKey,{
       from:'삼육동행 <noreply@sudonghaeng.kr>',to:[email],...message
     },true)
+    if(sent.status===429){
+      const retry=Number(sent.headers.get('retry-after'))
+      const name=await sent.json().then(body=>(body as {name?:string}).name).catch(()=>null)
+      const day=86400-Math.floor(Date.now()/1000)%86400
+      const fallback=name==='daily_quota_exceeded'?day:name==='monthly_quota_exceeded'?3600:60
+      return {retryAfter:Math.min(86400,Number.isSafeInteger(retry)&&retry>0?retry:fallback)}
+    }
     if(!sent.ok)return 'resend-error'
     const result=await sent.json() as {id?:string}
     return result.id?'accepted':'resend-error'

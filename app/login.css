@@ -14,6 +14,10 @@
 .account-summary .alumni-badge{margin:10px 0 20px}
 .mail-pilot{background:var(--mint);border-radius:14px;padding:15px}
 .mail-pilot .small{margin-top:4px;color:var(--body)}
+.school-mail-method{display:grid;gap:10px}
+.school-mail-method .pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.school-mail-method button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:white}
+.school-mail-method .small{color:var(--body);line-height:1.6}
 .mail-code .code-address{display:block;margin-top:6px;color:var(--ink);word-break:break-all}
 .mail-code .code-time{font-size:.94rem;color:var(--green);font-variant-numeric:tabular-nums}
 .mail-code input#mail-otp{min-height:64px;text-align:center;letter-spacing:.28em;text-indent:.28em;font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
