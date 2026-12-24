@@ -62,8 +62,9 @@ if(action==='rotate'){
 if(digest(read('owner-key.txt'))!==values.OWNER_KEY_HASH)fail('운영자 키 불일치')
 if(!process.env.npm_execpath)fail('npm run cloudflare:prepare 또는 npm run cloudflare:deploy 로 실행하세요.')
 run(process.env.npm_execpath,['run','build'])
-const config=stageWorker({worker,url,name,id,
- forbidden:[read('owner-key.txt'),values.OWNER_KEY_HASH,values.MAIL_KEY,values.PAYMENT_KEY]})
+const practiceId=fs.existsSync(path.join(folder,'practice-db-id.txt'))?read('practice-db-id.txt'):undefined
+const config=stageWorker({worker,url,name,id,practiceId,
+ forbidden:[read('owner-key.txt'),values.OWNER_KEY_HASH,values.MAIL_KEY,values.PAYMENT_KEY,id,practiceId].filter(Boolean)})
 const flags=['--config',config]
 wrangler('deploy',...flags,'--dry-run')
 if(action==='deploy'){

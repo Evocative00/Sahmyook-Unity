@@ -11,6 +11,7 @@ type Props={
   onChange:(next:string[])=>void
   busy:boolean
   onBusy:(processing:boolean)=>void
+  practiceReceipt?:()=>Promise<File>
 }
 
 function Thumbnail({src,number,busy,remove}:{src:string,number:number,busy:boolean,remove:()=>void}){
@@ -32,11 +33,11 @@ function Thumbnail({src,number,busy,remove}:{src:string,number:number,busy:boole
   </div>
 }
 
-export function ReceiptPhotos({photos,group,onChange,busy,onBusy}:Props){
+export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt}:Props){
   const [error,setError]=useState('')
   const hint=useId()
   const version=useRef(0)
-  const limit=group?1:2
+  const limit=group||practiceReceipt?1:2
   const remaining=limit-photos.length
   const title=group?'공동 택시 영수증':'영수증 사진'
 
@@ -46,10 +47,10 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy}:Props){
     return ()=>{version.current++}
   },[group,photos])
 
-  async function select(e:ChangeEvent<HTMLInputElement>){
-    const files=Array.from(e.currentTarget.files||[])
-    e.currentTarget.value=''
-    if(!files.length||busy)return
+  async function select(e?:ChangeEvent<HTMLInputElement>){
+    const files=Array.from(e?.currentTarget.files||[])
+    if(e)e.currentTarget.value=''
+    if((!files.length&&!practiceReceipt)||busy)return
     if(files.length>remaining){
       setError('영수증은 최대 '+limit+'장까지 첨부할 수 있어요. '+remaining+'장만 선택해 주세요.')
       return
@@ -59,6 +60,7 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy}:Props){
     onBusy(true)
     try{
       const next=[...photos]
+      if(practiceReceipt)files.push(await practiceReceipt())
       for(const file of files){
         const picture=await photo(file)
         if(current!==version.current)return
@@ -81,15 +83,16 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy}:Props){
       <strong>{title}</strong>
       <span role="status">{busy?'사진 처리 중…':photos.length+' / '+limit+'장'}</span>
     </div>
-    <p id={hint}>날짜·시간·교통수단·결제액만 남기고 주소와 카드번호는 미리 가려 주세요. 같은 사진은 한 번만 올려 주세요.</p>
-    {remaining>0&&<div className="receipt-choices">
+    <p id={hint}>{practiceReceipt?'연습에서는 귀갓길 택시비 예시만 첨부할 수 있어요.':'날짜·시간·교통수단·결제액만 남기고 주소와 카드번호는 미리 가려 주세요. 같은 사진은 한 번만 올려 주세요.'}</p>
+    {remaining>0&&(practiceReceipt?<button type="button" className="btn practice-sample" disabled={busy} onClick={()=>void select()}><Images size={20} aria-hidden="true"/>예시 영수증 첨부 · 12,300원</button>
+    :<div className="receipt-choices">
       <label><Camera size={20} aria-hidden="true"/>직접 촬영
         <input type="file" capture="environment" accept="image/*" disabled={busy} aria-describedby={hint} onChange={select}/>
       </label>
       <label><Images size={20} aria-hidden="true"/>사진 선택
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple={remaining>1} disabled={busy} aria-describedby={hint} onChange={select}/>
       </label>
-    </div>}
+    </div>)}
     {error&&<p role="alert" className="error">{error}</p>}
     {photos.length>0&&<div className="receipt-tiles">
       {photos.map((src,i)=><Thumbnail key={i} src={src} number={i+1} busy={busy}

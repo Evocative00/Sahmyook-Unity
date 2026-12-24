@@ -79,6 +79,14 @@
 node --input-type=module -e "import {schemaHash} from './deploy/guards.mjs'; console.log(schemaHash())"
 ```
 
+## 운영자 전용 신청·후원 연습
+
+운영자 로그인은 기존 `DB`에서 확인합니다. 연습의 가상 회원, 영수증, 신청, 후원, 정산은 별도 D1인 `samyook-donghaeng-practice`의 `PRACTICE_DB` 바인딩에서만 처리합니다. 운영자 세션 없이 연습 API를 호출하면 401로 차단합니다. 연습에서는 학교 메일, 외부 알림, 실제 계좌를 사용하지 않습니다.
+
+연습 DB에 동일한 `drizzle` 변경을 적용하고 [연습 DB 표시](../deploy/practice.sql)는 연습 DB에만 적용합니다. 이 표시가 운영 DB에 있거나 연습 DB에 없으면 연습 요청은 실패합니다. 두 DB에 같은 변경이 필요한 경우 각각 적용·검증한 뒤 배포하세요. `연습 초기화`는 연습 내역과 예시 영수증을 지우며 운영자 로그인과 운영 자료에는 영향을 주지 않습니다.
+
+최초 전환에서만 사전 검증한 비활성 Worker 버전의 연습 DB 바인딩을 참조합니다. 이후에는 현재 버전의 두 바인딩을 모두 검증하고 유지합니다. 수동 배포용 연습 DB 식별값은 운영 파일 보관 폴더의 `practice-db-id.txt`에 별도로 보관합니다.
+
 ## 공유 주소와 배포 주소
 
 카카오톡, 기기 공유, 링크 복사와 미리보기에는 `app/site.mjs`의 공개 주소를 사용합니다. 미리보기 이미지는 [수야](https://sudonghaeng.kr/suya.png)입니다. 기존 [Worker 주소](https://samyook-donghaeng.joony1024.workers.dev/)는 배포 대상 식별과 상태 점검에 사용하므로 `origin.txt`에는 그대로 둡니다. 새 주소로 처음 접속하면 다시 로그인해야 할 수 있습니다.

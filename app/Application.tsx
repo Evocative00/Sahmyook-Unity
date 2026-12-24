@@ -10,7 +10,7 @@ import {eligibility,parseFare,type FareDraft,type Fares} from './application-flo
 import {privacy,showCode,won,type Dashboard} from './data'
 import './application.css'
 
-type Props={data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void}
+type Props={data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>}
 const emptyFares={inbound:'',outbound:''}
 
 function BeforeOpen({data:d}:{data:Dashboard}){
@@ -59,7 +59,7 @@ export function Application(p:Props){
  </div>
 }
 
-function ClaimForm({data:d,run,draft,save,group,mark,lock}:Props&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
+function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt}:Props&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
  const c=d.config,bill=d.taxi.settlement
  const {left}=eligibility(d)
  const saved=draft?.rev===c.rev?draft:undefined
@@ -80,6 +80,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock}:Props&{group:boolean;
  }
  function updatePhotos(next:string[]){
   mark(!!next.length);setPics(next);setReading(!!next.length);setScan([]);suggest(0)
+  if(practiceReceipt&&next.length&&!fares.inbound&&!fares.outbound)edit({inbound:'',outbound:'12300'})
  }
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -124,7 +125,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock}:Props&{group:boolean;
    <div className="fare-total" aria-live="polite"><div>신청 가능액{sum>left&&<small>합계 {won(sum)} 중 한도 적용</small>}</div><strong>{won(amount)}</strong></div>
   </div>
   <div className="fare-proof" ref={proof} tabIndex={-1}>
-   <ReceiptPhotos photos={pics} group={group} busy={processing} onBusy={busy=>{process(busy);lock(busy)}} onChange={updatePhotos}/>
+   <ReceiptPhotos photos={pics} group={group} busy={processing} onBusy={busy=>{process(busy);lock(busy)}} onChange={updatePhotos} practiceReceipt={practiceReceipt}/>
    {attempt&&!pics.length&&!processing&&<p className="error" role="alert">개인정보를 가린 영수증을 첨부해 주세요.</p>}
    <Scan photos={pics} amount={sum} onChange={(list,pending,n)=>{setScan(list);setReading(pending);suggest(n)}}/>
    {suggestion>0&&!reading&&!processing&&!fares.inbound&&!fares.outbound&&<div className="fare-suggest">
@@ -135,8 +136,9 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock}:Props&{group:boolean;
    </div>}
   </div>
   <div className="fare-submit">
-   <details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
-   <Agree key={c.rev}>개인정보 처리와 계정에 신청 내역을 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree>
+   {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>
+    :<><details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
+    <Agree key={c.rev}>개인정보 처리와 계정에 신청 내역을 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree></>}
    {consentError&&<p className="error fare-consent-error" role="alert">제출하려면 필수 항목에 동의해 주세요.</p>}
    <button type="submit" disabled={processing||reading} className="btn main">
     {processing?'사진 처리 중…':reading?'영수증 확인 중…':amount>0?<><Check size={19}/>{won(amount)} 신청하기</>:'교통비 신청하기'}

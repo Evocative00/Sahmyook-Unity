@@ -54,9 +54,10 @@ function MatchTime({r,now}:{r:RecordView;now:number}){
    {late&&<p>{r.state==='authorized'?'후원자의 실제 송금 여부':'학생의 실제 수령 여부'}를 확인하세요. 추가 송금이나 자동 재배정은 진행하지 않습니다.</p>}</>}
  </div>
 }
-function Review({r,run,now,desk}:{r:RecordView,run:Run,now:number,desk:(id:string)=>void}){
+export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now:number,desk?:(id:string)=>void,practice?:boolean}){
  const [riskConfirmed,confirmRisk]=useState(false)
  const [note,setNote]=useState('')
+ const proof=(i:number)=>(practice?'/api/practice?role=admin&':'/api?')+'proof='+encodeURIComponent(r.id)+'&n='+i
  const action=(action:string,label:string,extra={},danger=false)=><button type="button"
   disabled={action==='approve'&&!!r.risk?.length&&!riskConfirmed||action==='reject'&&!note.trim()}
   className={'btn '+(danger?'soft':'main')} onClick={()=>{
@@ -74,23 +75,23 @@ function Review({r,run,now,desk}:{r:RecordView,run:Run,now:number,desk:(id:strin
  {!!r.riskCheckedAt&&<span className="small">추가 확인 후 승인 · {mark(r.riskCheckedAt)}</span>}
  {!!r.parts?.length&&<>
  <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>{s==='ready'&&<span>미배정 {won(r.remaining||0)}</span>}</div>
- {r.parts.map(p=><Review key={p.id+p.rev} r={p} run={run} now={now} desk={desk}/>)}
+ {r.parts.map(p=><Review key={p.id+p.rev} r={p} run={run} now={now} desk={desk} practice={practice}/>)}
  {s==='ready'&&r.parts.every(p=>p.state==='done')&&action('closePartial','추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
- <div className="proofs">{Array.from({length:r.proof||0},(_,i)=><a href={'/api?proof='+r.id+'&n='+i} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={'/api?proof='+r.id+'&n='+i} loading="lazy"/></a>)}</div><p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
+ <div className="proofs">{Array.from({length:r.proof||0},(_,i)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>)}</div><p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
- {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.</span></label>}
+ {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'예시 영수증의 금액과 추가 확인 항목을 검토했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
  {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
- {['authorized','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
- {s==='hold'&&<><Note>신고가 접수되어 이 연결은 보류 중입니다. 양측 답변과 처리 결과를 신고 관리에서 확인하세요.</Note>
+ {!practice&&['authorized','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
+ {s==='hold'&&desk&&<><Note>신고가 접수되어 이 연결은 보류 중입니다. 양측 답변과 처리 결과를 신고 관리에서 확인하세요.</Note>
  <button className="btn soft" type="button" onClick={()=>desk(r.id)}>신고 관리 열기</button></>}
  </article>
 }
-export function Administration({data:d,run}:{data:Dashboard;run:Run}){
+export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;run:Run;practiceAvailable?:boolean}){
  const [tab,select]=useState('overview'),[filter,setFilter]=useState(''),[query,setQuery]=useState('')
  const [reviewPage,paginate]=useState(1)
  const remaining=archiveTasks(d)
@@ -113,7 +114,7 @@ export function Administration({data:d,run}:{data:Dashboard;run:Run}){
  const pages=Math.max(1,Math.ceil(rows.length/20)),current=Math.min(pages,reviewPage)
  return <>
  <div className="tabs op-tabs" role="group" aria-label="운영 관리 메뉴">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
- {tab==='overview'&&<OperationsHome data={d} go={go}/>}
+ {tab==='overview'&&<OperationsHome data={d} go={go} practiceAvailable={practiceAvailable}/>}
  {tab==='disputes'&&<DisputeDesk key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  {tab==='settle'&&<Settlement key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  <div className="op-narrow">

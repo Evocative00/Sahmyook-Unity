@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {ArrowLeft,ArrowRight,ShieldCheck} from 'lucide-react'
 import './owner-login.css'
 
-export default function OwnerLogin(){
+export default function OwnerLogin({practice=false}:{practice?:boolean}){
  const input=useRef<HTMLInputElement>(null)
  const [pending,setPending]=useState(false)
  const [expired,setExpired]=useState(false)
@@ -27,7 +27,7 @@ export default function OwnerLogin(){
    })
    if(response.ok){
     if(input.current)input.current.value=''
-    window.location.replace('/admin')
+    window.location.replace(practice?'/admin/practice':'/admin')
     return
    }
    const result=await response.json().catch(()=>null) as {error?:string}|null
@@ -47,7 +47,7 @@ export default function OwnerLogin(){
      <ShieldCheck size={30} aria-hidden="true"/>
      <h1 id="owner-title">운영자 로그인</h1>
     </div>
-    <p>신청 내역과 후원금 정산을 관리하는 운영자 전용 페이지입니다.</p>
+    <p>{practice?'운영자만 신청과 후원을 연습할 수 있습니다. 로그인하면 연습 화면이 열립니다.':'신청 내역과 후원금 정산을 관리하는 운영자 전용 페이지입니다.'}</p>
     {expired&&<p className="owner-login-expired" role="status">로그인이 만료되었습니다. 다시 로그인해 주세요.</p>}
     <form method="post" action="/owner" onSubmit={submit} aria-busy={pending}>
      <label htmlFor="owner-key">운영자 키</label>

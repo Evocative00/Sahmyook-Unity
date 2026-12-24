@@ -10,7 +10,7 @@ type Props={data:Dashboard;run:Run;initial:string;review:(id:string)=>void}
 const pageSize=20
 const clock=(ms:number)=>koreaStamp(ms).slice(5,16).replace('-','/')
 
-function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['review'];log:ReconciliationEvent[]}){
+export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['review'];log:ReconciliationEvent[]}){
   const {request:r,received,review:badge,label,checked,eligible,connections}=row
   function reconcile(){
     const prompt=checked?'이 신청을 미대조 상태로 되돌릴까요?':'후원 연결별 금액과 학생 수령액을 대조했나요?'

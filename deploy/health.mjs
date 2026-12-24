@@ -41,4 +41,10 @@ export async function smoke(expected=[]){
   assert.equal(denied.status,403)
   assert.match(denied.headers.get('cache-control')||'',/no-store/)
   assert.equal((await denied.json()).error,'열람 권한이 없습니다.')
+  if(expected.length){
+    const practice=await get('/api/practice?role=admin')
+    assert.equal(practice.status,401,'운영자 전용 연습 접근 제한을 확인하세요.')
+    assert.match(practice.headers.get('cache-control')||'',/no-store/)
+    await practice.body?.cancel()
+  }
 }

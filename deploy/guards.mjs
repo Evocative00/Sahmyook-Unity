@@ -42,14 +42,23 @@ export function mailBindings(bindings){
   return found.map(b=>b.name).sort()
 }
 
-export function checkBindings({bindings,script_runtime:runtime}){
+export function practiceDatabase(bindings){
+  const practice=bindings.filter(b=>b.name==='PRACTICE_DB')
+  assert(practice.length===1 && practice[0].type==='d1' && typeof practice[0].id==='string' &&
+    digest(practice[0].id)==='949dddaacc5e7722f8dbcf4fd5a30e9dfdc0ca1be26107fba770fbcaba97cbc7','연습 D1 불일치')
+  return practice[0].id
+}
+
+export function checkBindings({bindings,script_runtime:runtime},{beforeUpgrade=false}={}){
   const required=['FIREBASE_PROJECT_ID','FIREBASE_WEB_KEY','OWNER_KEY_HASH','MAIL_KEY','PAYMENT_KEY']
   required.push(...mailBindings(bindings))
   const byName=Object.fromEntries(bindings.map(b=>[b.name,b]))
-  assert.equal(bindings.length,required.length+3,'운영 바인딩 변경을 검토하세요.')
+  const hasPractice=bindings.some(b=>b.name==='PRACTICE_DB')
+  assert.equal(bindings.length,required.length+3+Number(hasPractice),'운영 바인딩 변경을 검토하세요.')
   for(const key of required) assert.equal(byName[key]?.type,'secret_text',key+' 누락')
   const {DB,FREE_PROOFS,OWNER_LOGIN_LIMIT:limit}=byName
   assert(DB?.type==='d1' && digest(DB.id)==='35d1d33b9c292cd12b6ed2ffb630cefd896e519a3fcf1e373f127e2c8f136f4c','운영 D1 불일치')
+  if(hasPractice||!beforeUpgrade)assert.notEqual(practiceDatabase(bindings),DB.id)
   assert(FREE_PROOFS?.type==='plain_text' && FREE_PROOFS.text==='1','증빙 저장 설정 불일치')
   assert(limit?.type==='ratelimit' && limit.namespace_id==='83117' && limit.simple.limit===8 && limit.simple.period===60,'로그인 제한 불일치')
   assert.equal(runtime.compatibility_date,'2026-05-15')
