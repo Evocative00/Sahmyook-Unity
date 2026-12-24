@@ -7,6 +7,7 @@ import type {Run} from './Ride'
 
 function activeEvents(d:Dashboard){
  const events=new Map<string,string>()
+ if((d.mail.manager?.capacity?.recent??0)>=100)events.set('mail:surge','학교 인증번호 급증 (최근 5분 100회 이상)')
  for(const r of d.queue){
   if(r.state==='pending')events.set('fare:'+r.id,'교통비 신청')
   for(const p of r.parts?.length?r.parts:[r]){
@@ -52,7 +53,7 @@ export function Alerts({data,run,showSettings}:{data:Dashboard;run:Run;showSetti
   for(const [id,label] of next)if(!before.events.has(id))counts.set(label,(counts.get(label)||0)+1)
   if(expired>before.expired)counts.set('미동의 연결 자동 해제',expired-before.expired)
   if(!counts.size)return
-  const line=[...counts].map(([label,n])=>label+' '+n+'건').join(' · ')
+  const line=[...counts].map(([label,n])=>label.startsWith('학교 인증번호')?label:label+' '+n+'건').join(' · ')
   setNotice(line)
   if(desktop){
    try{

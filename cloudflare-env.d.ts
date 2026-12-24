@@ -19,6 +19,8 @@ declare namespace Cloudflare {
     FIREBASE_ACCESS_TOKEN?: string;
     FIREBASE_MAIL_SERVICE?: string;
     SCHOOL_MAIL_MODE?: string;
+    TURNSTILE_SITE_KEY?: string;
+    TURNSTILE_SECRET_KEY?: string;
     RESEND_API_KEY?: string;
     DB?: D1Database;
     PRACTICE_DB?: D1Database;

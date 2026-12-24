@@ -73,6 +73,11 @@ test('school mail deploys with an intact secret set or without any production ma
   const bindings=names.map(name=>({name,type:'secret_text'}))
   assert.deepEqual(mailBindings([]),[])
   assert.deepEqual(mailBindings(bindings),names)
+  const keys=['TURNSTILE_SECRET_KEY','TURNSTILE_SITE_KEY'].map(name=>({name,type:'secret_text'}))
+  assert.deepEqual(mailBindings([...bindings,...keys]),[...names,...keys.map(k=>k.name)])
+  assert.throws(()=>mailBindings([...bindings,keys[0]]))
+  assert.throws(()=>mailBindings([...bindings,keys[0],{...keys[1],type:'plain_text'}]))
+  assert.throws(()=>mailBindings(keys))
   assert.throws(()=>mailBindings(bindings.slice(0,2)))
   assert.throws(()=>mailBindings([bindings[0],bindings[0],bindings[2]]))
   bindings[0].type='plain_text'

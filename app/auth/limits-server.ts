@@ -3,26 +3,60 @@ import type {MailCapacityState} from '../data'
 import {addressId} from './mail-digest'
 import type {Kind} from './deliver-mail'
 
-const day=86_400_000
+const day=86_400_000, hour=3_600_000
 const free=90
-const temporary='school-limit-v1'
+const temporary='school-limit-v1', manual='school-stop-v1', resets='school-resets-v1'
 const nextReset=(now:number)=>now-now%day+day // 00:00 UTC = 09:00 KST
 const q=(sql:string,...values:unknown[])=>env.DB!.prepare(sql).bind(...values)
 const totalKey=()=>addressId('pilot:school-total')
 const pauseKey=()=>addressId('resend-backoff')
+type Reason=keyof MailCapacityState['blocked']
+const hourOf=(now:number)=>now-now%hour
+const stat=(now:number,kind:Reason|'sent')=>'stat:'+hourOf(now)+':'+kind
+const recentSql="SELECT COALESCE(SUM(hits),0) AS recent FROM auth_mail_quota WHERE bucket GLOB 'last5:*' AND expires>?"
+export const shieldReady=()=>!!(env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY)
 
-// One expiring quota row changes the ceiling, never the current usage or a provider pause.
-// The active bucket names for counters and backoff stay compatible with existing deployments.
+// The dashboard stores anonymous hourly totals only. Never log addresses, IPs or proof tokens.
+export async function recordBlock(reason:Reason){
+ const now=Date.now()
+ await q(`INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES(?,1,?)
+   ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,stat(now,reason),hourOf(now)+day).run()
+}
+
 export async function capacityState():Promise<MailCapacityState>{
  const now=Date.now()
  const [total,pause]=await Promise.all([totalKey(),pauseKey()])
- const {results}=await q('SELECT bucket,hits,expires FROM auth_mail_quota WHERE bucket IN (?,?,?) AND expires>?',
-  temporary,total,pause,now).all<{bucket:string;hits:number;expires:number}>()
- const setting=results.find(r=>r.bucket===temporary)
+ const [rows,window]=await env.DB!.batch<Record<string,unknown>>([
+  q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*') AND expires>?",
+    temporary,total,pause,manual,resets,now),q(recentSql,now)
+ ])
+ const byName=new Map((rows.results as {bucket:string;hits:number;expires:number}[]).map(row=>[row.bucket,row]))
+ const count=(key:string)=>byName.get(key)?.hits??0
+ const used=count(total),limit=count(temporary)||free,pauseRevision=count(manual)
+ const blocked={rate:0,bot:0,quota:0,pause:0,burst:0}
+ const hours=Array.from({length:24},(_,i)=>{
+  const start=hourOf(now)-(23-i)*hour
+  let refused=0
+  for(const key of Object.keys(blocked) as Reason[]){
+   const n=count(stat(start,key));blocked[key]+=n;refused+=n
+  }
+  return {start,sent:count(stat(start,'sent')),blocked:refused}
+ })
  return {
-  used:results.find(r=>r.bucket===total)?.hits??0,limit:setting?.hits??free,
-  until:setting?.expires??0,pausedUntil:results.find(r=>r.bucket===pause)?.expires??0,resetAt:nextReset(now)
+  used,limit,until:byName.get(temporary)?.expires??0,pausedUntil:byName.get(pause)?.expires??0,resetAt:nextReset(now),
+  manualPaused:pauseRevision%2===1,pauseRevision,turnstile:shieldReady(),
+  signupUsed:Math.max(0,used-count(resets)),signupLimit:Math.floor(limit*9/10),
+  recent:Number(window.results[0].recent),hours,blocked
  }
+}
+
+// Odd revisions stop new OTP issuance. A resume cannot override provider backoff or reset counters.
+export async function saveMailPause({paused,previousRevision:rev}:Record<string,unknown>){
+ if(typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<0||paused!==(rev%2===0))return 'invalid'
+ const result=rev===0
+  ?await q('INSERT OR IGNORE INTO auth_mail_quota(bucket,hits,expires) VALUES(?,1,8640000000000000)',manual).run()
+  :await q('UPDATE auth_mail_quota SET hits=hits+1 WHERE bucket=? AND hits=?',manual,rev).run()
+ return result.meta.changes===1?'saved':'stale'
 }
 
 export async function saveCapacity(b:Record<string,unknown>){
@@ -43,37 +77,63 @@ export async function saveCapacity(b:Record<string,unknown>){
  return result.meta.changes===1?'saved':'stale'
 }
 
-// Evaluate the same admission rule twice within one serialized D1 batch. A busy
-// second must not burn an address's cooldown, its daily budget or a send slot.
-// Unknown reset addresses share the checks but do not consume a real send.
-export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean){
+// Keep the previous IP allowance as a soft threshold. Verified senders on campus
+// share a larger emergency ceiling. Confirmation still has a per-code guess cap.
+export async function mailTraffic(ip:string,confirm:boolean){
+ const now=Date.now(),key=await addressId('pilot:'+(confirm?'confirm:':'ip:')+ip)
+ const cap=shieldReady()?(confirm?300:240):(confirm?30:12)
+ const [,counter,control]=await env.DB!.batch<{hits:number}>([
+  q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
+  q(`INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES(?,1,?)
+    ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 WHERE hits<? RETURNING hits`,key,now+60_000,cap),
+  q('SELECT hits FROM auth_mail_quota WHERE bucket=?',manual)
+ ])
+ return {limited:!counter.results.length,shared:Number(counter.results[0]?.hits)>12,
+   paused:Number(control.results[0]?.hits)%2===1}
+}
+
+// Evaluate admission and reserve all slots in the same serialized D1 batch.
+// -1 burst, -2 operator pause, -3 human verification, -4 provider cooldown.
+// Pre-upgrade sends count towards signups until the next reset, preserving the reserve.
+export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean,verified:boolean){
  const [pause,cooldown,recipient,burst,total]=await Promise.all([
   pauseKey(),addressId('pilot:'+kind+':'+email),addressId('pilot:daily:'+email),
   addressId('pilot:burst'),totalKey()
  ])
  const now=Date.now(),midnight=nextReset(now)
- const args=[pause,cooldown,recipient,total,temporary,burst,now,midnight]
- const decision=`SELECT CASE
-   WHEN (SELECT expires FROM auth_mail_quota WHERE bucket=?1)>?7
-     THEN (SELECT expires FROM auth_mail_quota WHERE bucket=?1)
+ const reset=kind==='PASSWORD_RESET'
+ const args=[pause,cooldown,recipient,total,temporary,burst,now,midnight,manual,resets,+reset,+(verified||!shieldReady())]
+ const decision=`WITH counters AS (SELECT
+   COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?4),0) AS used,
+   COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?5),${free}) AS ceiling,
+   COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?10),0) AS recovery,
+   COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?3),0) AS attempts)
+  SELECT CASE
+   WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?9)=1 THEN -2
+   WHEN (SELECT expires FROM auth_mail_quota WHERE bucket=?1)>?7 THEN -4
    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?2)>=1 THEN ?7+60000
-   WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?3)>=6 THEN ?8
-   WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?4)>=
-        COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?5),${free}) THEN ?8
+   WHEN attempts>=6 OR used>=ceiling OR (?11=0 AND used-recovery>=ceiling*9/10) THEN ?8
    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?6)>=6 THEN -1
-   ELSE 0 END AS waitUntil`
+   WHEN ?12=0 AND (attempts>=2 OR (${recentSql.replace('>?','>?7')})>=100) THEN -3
+   ELSE 0 END AS waitUntil, (SELECT expires FROM auth_mail_quota WHERE bucket=?1) AS backoff FROM counters`
  const [,gate,reserved]=await env.DB!.batch([
   q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
   q(decision,...args),
   q(`WITH gate AS MATERIALIZED (${decision}),
-      slots(bucket,expires) AS (VALUES (?2,?7+60000),(?3,?8),(?6,?7+1000),(?4,?8))
+      slots(bucket,expires) AS (VALUES (?2,?7+60000),(?3,?8),(?6,?7+1000),(?4,?8),
+       (?10,?8),(?14,?15),(?16,?7+300000))
     INSERT INTO auth_mail_quota(bucket,hits,expires)
-    SELECT bucket,1,expires FROM slots,gate WHERE waitUntil=0 AND (?9 OR bucket IN (?2,?3))
-    ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,...args,+allowed)
+    SELECT bucket,1,expires FROM slots,gate WHERE waitUntil=0
+      AND (?13 OR bucket IN (?2,?3)) AND (?11 OR bucket<>?10)
+    ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,...args,+allowed,
+    stat(now,'sent'),hourOf(now)+day,'last5:'+Math.floor(now/1000))
  ])
- const {waitUntil}=gate.results[0] as {waitUntil:number}
- if(waitUntil===-1)return {retryAfter:2,retryBurst:true}
- if(waitUntil>0)return {retryAfter:Math.max(1,Math.ceil((waitUntil-now)/1000)),retryBurst:false}
- if(reserved.meta.changes!==(allowed?4:2))throw Error('Incomplete mail reservation')
+ const {waitUntil,backoff}=gate.results[0] as {waitUntil:number;backoff:number}
+ if(waitUntil===-2)return {reason:'pause'} as const
+ if(waitUntil===-3)return {reason:'proof'} as const
+ if(waitUntil===-1)return {reason:'burst',retryAfter:2} as const
+ if(waitUntil===-4)return {reason:'provider',retryAfter:Math.max(1,Math.ceil((backoff-now)/1000))} as const
+ if(waitUntil>0)return {reason:waitUntil===midnight?'quota':'rate',retryAfter:Math.max(1,Math.ceil((waitUntil-now)/1000))} as const
+ if(reserved.meta.changes!==(allowed?6+Number(reset):2))throw Error('Incomplete mail reservation')
  return null
 }

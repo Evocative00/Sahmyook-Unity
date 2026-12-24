@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {MailRequestError,requestPilot,requestSchoolCode} from '../app/auth/mail-request.ts'
+import {MailNotSentError,MailRequestError,requestPilot,requestSchoolCode} from '../app/auth/mail-request.ts'
 
 const signup={requestType:'VERIFY_EMAIL',idToken:'fixture'}
 const reset={requestType:'PASSWORD_RESET',email:'example@syuin.ac.kr'}
@@ -71,4 +71,53 @@ test('페이지 이탈 또는 오래 잠든 탭에서는 대기 중인 발송을
   queueMicrotask(()=>t.mock.timers.tick(50_000))
  }),MailRequestError)
  assert.equal(calls.length,2)
+})
+
+const gated=(siteKey='site_key-1')=>Response.json({ok:false,siteKey},{status:428})
+const sent=()=>Response.json({ok:true,challengeId:'test'})
+
+test('보안 확인을 요구한 학교 번호 요청만 한 번 증명하고 혼잡 재시도 때 새 토큰을 사용한다',async t=>{
+ const replies=[sent,gated,burst,gated,sent,gated,sent]
+ const {calls,waits,advance}=simulate(t,n=>replies[n-1]())
+ let visits=0
+ const active=signal()
+ const verify=async(key,s)=>{
+  assert.equal(key,'site_key-1')
+  assert.equal(s,active)
+  return 'proof-'+(++visits)
+ }
+ for(const request of [signup,signup,reset]){
+  assert.equal((await requestSchoolCode(request,active,advance,verify)).challengeId,'test')
+ }
+ assert.equal(visits,3)
+ assert.deepEqual(waits,[4000])
+ assert.deepEqual(calls,[signup,signup,{...signup,turnstileToken:'proof-1'},signup,
+  {...signup,turnstileToken:'proof-2'},reset,{...reset,turnstileToken:'proof-3'}].map(body=>['/api/auth-mail',body]))
+})
+
+test('토큰 거절, 잘못된 보안 응답, 발송 중지, 위젯 취소 시 이전 번호를 보존하고 추가 발송을 막는다',async t=>{
+ const replies=[gated,gated,()=>gated('invalid/site'),()=>Response.json({ok:false,paused:true},{status:503}),gated,gated]
+ const {calls,waits,advance}=simulate(t,n=>replies[n-1]())
+ let visits=0
+ const verify=async()=>{visits++;return 'proof'}
+ await assert.rejects(requestSchoolCode(signup,signal(),advance,verify),MailNotSentError)
+ await assert.rejects(requestSchoolCode(reset,signal(),advance,verify),MailNotSentError)
+ await assert.rejects(requestSchoolCode(reset,signal(),advance,verify),e=>e instanceof MailNotSentError&&e.status===503)
+ await assert.rejects(requestSchoolCode(reset,signal(),advance,async()=>{throw new MailNotSentError('취소',428)}),MailNotSentError)
+ await assert.rejects(requestSchoolCode(signup,signal(),advance,async()=>''),MailNotSentError)
+ assert.equal(visits,1)
+ assert.equal(calls.length,6)
+ assert.deepEqual(waits,[])
+})
+
+test('보안 확인 도중 화면을 닫으면 이후 토큰이 도착해도 발송하지 않고 번호 확인에는 위젯을 띄우지 않는다',async t=>{
+ const {calls,advance}=simulate(t,()=>gated())
+ const controller=new AbortController()
+ await assert.rejects(requestSchoolCode(signup,controller.signal,advance,async()=>{
+  controller.abort()
+  return 'late-proof'
+ }),{name:'AbortError'})
+ const answer={challengeId:'test',code:'000000'}
+ await assert.rejects(requestPilot(reset,answer,{signal:signal(),verify:async()=>assert.fail()}),MailRequestError)
+ assert.deepEqual(calls,[['/api/auth-mail',signup],['/api/auth-mail/confirm',{...reset,...answer}]])
 })

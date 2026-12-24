@@ -9,14 +9,17 @@ const count=(n:number)=>n.toLocaleString('ko-KR')+'회'
 const day=86_400_000
 
 export function MailCapacity({usage,run}:Props){
- const {used,limit,until,pausedUntil,resetAt}=usage
+ if(!usage.hours||!usage.blocked)return <p className="small">학교 메일 발송 현황을 불러오지 못했습니다. 새로고침해 주세요.</p>
+ const {used,limit,until,pausedUntil,resetAt,manualPaused,signupUsed,signupLimit,recent}=usage
  const left=Math.max(0,limit-used)
+ const signupLeft=Math.max(0,Math.min(left,signupLimit-signupUsed))
  const percent=Math.floor(100*used/limit)
- const level=!left||pausedUntil?'stop':percent>=80?'warn':'normal'
+ const surge=recent>=100
+ const level=!left||pausedUntil||manualPaused?'stop':percent>=80||surge||!signupLeft?'warn':'normal'
  return <section className="mail-capacity" data-level={level} aria-label="학교 메일 인증번호 발송 한도">
   <div className="row">
    <h3>학교 메일 인증번호</h3>
-   <strong>오늘 {count(left)} 남음</strong>
+   <strong>오늘 총 {count(left)} 남음</strong>
   </div>
   <progress aria-label="오늘 인증번호 발송 한도 사용률" value={Math.min(used,limit)} max={limit}/>
   <div className="row small">
@@ -27,16 +30,92 @@ export function MailCapacity({usage,run}:Props){
    {level!=='normal'&&<div className="mail-capacity-warning">
     <TriangleAlert size={18} aria-hidden="true"/>
     <div>
-     {pausedUntil>0&&<p>Resend 발송이 {time(pausedUntil)}까지 일시 중지됐습니다. 한도를 바꿔도 대기는 유지됩니다.</p>}
-     {!left?<p>오늘 한도를 모두 썼습니다. {time(resetAt)}에 다시 시작합니다.</p>:
+     {manualPaused&&<p>운영자가 학교 인증번호 발송을 중지했습니다. 직접 재개할 때까지 유지됩니다.</p>}
+     {pausedUntil>0&&<p>Resend 발송은 {time(pausedUntil)}까지 기다려야 합니다. 재개하거나 한도를 바꿔도 대기는 유지됩니다.</p>}
+     {surge&&<p>최근 5분간 인증번호 발송이 100회 이상입니다. 가입 추이와 차단 사유를 확인해 주세요.</p>}
+     {!left?<p>오늘 한도를 모두 썼습니다. {time(resetAt)}에 한도가 초기화됩니다.</p>:
+      !signupLeft?<p>가입 발송 한도를 모두 썼습니다. 남은 횟수는 비밀번호 재설정에만 쓸 수 있습니다.</p>:
       percent>=80&&<p>오늘 한도의 80% 이상을 썼습니다. 남은 발송량을 확인하세요.</p>}
     </div>
    </div>}
   </div>
+  <dl className="member-states member-reasons">
+   <div><dt>가입·재발송 사용</dt><dd>{count(signupUsed)} / {count(signupLimit)}</dd></div>
+   <div><dt>가입·재발송 잔여</dt><dd>{count(signupLeft)}</dd></div>
+   <div><dt>비밀번호 재설정 예비분</dt><dd>{count(left-signupLeft)} 남음</dd></div>
+  </dl>
+  <p className="small">하루 한도 중 {count(limit-signupLimit)}를 비밀번호 재설정용으로 남겨 둡니다. 재설정은 가입 잔여분도 쓸 수 있습니다.</p>
   {until>0&&<p className="small">임시 한도는 {time(until)}까지 적용되고 이후 하루 90회로 돌아갑니다.</p>}
   <p className="small">가입·재발송·비밀번호 재설정에 배정한 횟수로, 발송 실패도 포함됩니다. 실제 사용량은 <a href="https://resend.com/settings/usage" className="link" target="_blank" rel="noreferrer">Resend에서 확인</a>하세요.</p>
+  <MailControl usage={usage} run={run}/>
+  <MailActivity usage={usage}/>
   <CapacityEditor key={[limit,until,resetAt].join('-')} usage={usage} run={run}/>
  </section>
+}
+
+function MailControl({usage,run}:Props){
+ const {manualPaused,pauseRevision,turnstile}=usage
+ const [saving,setSaving]=useState(false)
+ async function toggle(){
+  const warning=manualPaused
+   ?'학교 인증번호 발송을 재개할까요? 사용량과 기존 한도, Resend 대기 시간은 유지됩니다.'
+   :'가입·재발송과 비밀번호 재설정용 인증번호 발송을 중지할까요? 이미 발급된 번호 확인과 Firebase 링크는 계속 이용할 수 있습니다.'
+  if(saving||!confirm(warning))return
+  setSaving(true)
+  try{
+   await run('mailPause',{paused:!manualPaused,previousRevision:pauseRevision},
+    manualPaused?'학교 인증번호 발송 중지를 해제했습니다.':'학교 인증번호 발송을 일시 중지했습니다.')
+  }finally{setSaving(false)}
+ }
+ return <div className="row mail-control">
+  <div>
+   <b>최근 5분 발송 {count(usage.recent)}</b>
+   <p className="small">Turnstile 봇 차단 {turnstile?'사용 중':'미연결'}</p>
+  </div>
+  <button type="button" className={'btn '+(manualPaused?'main':'soft danger')} disabled={saving} onClick={toggle}>
+   {manualPaused?'인증번호 발송 재개':'인증번호 발송 일시 중지'}
+  </button>
+ </div>
+}
+
+function MailActivity({usage:{hours,blocked}}:Pick<Props,'usage'>){
+ const peak=Math.max(0,...hours.map(h=>h.sent+h.blocked))
+ const sent=hours.reduce((sum,h)=>sum+h.sent,0)
+ const denied=hours.reduce((sum,h)=>sum+h.blocked,0)
+ return <>
+  <figure className="mail-history">
+   <figcaption className="row small">
+    <b>최근 24시간 · 한국 시간</b>
+    <span><i className="mail-sent"/>발송 {count(sent)} <i className="mail-blocked"/>차단 {count(denied)}</span>
+   </figcaption>
+   {peak>0?<div className="mail-plot" aria-hidden="true">
+    {hours.map(({start,sent,blocked},i)=><div key={start} title={time(start)+'부터 발송 '+count(sent)+' · 차단 '+count(blocked)}>
+     {blocked>0&&<i className="mail-blocked" style={{height:100*blocked/peak+'%'}}/>}
+     {sent>0&&<i className="mail-sent" style={{height:100*sent/peak+'%'}}/>}
+     {i%6===0&&<span>{(new Date(start).getUTCHours()+9)%24}시</span>}
+    </div>)}
+    <span>현재</span>
+   </div>:<p className="small">아직 집계된 발송이나 차단이 없습니다.</p>}
+  </figure>
+  <details>
+   <summary>차단 사유와 시간대별 내역</summary>
+   <dl className="member-states member-reasons" aria-label="최근 24시간 차단 사유">
+    <div><dt>요청 횟수 제한</dt><dd>{count(blocked.rate)}</dd></div>
+    <div><dt>봇 검증 미통과</dt><dd>{count(blocked.bot)}</dd></div>
+    <div><dt>발송 한도 소진</dt><dd>{count(blocked.quota)}</dd></div>
+    <div><dt>발송 중지·대기</dt><dd>{count(blocked.pause)}</dd></div>
+    <div><dt>순간 혼잡</dt><dd>{count(blocked.burst)}</dd></div>
+   </dl>
+   <p className="small">자동 재시도 전의 일시 차단도 포함됩니다. 차단 횟수는 사용자 수와 다를 수 있습니다.</p>
+   <table className="mail-hours">
+    <caption>최근 24시간 · 한 시간 단위 (한국 시간)</caption>
+    <thead><tr><th scope="col">시작 시각</th><th scope="col">발송</th><th scope="col">차단</th></tr></thead>
+    <tbody>{hours.slice().reverse().map(h=><tr key={h.start}>
+     <th scope="row">{time(h.start)}</th><td>{count(h.sent)}</td><td>{count(h.blocked)}</td>
+    </tr>)}</tbody>
+   </table>
+  </details>
+ </>
 }
 
 function CapacityEditor({usage,run}:Props){
@@ -50,7 +129,8 @@ function CapacityEditor({usage,run}:Props){
   const change=temporary
    ?'Resend 유료 플랜과 남은 발송량을 확인하셨나요? '+end+'까지 삼육동행 한도를 하루 '+count(limit)+'로 설정합니다.'
    :'삼육동행 한도를 지금부터 하루 90회로 되돌립니다.'
-  const impact=usage.used>=limit?'오늘 사용량이 새 한도에 도달해 다음 초기화까지 발송이 중단됩니다.':'오늘 사용한 횟수는 유지됩니다.'
+  const impact=usage.used>=limit?'오늘 사용량이 새 한도에 도달해 다음 초기화까지 발송이 중단됩니다.':
+   usage.signupUsed>=limit*.9?'다음 초기화까지 비밀번호 재설정만 발송할 수 있습니다.':'오늘 사용한 횟수는 유지됩니다.'
   if(!confirm(change+'\n'+impact+'\nResend 요금제는 변경되지 않습니다. 적용할까요?'))return
   void run('mailCapacity',{limit,days:temporary?days:0,previousLimit:usage.limit,previousUntil:usage.until},'학교 메일 발송 한도를 저장했습니다.')
  }

@@ -39,7 +39,11 @@ export function mailBindings(bindings){
   const found=bindings.filter(b=>optional.includes(b.name))
   assert(found.length===0 || (found.length===optional.length&&optional.every(name=>found.some(b=>b.name===name&&b.type==='secret_text'))),
     '인증번호 전용 비밀 설정을 확인하세요.')
-  return found.map(b=>b.name).sort()
+  const shield=['TURNSTILE_SECRET_KEY','TURNSTILE_SITE_KEY']
+  const keys=bindings.filter(b=>shield.includes(b.name))
+  assert(keys.length===0 || (found.length===optional.length && keys.length===2 &&
+    shield.every(name=>keys.some(b=>b.name===name && b.type==='secret_text'))),'Turnstile 비밀 설정을 확인하세요.')
+  return [...found,...keys].map(b=>b.name).sort()
 }
 
 export function practiceDatabase(bindings){

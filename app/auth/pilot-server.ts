@@ -2,10 +2,10 @@ import {env} from 'cloudflare:workers'
 import {emailActionProject,knownSchoolAccount,mailOpen,passwordAccount,pilotEnabled,resendBackoff,reserveMailSlot,schoolCodes} from '../mail-server'
 import {deliverMail, pilotAddresses, schoolAddress} from './deliver-mail'
 import {startNumber,consumeNumber,fulfillNumber} from './number-server'
-import {reserveSchoolMail} from './limits-server'
+import {mailTraffic,recordBlock,reserveSchoolMail,shieldReady} from './limits-server'
 import {publicSiteUrl} from '../site.mjs'
 
-function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean}={},retryAfter=60){
+function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean;siteKey?:string;paused?:boolean}={},retryAfter=60){
  const headers:Record<string,string>={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
   'X-Content-Type-Options':'nosniff'}
  if(status===429)headers['Retry-After']=String(retryAfter)
@@ -14,19 +14,38 @@ function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:
 
 async function body(request:Request){
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||
-    !request.body||Number(request.headers.get('content-length'))>9000)return null
+    !request.body||Number(request.headers.get('content-length'))>11000)return null
  const reader=request.body.getReader(),decoder=new TextDecoder()
  let raw='',size=0
  for(;;){
   const {value,done}=await reader.read()
   if(done)break
   size+=value.byteLength
-  if(size>9000){await reader.cancel();return null}
+  if(size>11000){await reader.cancel();return null}
   raw+=decoder.decode(value,{stream:true})
  }
  const data=JSON.parse(raw+decoder.decode())
  return data&&typeof data==='object'&&!Array.isArray(data)?data:null
 }
+
+// Never transmit account data to the challenge provider. Verify the production
+// hostname and action, and serialize successful redemptions across Worker instances.
+async function human(token:string){
+ if(!shieldReady())return false
+ const res=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{
+  method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
+  body:new URLSearchParams({secret:env.TURNSTILE_SECRET_KEY!,response:token})
+ })
+ if(!res.ok)throw Error('Siteverify unavailable')
+ const result=await res.json() as {success?:boolean;hostname?:string;action?:string}
+ if(result.success!==true||result.hostname!==new URL(publicSiteUrl).hostname||result.action!=='school_mail')return false
+ return reserveMailSlot('proof:'+token,1,300_000)
+}
+async function denied(reason:Parameters<typeof recordBlock>[0],after=60,manual=false){
+ await recordBlock(reason)
+ return manual?reply(503,{paused:true}):reply(429,reason==='burst'?{retryBurst:true}:{},after)
+}
+const challenge=()=>reply(428,{siteKey:env.TURNSTILE_SITE_KEY})
 
 export async function handlePilot(request:Request,confirm:boolean){
  const school=env.SCHOOL_MAIL_MODE==='school'
@@ -40,14 +59,29 @@ export async function handlePilot(request:Request,confirm:boolean){
  const data=await body(request).catch(()=>null)
  const kind=data?.requestType
  if(kind!=='VERIFY_EMAIL'&&kind!=='PASSWORD_RESET')return reply(400)
- if(Object.keys(data).length!==(confirm?4:2))return reply(400)
+ const hasProof=Object.hasOwn(data,'turnstileToken')
+ if(hasProof&&(!school||confirm||typeof data.turnstileToken!=='string'||!data.turnstileToken.length||data.turnstileToken.length>2048))return reply(400)
+ if(Object.keys(data).length!==(confirm?4:hasProof?3:2))return reply(400)
  if(confirm&&(typeof data.challengeId!=='string'||!/^[a-f0-9-]{36}$/.test(data.challengeId)||
     typeof data.code!=='string'||!/^\d{6}$/.test(data.code)))return reply(400)
  try{
   const p=await emailActionProject()
   if(!p||!(school?schoolCodes(p.project):pilotEnabled(p.project)))return reply(503)
   const ip=request.headers.get('cf-connecting-ip')||'local'
-  if(!await reserveMailSlot((confirm?'confirm:':'ip:')+ip,confirm?30:12,60_000))return reply(429)
+  if(school){
+   const traffic=await mailTraffic(ip,confirm)
+   if(traffic.limited)return await denied('rate')
+   if(!confirm){
+    if(traffic.paused)return await denied('pause',60,true)
+    if(hasProof){
+     if(!shieldReady())return reply(503)
+     if(!await human(data.turnstileToken)){
+      await recordBlock('bot')
+      return challenge()
+     }
+    }else if(traffic.shared)return challenge()
+   }
+  }else if(!await reserveMailSlot((confirm?'confirm:':'ip:')+ip,confirm?30:12,60_000))return reply(429)
   let email:string
   let uid=''
   if(kind==='VERIFY_EMAIL'){
@@ -71,8 +105,10 @@ export async function handlePilot(request:Request,confirm:boolean){
   }
   const challengeId=crypto.randomUUID()
   if(school){
-   const denied=await reserveSchoolMail(kind,email,allowed)
-   if(denied)return reply(429,denied.retryBurst?{retryBurst:true}:{},denied.retryAfter)
+   const gate=await reserveSchoolMail(kind,email,allowed,hasProof)
+   if(gate?.reason==='proof')return challenge()
+   if(gate?.reason==='pause')return await denied('pause',60,true)
+   if(gate)return await denied(gate.reason==='provider'?'pause':gate.reason,gate.retryAfter)
   }else{
    if(!await reserveMailSlot(kind+':'+email,1,60_000))return reply(429)
    if(!await reserveMailSlot('daily:'+email,6,86_400_000))return reply(429)

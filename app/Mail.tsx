@@ -7,7 +7,8 @@ import {Enrollment,joining} from './Enrollment'
 import {MailCapacity} from './MailCapacity'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
 import {AccountCode,ChangePassword,useRemaining,waitLabel} from './AccountCode'
-import {MailRequestError,requestPilot,requestSchoolCode,type MailChallenge,type PilotRequest} from './auth/mail-request'
+import {MailNotSentError,MailRequestError,requestPilot,requestSchoolCode,type MailChallenge,type PilotRequest} from './auth/mail-request'
+import {useMailGuard} from './MailGuard'
 import {participantUrl} from './site.mjs'
 import {reasonLabels,type ReviewReason} from './suwings-reasons'
 import './login.css'
@@ -58,6 +59,8 @@ async function firebase(key:string,action:'signUp'|'signInWithPassword'|'sendOob
  if(!r.ok){
   const code=j.error?.message?.split(/[ :]/)[0]||''
   if(payload.requestType==='PASSWORD_RESET'&&code==='EMAIL_NOT_FOUND')return {}
+  if(action==='signUp'&&(r.status===429||code==='TOO_MANY_ATTEMPTS_TRY_LATER'||code==='QUOTA_EXCEEDED'))
+   throw Error('가입 요청이 많아 Firebase에서 잠시 가입을 제한했어요. 학교 와이파이를 함께 쓰면 이럴 수 있어요. 잠시 뒤 다시 시도하거나 모바일 데이터로 전환해 주세요.')
   throw Error(errors[code]||(action==='signInWithPassword'?'이메일과 삼육동행 비밀번호를 확인하세요.':'요청을 처리하지 못했습니다. 잠시 후 다시 시도하거나 운영자에게 문의하세요.'))
  }
  return j
@@ -81,7 +84,9 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  const [queuedUntil,setQueuedUntil]=useState(0)
  const queueSeconds=useRemaining(queuedUntil)
  const pending=useRef<AbortController|null>(null)
+ const guard=useMailGuard()
  useEffect(()=>()=>pending.current?.abort(),[])
+ useEffect(()=>{if(mode==='signup'&&!open)pending.current?.abort()},[mode,open])
  const alumni=mode==='signup'&&kind==='alumni'
  const {typed,address,school,offerPilot,usePilot,useCode}=mailChoice(email,mode,pilot,preferResend)
  // A Resend limit must not block the separate Firebase route or another address.
@@ -112,7 +117,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   if(usePilot){
    try{
     const result=pilot==='school'&&useCode
-     ?await requestSchoolCode(request,signal,setQueuedUntil)
+     ?await requestSchoolCode(request,signal,setQueuedUntil,guard.verify)
      :await requestPilot(request)
     if(useCode){
      if(typeof result.challengeId!=='string'||!result.challengeId)throw Error('발송 방식이 바뀌었어요. 새로고침 후 다시 시도해 주세요.')
@@ -122,6 +127,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     }
     if(result.challengeId)throw Error('발송 방식이 바뀌었어요. 새로고침 후 다시 시도해 주세요.')
    }catch(e){
+    if(signal.aborted||e instanceof MailNotSentError)throw e
     // An upstream rejection can arrive after the old code was retired.
     if(e instanceof MailRequestError&&e.status===429){setChallenge(null);pause(e.retryAt)}
     else {setChallenge(null);pause()}
@@ -217,7 +223,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   <p>운영자가 가입 접수를 열면 이 화면에서 재학생과 동문 모두 가입할 수 있어요. 이미 가입했다면 로그인하세요.</p>
   <a className="btn main" href="#login">로그인하기</a>
  </div>
- return <fieldset disabled={busy} className="stack">
+ return <><fieldset disabled={busy} className="stack">
   {challenge?<AccountCode key={challenge.id} challenge={challenge} address={address} cooldown={seconds} confirmWait={confirmWait}
    onConfirm={code=>handle(()=>confirmNumber(code))} onResend={()=>handle(signal=>send(challenge.request,signal))}
    onLink={()=>chooseDelivery(false)}
@@ -267,7 +273,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   </form>
   {mode==='login'&&<div className="join-row"><span>계정이 없으신가요?</span><a className="btn soft" href="#verify">회원가입</a></div>}
   {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
-  {busy&&<p role="status">{queueSeconds
+  {busy&&!guard.panel&&<p role="status">{queueSeconds
    ?'인증번호 요청이 몰리고 있어요. 이 화면에서 기다리면 '+queueSeconds+'초 후 자동으로 다시 요청해요.'
    :queuedUntil?'인증번호를 다시 요청하고 있어요…':'처리 중입니다…'}</p>}
   {error&&<p role="alert" className="error">{error}</p>}{mode!=='reset'&&message&&<p role="status" className="success">{message}</p>}
@@ -276,6 +282,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
   </details>}
  </fieldset>
+ {guard.panel}</>
 }
 function GuestEntry(){
  return <section className="box stack guest-entry" aria-labelledby="guest-title">

@@ -259,7 +259,7 @@ async function exercise(local, signupKind) {
     const count=outboundCount
     const tomorrow = Math.ceil(Date.now()/86400000)*86400000
     await db.prepare('DELETE FROM auth_mail_quota WHERE expires<>?').bind(tomorrow).run()
-    assert.equal(await db.prepare('SELECT count(*) n FROM auth_mail_quota').first('n'),2)
+    assert.equal(await db.prepare("SELECT count(*) n FROM auth_mail_quota WHERE bucket NOT GLOB 'stat:*' AND bucket NOT GLOB 'last5:*'").first('n'),3)
     // Derive the aggregate test bucket without touching the per-address counter.
     const {hkdfSync,createHmac} = require('node:crypto')
     const digestKey=hkdfSync('sha256',Buffer.from(mailKey,'hex'),'samyook-mail-v1','digest',32)
