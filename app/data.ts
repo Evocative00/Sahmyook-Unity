@@ -27,7 +27,7 @@ export type MemberKind='student'|'alumni'
 export type Evidence={id:string;kind:MemberKind;state:'pending'|'approved'|'alumni'|'rejected';updated:number;note:string;hint:string;cleanup?:boolean}
 // Change this only when the enrollment upload format becomes incompatible.
 export const enrollmentFormat='suwings-v1'
-export type EnrollmentState={state:'none'|Evidence['state'];format?:string;kind?:MemberKind;note?:string;queue?:Evidence[]}
+export type EnrollmentState={state:'none'|Evidence['state'];format?:string;kind?:MemberKind;note?:string;queue?:Evidence[];approvedStudents?:number;approvedAlumni?:number}
 export const phases={pre:'사전 인증',event:'총회 당일',return:'귀가 동행',settle:'후원·정산',closed:'행사 종료'} as const
 export type Phase=keyof typeof phases
 export type RideNotice={id:string;ref:string;kind:'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder';role:'student'|'donor';amount:number;at:number;read:boolean}

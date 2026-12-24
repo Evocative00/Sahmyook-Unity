@@ -48,6 +48,40 @@
 }
 .ops-time.ops-due {background: #fff3e0; color: var(--warn)}
 .ops-time p {flex-basis: 100%; color: inherit}
+.op-alert-settings {max-width: 830px; margin: 16px auto 0; padding-block: 8px}
+.toast.op-toast {top: 12px; bottom: auto; z-index: 55; max-height: 40vh; overflow: auto}
+.op-home ~ .op-alert-settings {max-width: none}
+.op-alert-settings > summary {min-height: 44px; padding-block: 10px}
+.op-alert-settings > .box {padding: 12px 0}
+.op-settings .switch b {font-size: .91rem; font-weight: 600; color: var(--muted)}
+.op-settings .switch:has(:checked) {background: var(--mint)}
+.op-settings .switch:has(:checked) b {color: var(--green)}
+.op-missing {display: flex; align-items: center; gap: 8px; color: #087550; font-weight: 600; font-size: .94rem}
+.op-missing[data-incomplete=true] {color: var(--warn)}
+.op-save {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+  color: var(--body);
+  font-size: .95rem;
+  font-weight: 600;
+}
+.op-save .btn {flex-shrink: 0}
+.op-save .btn:disabled, .op-narrow .btn:disabled {cursor: not-allowed}
+.op-settings .op-publish {padding-block: 12px}
+.op-settings .op-publish > summary {padding-block: 12px}
+.op-publish > div {padding: 12px 0}
+.op-blockers {display: grid; justify-items: start; background: var(--light); border-radius: 12px; padding: 16px}
+.op-blockers h3 {margin-bottom: 8px}
+@media(max-width: 540px) {
+  .op-save {flex-direction: column; font-size: .87rem; padding: 10px}
+  .op-save .btn {width: 100%; min-height: 44px}
+}
 @media (max-width: 660px) {
   .ops-filters {grid-template-columns: repeat(2,minmax(0,1fr))}
   .ops-filters button {padding: 11px}

@@ -6,7 +6,9 @@ import {resendNotice,type Dashboard,type MailState,type MemberKind} from './data
 import {Enrollment,joining} from './Enrollment'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
 import {AccountCode,ChangePassword,MailRequestError,requestPilot,useRemaining,waitLabel,type MailChallenge,type PilotRequest} from './AccountCode'
+import {participantUrl} from './site.mjs'
 import './login.css'
+import './member-admin.css'
 
 type Props={data:Dashboard;run:Run}
 export function MailLink({data:d}:{data:Dashboard}){
@@ -289,37 +291,47 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
 }
 
 export function MailManager({data:d,run}:Props){
- const m=d.mail.manager
+ const {manager:m,open}=d.mail
  if(!m)return null
- function save(e:FormEvent<HTMLFormElement>){
+ const base=participantUrl()
+ const count=(n?:number)=>n===undefined?'—':n.toLocaleString('ko-KR')+'명'
+ const save=(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault()
+  if(m.connected&&!confirm('연결 설정을 저장하면 사전 인증이 닫힙니다. 키가 바뀌면 기존 회원도 다시 로그인해야 합니다. 계속할까요?'))return
   const f=e.currentTarget,apiKey=new FormData(f).get('apiKey')
-  run('mailConnect',{apiKey,rev:m!.rev},'프로젝트를 확인했습니다. 준비되면 사전 인증을 열어 주세요.').then(ok=>{if(ok)f.reset()})
+  run('mailConnect',{apiKey,rev:m.rev},'프로젝트를 확인했습니다. 준비되면 사전 인증을 열어 주세요.').then(ok=>{if(ok)f.reset()})
  }
- return <div className="stack">
-  <section className="box stack">
-   <div className="row"><h2>Firebase 이메일 인증</h2><span className={'tag '+(d.mail.open?'':'off')}>{d.mail.open?'접수 중':m.connected?'연결됨 · 닫힘':m.preset?'기본 키 준비됨':'연결 대기'}</span></div>
-   <div className="bank">이메일 확인 완료 · 재학생과 동문 <b>{m.total}명</b></div>
-   {m.legacy&&<Note>이전 발송 설정은 비활성 상태입니다. Firebase를 연결하거나 기존 설정을 삭제해 주세요.</Note>}
-   {m.preset&&<><p>서버에 등록된 Firebase 웹 API 키를 사용할 수 있습니다. 연결할 프로젝트를 확인한 뒤 사전 인증을 엽니다.</p>
-    <button className="btn main" onClick={()=>run('mailToggle',{rev:m.rev,open:true},'기본 프로젝트에 연결하고 사전 인증을 열었습니다.')}>기본 연결 확인 후 사전 인증 열기</button></>}
-   {m.connected&&<><p>연결된 프로젝트　{m.project}</p>
-    <button className={'btn '+(d.mail.open?'soft':'main')} onClick={()=>run('mailToggle',{rev:m.rev,open:!d.mail.open},d.mail.open?'새 메일 인증을 닫았습니다.':'사전 인증을 열었습니다.')}>{d.mail.open?'사전 인증 닫기':'사전 인증 열기'}</button></>}
-   <Note>사전 인증을 닫으면 새 가입과 증빙 제출이 중단됩니다. 기존 회원은 로그인과 비밀번호 재설정을 이용할 수 있습니다. 프로젝트 연결을 해제하면 기존 회원의 로그인도 중단됩니다. 회원 내역과 비회원 조회키 내역은 별도로 관리됩니다. 행사 마감 후 Firebase 계정 보관 여부도 확인하세요.</Note>
-   <div className="pair"><a className="link" href="/#verify" target="_blank" rel="noreferrer">학생용 인증 화면 보기</a>
-   <a className="link" href="/#login" target="_blank" rel="noreferrer">기존 회원 로그인 보기</a></div>
-  </section>
-  <section className="box stack">
-   <h2>{m.connected?'Firebase 프로젝트 변경':'Firebase 연결하기'}</h2>
-   <p>1. <a className="mail-doc" href="https://console.firebase.google.com/" target="_blank" rel="noreferrer">Firebase 콘솔</a>에서 행사 전용 프로젝트와 웹 앱을 만들고, Authentication → Sign-in method에서 이메일/비밀번호를 켜세요.</p>
-   <p>2. 학생에게 가입 화면에서 메일의 인증번호를 입력하거나 메일의 인증 링크를 열고 돌아오도록 안내하세요. 독립 배포 시 Firebase 이메일 작업 URL도 확인하세요.</p>
-   <p>3. 프로젝트 설정에서 웹 앱의 <b>apiKey</b> 값만 입력하세요. 연결한 키는 회원 로그인에 사용되며 브라우저에 공개됩니다. 서비스 계정이나 비공개 키는 절대 입력하지 마세요.</p>
-   <form onSubmit={save} className="stack" autoComplete="off">
-    <Field label="Firebase 웹 API 키"><input name="apiKey" autoComplete="off" spellCheck={false} placeholder="웹 앱 구성의 apiKey" required maxLength={60}/></Field>
-    <button className="btn main"><KeyRound/>프로젝트 확인 후 연결</button>
-   </form>
-   <p className="small">연결 시 이메일을 발송하지 않습니다. 연결 후 사전 인증을 열고 본인 학교 메일로 먼저 확인하세요. 다른 프로젝트로 변경하면 접수가 닫힙니다.</p>
-   {(m.connected||m.legacy)&&<button className="link danger" onClick={()=>{if(confirm('이 사이트의 연결 설정을 삭제하고 사전 인증을 닫을까요? Firebase 계정과 완료된 인증은 유지됩니다.'))run('mailDisconnect',{rev:m.rev},'연결 설정을 삭제했습니다.')}}>연결 설정 삭제</button>}
-  </section>
- </div>
+ return <section className="box stack member-admin">
+  <div className="row"><h2>회원가입과 사전 인증</h2><span className={'tag '+(open?'':'off')}>{open?'접수 중':m.connected||m.preset?'접수 닫힘':'연결 필요'}</span></div>
+  <dl>
+   <div><dt><MailCheck size={18} aria-hidden="true"/>이메일 확인</dt><dd>{count(m.total)}</dd></div>
+   <div><dt><ShieldCheck size={18} aria-hidden="true"/>재학 인증</dt><dd>{count(d.enrollment.approvedStudents)}</dd></div>
+   <div><dt><GraduationCap size={18} aria-hidden="true"/>동문 인증</dt><dd>{count(d.enrollment.approvedAlumni)}</dd></div>
+  </dl>
+  <p className="small">이메일 확인 인원에는 재학생과 동문이 모두 포함됩니다. 학교 메일 확인 후 수윙스에서 학번이 일치하고 학적상태가 ‘재학’이면 자동 승인합니다.</p>
+  {m.legacy&&<Note>이전 발송 설정은 비활성 상태입니다. Firebase를 연결하거나 기존 설정을 삭제해 주세요.</Note>}
+  {m.preset&&<button type="button" className="btn main" onClick={()=>run('mailToggle',{rev:m.rev,open:true},'기본 프로젝트에 연결하고 사전 인증을 열었습니다.')}>기본 프로젝트 연결 후 사전 인증 열기</button>}
+  {m.connected&&<div className="row member-access">
+   <p className="small">접수를 닫으면 새 가입과 인증 제출이 중단됩니다. 기존 회원은 계속 로그인하고 비밀번호를 재설정할 수 있습니다.</p>
+   <button type="button" className={'btn '+(open?'soft':'main')} onClick={()=>{
+    if(open&&!confirm('회원가입과 사전 인증 접수를 닫을까요? 기존 회원은 계속 로그인할 수 있습니다.'))return
+    run('mailToggle',{rev:m.rev,open:!open},open?'사전 인증을 닫았습니다.':'사전 인증을 열었습니다.')
+   }}>{open?'사전 인증 닫기':'사전 인증 열기'}</button>
+  </div>}
+  <div className="links">
+   <a className="link" href={base+'#verify'} target="_blank" rel="noreferrer">가입·인증 화면 보기</a>
+   <a className="link" href={base+'#login'} target="_blank" rel="noreferrer">로그인 화면 보기</a>
+  </div>
+  <details key={m.rev} open={!m.connected&&!m.preset}>
+   <summary>{m.connected?'Firebase 연결 설정':'Firebase 직접 연결하기'}{m.connected&&<span className="small">{m.project}</span>}</summary>
+   <div className="stack">
+    <p className="small"><a className="mail-doc" href="https://console.firebase.google.com/" target="_blank" rel="noreferrer">Firebase 콘솔</a>에서 이메일·비밀번호 로그인을 활성화한 뒤 웹 앱의 공개 <b>apiKey</b>만 입력하세요. 서비스 계정과 비공개 키는 입력하지 마세요.</p>
+    <form onSubmit={save} className="stack" autoComplete="off">
+     <Field label="Firebase 웹 API 키"><input name="apiKey" autoComplete="off" spellCheck={false} placeholder="웹 앱 구성의 apiKey" required maxLength={60}/></Field>
+     <button type="submit" className="btn main"><KeyRound aria-hidden="true"/>프로젝트 확인 후 연결</button>
+    </form>
+    {(m.connected||m.legacy)&&<button type="button" className="link danger" onClick={()=>{if(confirm('연결을 해제하면 회원가입과 기존 회원 로그인이 모두 중단됩니다. Firebase 계정과 완료된 인증은 유지됩니다. 연결을 해제할까요?'))run('mailDisconnect',{rev:m.rev},'연결 설정을 삭제했습니다.')}}>연결 해제</button>}
+   </div>
+  </details>
+ </section>
 }

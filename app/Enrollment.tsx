@@ -164,8 +164,14 @@ export function Enrollment({data:d,run}:Props){
 
 export function EnrollmentReview({data,run}:Props){
  const rows=data.enrollment.queue||[]
- return <div className="stack"><h2>재학·졸업 증빙 검토 {rows.filter(x=>x.state==='pending').length}건</h2>
- {!rows.length&&<div className="box">확인할 증빙이 없습니다.</div>}
+ if(!rows.length)return null
+ const pending=rows.filter(r=>r.state==='pending').length
+ const cleanup=rows.length-pending
+ return <section className="stack">
+ <div className="row">
+  <h2>직접 확인할 인증 내역</h2>
+  <span className="tag pending">{[pending&&'확인 대기 '+pending+'건',cleanup&&'사진 삭제 재시도 '+cleanup+'건'].filter(Boolean).join(' · ')}</span>
+ </div>
  {rows.map(r=>{
   const alumni=r.kind==='alumni',suwings=!alumni&&r.hint==='suwings'
   return <div className="box stack" key={r.id}>
@@ -194,7 +200,7 @@ export function EnrollmentReview({data,run}:Props){
     <form className="stack" method="post" onSubmit={e=>{e.preventDefault();if(confirm('증빙을 삭제하고 다시 제출하도록 안내할까요?'))run('enrollReject',{id:r.id,note:new FormData(e.currentTarget).get('note')},'보완을 요청했습니다.')}}>
      <Field label="보완 요청 사유"><input name="note" maxLength={120} required placeholder="개인정보를 제외하고 작성하세요"/></Field><button className="btn soft">재제출 요청</button>
     </form>
-   </>:<button className="btn soft" onClick={()=>run('enrollClean',{id:r.id},'증빙을 삭제했습니다.')}>증빙 삭제 재시도</button>}
+   </>:<button type="button" className="btn soft" onClick={()=>run('enrollClean',{id:r.id},'증빙을 삭제했습니다.')}>증빙 삭제 재시도</button>}
   </div>
- })}</div>
+ })}</section>
 }

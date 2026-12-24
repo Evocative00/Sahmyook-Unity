@@ -4,7 +4,7 @@ import {mailState} from './mail-server'
 import {ProofUpload,deleteProofs} from './proof-store'
 import {inspectSuwings} from './suwings-ocr'
 import {decodeSuwings,suwingsPng} from './suwings-png'
-import {wingsHints,eligibleStudent} from './eligibility-server'
+import {wingsHints,eligibleStudent,eligibleAccounts} from './eligibility-server'
 const q=(s:string,...args:unknown[])=>env.DB!.prepare(s).bind(...args)
 const str=(x:unknown)=>typeof x==='string'?x.trim():''
 const json=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:error?status:200,headers:{'Cache-Control':'no-store'}})
@@ -20,7 +20,17 @@ async function fingerprint(no:string,kind:MemberKind){
 export async function enrollmentState(user:string|null,admin:boolean):Promise<EnrollmentState>{
  const my=user?await q("SELECT state,note,kind FROM enrollments WHERE student=? AND (state<>'approved' OR "+eligibleStudent('?')+")",user,user).first<EnrollmentState>():null
  const data:EnrollmentState={...(my||{state:'none'}),format:enrollmentFormat}
- if(admin)data.queue=(await q("SELECT id,state,updated,hint,note,kind FROM enrollments WHERE image IS NOT NULL ORDER BY updated").all<Evidence>()).results
+ if(admin){
+  // Use the same eligibility criteria as applications. Never list approved members.
+  const [images,counts]=await env.DB!.batch<Record<string,unknown>>([
+   q("SELECT id,state,updated,hint,note,kind FROM enrollments WHERE image IS NOT NULL ORDER BY updated"),
+   q(`SELECT (SELECT COUNT(*) FROM (${eligibleAccounts})) students,
+      (SELECT COUNT(*) FROM enrollments WHERE kind='alumni' AND state='alumni') alumni`)
+  ])
+  data.queue=images.results as unknown as Evidence[]
+  data.approvedStudents=Number(counts.results[0].students)
+  data.approvedAlumni=Number(counts.results[0].alumni)
+ }
  return data
 }
 async function submitAlumni(b:Record<string,unknown>,user:string,now:number,notifyPending:()=>Promise<void>){
