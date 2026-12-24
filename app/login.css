@@ -7,6 +7,17 @@
 .kind-picker button[aria-pressed=true]{border-color:var(--primary);background:var(--mint)}
 .kind-picker button[aria-pressed=true] svg{color:var(--primary)}
 .kind-picker button[aria-pressed=true]::after{border:7px solid var(--primary);background:white}
+.mail-actions:has(.signup-link){gap:10px}
+.mail-actions .signup-link{background:var(--mint);color:var(--green);border-radius:16px;font-size:1.0625rem;min-height:56px}
+.mail-actions .signup-link:is(:hover,:active){background:#d7eaff}
+.mail-actions .signup-link+.link{align-self:center;font-size:.9375rem;font-weight:500;color:var(--body)}
+@media(max-width:740px) and (max-height:730px){
+ main .box.verify:has(.login-form){padding-top:10px}
+ .verify .login-form{gap:12px}
+ .login-form>h2{display:none}
+ .login-form .field{gap:5px}
+ .login-form .mail-actions .btn{min-height:48px}
+}
 .join-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;border-top:1px solid var(--line)}
 .join-row .btn{flex:none;min-width:9rem}
 .guest-entry .link{justify-self:start;align-self:flex-start}
