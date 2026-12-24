@@ -24,6 +24,13 @@ nav{margin-left:auto;gap:clamp(16px,3vw,35px);font-size:.9375rem;font-weight:600
 nav a,.links a{padding:9px 0}nav a{color:var(--body)}nav a:hover,nav a[aria-current],.links a:hover{color:var(--ink)}nav a[aria-current]{font-weight:700}
 .personal,.refresh{gap:6px;font-size:.9375rem;font-weight:600;padding:9px 15px;border-radius:12px;background:var(--light);margin-left:12px}.personal svg,.refresh svg,.success svg{width:18px;height:18px}.personal i{border-radius:50%;background:var(--primary);width:7px;height:7px}
 .hamburger{display:none}main{min-height:68vh;padding:32px 0 70px}
+@media(min-width:741px){
+ .public-header .bar{position:relative}
+ .public-header .all-menu{display:flex;flex:none;justify-content:center;width:44px;height:44px}
+ .bar nav.shown{display:flex;position:absolute;right:0;top:100%;width:240px;max-height:calc(100dvh - var(--header-clearance));overflow-y:auto;overscroll-behavior:contain;flex-direction:column;align-items:stretch;gap:4px;padding:10px;background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px #17365a16}
+ .bar nav.shown a{flex:none;min-height:44px;padding:10px 14px;border-radius:10px}
+ .bar nav.shown a:is(:hover,[aria-current]){background:var(--light)}
+}
 .btn{display:inline-flex;font-weight:600;min-height:50px;padding:12px 20px;justify-content:center;gap:9px;line-height:1.38;border-radius:12px;transition:transform .12s}
 .stack>.btn.main,.fare-submit>.btn,.donate-form>.btn{min-height:56px;border-radius:16px;font-size:1.0625rem}
 .btn svg{width:21px;height:21px}.btn:not(:disabled):active{transform:scale(.98)}

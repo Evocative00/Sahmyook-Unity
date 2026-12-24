@@ -264,7 +264,7 @@ async function exercise(withBindings) {
       assert.equal(body, '', label)
     } else {
       assert.match(body, /삼육동행/, label)
-      assert.match(body, /<header>[\s\S]*?href="tel:112"[\s\S]*?<\/header>/, label + ' 긴급 전화 링크')
+      assert.doesNotMatch(body, /href="tel:112"/, label + ' 인증 화면에는 긴급 전화 링크를 표시하지 않음')
       assert(body.includes(key), label + ' 연결된 Firebase 웹 키 누락')
       await checkBrowser(body, csp, url, label)
     }
