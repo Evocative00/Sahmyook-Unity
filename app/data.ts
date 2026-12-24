@@ -1,4 +1,5 @@
 import type {ReviewReason} from './suwings-reasons'
+import type {FeedbackCount} from './enrollment-feedback'
 export type Config = {urgent:string;urgentId:string;responseMinutes:number;name:string; place:string; date:string; contact:string; cap:number; accepting:number; funding:number; rev:number; notice:string;requireCode:number;kakao:string;stage:string}
 export const defaults:Config = {urgent:'',urgentId:'',responseMinutes:30,name:"삼육대학교 학생총회", date:"",place:"",cap:0,contact:"", accepting:0,funding:0,rev:0,notice:"",requireCode:1,kakao:"",stage:'pre'};
 export type TripSlot={region?:string;opensAt?:number|null;closesAt?:number|null;occupancy?:number;fullTeams?:number;confirmedTeams?:number;id:string;destination:string;departure:number;state:'open'|'paused';meeting?:string;sign?:string}
@@ -34,10 +35,13 @@ export type MemberKind='student'|'alumni'
 export type Evidence={id:string;kind:MemberKind;state:'pending'|'approved'|'alumni'|'rejected';updated:number;note:string;hint:string;cleanup?:boolean;reason?:ReviewReason}
 // Change this only when the enrollment upload format becomes incompatible.
 export const enrollmentFormat='suwings-v1'
+// An older Worker must reject a manually selected card, never auto-approve it.
+export const selectedFormat='suwings-selected-v1'
 export type MemberBreakdown={
  automatic:number;manual:number;unsubmitted:number;studentPending:number;alumniPending:number;rejected:number;legacy:number
 }
 export type EnrollmentState={
+ feedback?:FeedbackCount[]
  state:'none'|Evidence['state'];format?:string;kind?:MemberKind;note?:string
  queue?:Evidence[];approvedStudents?:number;approvedAlumni?:number
  breakdown?:MemberBreakdown;reviewReasons?:Partial<Record<ReviewReason,number>>

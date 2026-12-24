@@ -1,11 +1,22 @@
 .suwings-guide,.suwings-private{display:flex;align-items:center;gap:16px}
 .suwings-guide{border-radius:12px;padding:16px 18px;background:#eff6ff;color:#153964}
 .suwings-guide p{margin-top:5px;font-size:.9375rem;color:#3e5976}
-.suwings-sample{display:grid;grid-template-columns:auto auto;gap:2px;flex-shrink:0;border:2px solid #fff;background:#fff;box-shadow:0 2px 6px #15396414;font-size:.8125rem;line-height:1.4}
-.suwings-sample span,.suwings-sample b{padding:6px 8px}
+.suwings-sample{display:grid;grid-template-columns:auto 1fr 12px;gap:1px;flex-shrink:0;min-width:185px;border:2px solid #fff;border-top:3px solid #15548e;background:#fff;box-shadow:0 2px 6px #15396414;font-size:.8125rem;line-height:1.4}
+.suwings-sample div{display:contents}
+.suwings-sample span,.suwings-sample b{padding:4px 7px}
+.suwings-sample div span,.suwings-sample div b{padding:1px 7px;font-size:.6875rem;color:#43607f;background:#e2ecf5}
+.suwings-sample div b{background:#f6f8fb}
+.suwings-sample i{background:#d2e1f1}
+.suwings-sample>span{border-left:3px solid #0068cb}
 .suwings-sample span{background:#cddff0;color:#174776;font-weight:700}
 .suwings-sample b{text-align:center;background:#f7f9fa;color:#202d3e}
-@media(max-width:560px){.suwings-guide{flex-direction:column;align-items:stretch}.suwings-sample{grid-template-columns:1fr 1.35fr}}
+@media(max-width:560px){.suwings-guide{flex-direction:column;align-items:stretch}.suwings-sample{grid-template-columns:1fr 1.25fr 15px}}
+.su-diagnostic{border-top:1px solid var(--line);padding-top:14px}
+.su-report{margin-top:-10px;font-size:.9375rem}
+.su-report>button{display:inline-flex;color:var(--green);gap:7px;align-items:center;min-height:44px;font-weight:700}
+.su-report>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px}
+.su-report select{padding:8px;min-width:0;font-size:1rem}
+.su-report .btn{padding-inline:12px;font-size:.9375rem}
 .upload.suwings-upload{padding:21px 12px;font-weight:700;cursor:pointer;color:var(--green);border-color:#82a3c9;background:#fbfdff}
 .upload.suwings-replace{min-height:44px;background:none;padding:8px;color:var(--green)}
 .suwings-advice{padding:14px 16px;border-radius:12px;background:#fff6e8;color:var(--warn)}

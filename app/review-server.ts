@@ -1,8 +1,9 @@
 import {env} from 'cloudflare:workers'
-import {enrollmentFormat,type Evidence,type EnrollmentState,type MemberKind} from './data'
+import {enrollmentFormat,selectedFormat,type Evidence,type EnrollmentState,type MemberKind} from './data'
 import {mailState} from './mail-server'
 import {ProofUpload,deleteProofs} from './proof-store'
 import {inspectSuwings} from './suwings-ocr'
+import {hasReviewCells} from './suwings-manual'
 import {decodeSuwings,suwingsPng} from './suwings-png'
 import {wingsHints,eligibleStudent,eligibleAccountWhere} from './eligibility-server'
 import {isReviewReason} from './suwings-reasons'
@@ -88,7 +89,8 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   if(kind==='alumni')return submitAlumni(b,user,now,notifyPending)
   // Older tabs post an entire JPEG. Never persist, forward or attempt to
   // recognize that file. The first two-cell client did not send a version.
-  if('image' in b||('format' in b&&b.format!==enrollmentFormat))
+  const selected=b.manualSelection===true
+  if('image' in b||(selected?b.format!==selectedFormat:'format' in b&&b.format!==enrollmentFormat))
    return json('이전 인증 화면입니다. 브라우저에서 이 탭을 새로고침(F5)한 뒤 ‘수윙스 캡처 선택’을 눌러 주세요.')
   if(b.consent!==true||typeof b.number!=='string'||!/^\d{10}$/.test(b.number))
    return json('학번 10자리와 수윙스 인증 동의를 확인해 주세요.')
@@ -96,11 +98,14 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   if(!pixels)return json('학번과 학적상태 두 칸을 받지 못했어요. ‘다시 선택’을 눌러 수윙스 원본 캡처를 선택해 주세요.')
   // Never accept a browser-supplied hint, OCR result or approval flag.
   const reading=inspectSuwings(pixels)
-  if(reading.state==='invalid')return json('수윙스 학적정보조회에서 학번과 학적상태가 보이도록 다시 캡처해 주세요.')
+  if(selected&&(b.cellsOnly!==true||!hasReviewCells(pixels)))
+   return json('학번과 학적상태의 항목명과 값만 보이도록 범위를 다시 지정해 주세요.')
+  if(!selected&&reading.state==='invalid')return json('수윙스 학적정보조회에서 학번과 학적상태가 보이도록 다시 캡처해 주세요.')
   if(reading.state==='ineligible')return json('수윙스 학적상태가 ‘재학’인 학생만 지원받을 수 있습니다.',403)
   if(reading.number&&reading.number!==b.number)return json('수윙스에 표시된 학번과 입력한 학번이 다릅니다. 학번을 확인해 주세요.')
-  const approved=reading.state==='approved'&&reading.number===b.number
-  if(!approved&&reading.state!=='review')return json('수윙스 학적정보조회 화면을 다시 캡처해 주세요.')
+  // A manual selection can only request review, even if its OCR is perfect.
+  const approved=!selected&&reading.state==='approved'&&reading.number===b.number
+  if(!selected&&!approved&&reading.state!=='review')return json('수윙스 학적정보조회 화면을 다시 캡처해 주세요.')
   const numberKey=await fingerprint(b.number,kind)
   if(!numberKey)return json('학교 이메일 인증 설정을 확인해 주세요.',503)
   const state=approved?'approved':'pending',hint=approved?'suwings-auto':'suwings'
@@ -111,7 +116,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
    // arbitrates simultaneous automatic and manual approvals for one number.
    // The temporary review note is replaced on approval/rejection. Only a
    // fixed category count survives, with no student or submission identifier.
-   const reason=reading.state==='review'?reading.reason:''
+   const reason=selected?'position':reading.state==='review'?reading.reason:''
    const increment=reason?q(`INSERT INTO suwings_review_counts(reason,hits)
      SELECT ?,1 WHERE changes()=1 ON CONFLICT(reason) DO UPDATE SET hits=hits+1`,reason):undefined
    const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT ?,?,?,?,?,?,?,?,'student' FROM student_mail WHERE student=? AND account IS NOT NULL AND school=1 AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+

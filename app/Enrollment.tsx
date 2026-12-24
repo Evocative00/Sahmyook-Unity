@@ -1,9 +1,11 @@
 'use client'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {ChevronDown,ImagePlus,LockKeyhole,ShieldCheck,Upload} from 'lucide-react'
-import {enrollmentFormat,type Dashboard,type MemberKind} from './data'
+import {ChevronDown,ImagePlus,LockKeyhole,ShieldCheck,Upload,ScanLine,MessageSquareWarning} from 'lucide-react'
+import {enrollmentFormat,selectedFormat,type Dashboard,type MemberKind} from './data'
 import {Field,Agree,Note,photo,time,type Run} from './Ride'
-import {prepareSuwings} from './suwings-crop'
+import {CaptureIssue,prepareManual,prepareSuwings} from './suwings-crop'
+import {SuwingsSelect} from './SuwingsSelect'
+import {failureLabels,sendEnrollmentFeedback,type FailureReason} from './enrollment-feedback'
 import {reasonLabels,retakeTips} from './suwings-reasons'
 import './suwings.css'
 
@@ -16,12 +18,35 @@ function CaptureGuide(){
  return <div className="suwings-guide">
   <div>
    <strong>SU-WINGs → 학적정보조회 → 학적기본</strong>
-   <p>왼쪽 표의 파란 윗선과 ‘학번’부터 ‘학적상태’까지 7줄을 한 화면에 담으세요. 옆의 ‘학적변동상태’는 판정에 쓰지 않아요.</p>
+   <p>파란 윗선과 ‘학번’부터 ‘학적상태’까지 왼쪽 표 7줄, 오른쪽 칸 일부를 함께 담아 주세요. 원본을 선택하면 표시한 두 줄만 잘라요.</p>
   </div>
   <div className="suwings-sample" aria-hidden="true">
-   <span>학번</span><b>20••••••••</b>
-   <span>학적상태</span><b>재학</b>
+   <span>학번</span><b>20••••••••</b><i/>
+   {['성명','대학','증명서조직명','Year','현재학기수'].map(label=><div key={label}><span>{label}</span><b/><i/></div>)}
+   <span>학적상태</span><b>재학</b><i/>
   </div>
+ </div>
+}
+
+function ReportIssue({reason}:{reason:FailureReason}){
+ const [open,toggle]=useState(false)
+ const [type,choose]=useState<FailureReason>(reason)
+ const [state,set]=useState<'idle'|'sending'|'sent'|'failed'>('idle')
+ async function report(){
+  if(state==='sending'||state==='sent')return
+  set('sending')
+  set(await sendEnrollmentFeedback(type,true)?'sent':'failed')
+ }
+ return <div className="su-report">
+  <button type="button" aria-expanded={open} onClick={()=>toggle(!open)}><MessageSquareWarning aria-hidden="true" size={17}/>인증 오류 신고</button>
+  {open&&(state==='sent'?<p role="status">신고를 접수했어요. 재학 인증이나 검토 요청은 따로 제출해 주세요.</p>:<>
+   <p>어디서 막혔나요? 선택한 유형만 집계해요. 사진이나 학번은 보내지 않아요.</p>
+   <div><select aria-label="신고할 오류 유형" value={type} disabled={state==='sending'} onChange={e=>choose(e.target.value as FailureReason)}>
+    {(Object.keys(failureLabels) as FailureReason[]).map(key=><option key={key} value={key}>{failureLabels[key]}</option>)}
+   </select>
+   <button className="btn soft" type="button" disabled={state==='sending'} onClick={report}>{state==='sending'?'보내는 중…':'신고 보내기'}</button></div>
+   {state==='failed'&&<p role="alert">신고를 보내지 못했어요. 잠시 후 다시 시도해 주세요. 인증은 계속할 수 있어요.</p>}
+  </>)}
  </div>
 }
 
@@ -30,6 +55,10 @@ function SuwingsForm({run}:{run:Run}){
  const [number,setNumber]=useState(''),[error,setError]=useState('')
  const [busy,setBusy]=useState<'reading'|'sending'|null>(null)
  const [manual,setManual]=useState(false)
+ const [source,setSource]=useState<File|null>(null)
+ const [selecting,setSelecting]=useState(false)
+ const [failure,setFailure]=useState<FailureReason>('other')
+ const mismatchCounted=useRef(false)
  const [selection,setSelection]=useState(0)
  const review=capture?.state==='review'
  const mismatch=!!capture?.number&&number!==capture.number
@@ -38,8 +67,23 @@ function SuwingsForm({run}:{run:Run}){
  useEffect(()=>{if(capture)previewTitle.current?.focus()},[capture])
  useEffect(()=>{if(manual)numberField.current?.focus()},[manual])
 
+ function record(reason:FailureReason){
+  setFailure(reason)
+  void sendEnrollmentFeedback(reason,false)
+ }
  function clear(){
   setCapture(null);setNumber('');setError('');setManual(false)
+  setSource(null);setSelecting(false);setFailure('other');mismatchCounted.current=false
+ }
+ function selected(pixels:Uint8Array){
+  try{
+   const result=prepareManual(pixels)
+   setCapture(result);setNumber(result.number);setManual(true);setSelecting(false);setError('')
+   setSelection(n=>n+1);mismatchCounted.current=false
+  }catch(err){
+   setError(err instanceof Error?err.message:'범위를 다시 지정해 주세요.')
+   if(!(err instanceof CaptureIssue&&err.kind==='ineligible'))record('recognition')
+  }
  }
  async function read(file:File){
   if(busy)return
@@ -47,8 +91,12 @@ function SuwingsForm({run}:{run:Run}){
   try{
    const result=await prepareSuwings(file)
    setCapture(result);setNumber(result.number)
+   if(result.state==='review')record('recognition')
   }catch(err){
    setError(err instanceof Error?err.message:'화면을 읽을 수 없어요. 수윙스 학적정보조회를 다시 캡처해 주세요.')
+   const kind=err instanceof CaptureIssue?err.kind:'file'
+   if(kind==='layout'||kind==='recognition')setSource(file)
+   if(kind!=='ineligible')record(kind)
   }finally{setBusy(null)}
  }
  async function submit(e:FormEvent<HTMLFormElement>){
@@ -56,8 +104,10 @@ function SuwingsForm({run}:{run:Run}){
   if(busy||!capture||(review&&!manual)||mismatch||!/^\d{10}$/.test(number)||!new FormData(e.currentTarget).has('consent'))return
   setBusy('sending')
   try{
-   const result=await run('enroll',{kind:'student',number,suwings:capture.suwings,format:enrollmentFormat,consent:true},'수윙스 인증 요청을 접수했습니다.')
+   const result=await run('enroll',{kind:'student',number,suwings:capture.suwings,consent:true,
+    ...(capture.selected?{format:selectedFormat,manualSelection:true,cellsOnly:true}:{format:enrollmentFormat})},'수윙스 인증 요청을 접수했습니다.')
    if(result?.ok)clear()
+   else record('submit')
   }finally{setBusy(null)}
  }
 
@@ -73,7 +123,10 @@ function SuwingsForm({run}:{run:Run}){
  </label>
 
  return <form method="post" className="suwings-form stack" onSubmit={submit} aria-busy={!!busy}>
-  {!capture?<><div>
+  {selecting&&source?<div className="stack">
+   <SuwingsSelect file={source} onSelect={selected} onCancel={()=>{setSelecting(false);setError('')}}/>
+   {error&&<p role="alert" className="suwings-error">{error}</p>}
+  </div>:!capture?<><div>
    <h2>수윙스 학적 화면을 올려 주세요</h2>
    <p>휴대폰이나 PC에서 본인의 학적기본 탭을 캡처하세요. 글자가 작으면 화면을 확대한 뒤 캡처해도 돼요.</p>
   </div>
@@ -81,16 +134,16 @@ function SuwingsForm({run}:{run:Run}){
   {picker}
   {error&&<div role="alert" className="suwings-advice">
    <strong className="suwings-error">{error}</strong>
-   <p>표가 잘리거나 글자가 흐리면 수윙스에서 표의 크기를 조정해 다시 캡처하고, 기기에 저장된 원본을 선택해 주세요.</p>
   </div>}
+  {source&&<button type="button" className="btn soft" disabled={!!busy} onClick={()=>{setSelecting(true);setError('')}}><ScanLine size={18} aria-hidden="true"/>직접 범위 지정 후 검토 요청</button>}
   <p className="small suwings-private"><LockKeyhole size={16} aria-hidden="true"/>이 기기에서 학번과 학적상태 두 칸만 잘라요. 전체 화면은 전송하지 않아요.</p>
   <p className="small">학번 10자리와 학적상태 ‘재학’이 확인되면 자동 승인돼요. 글자를 읽기 어려운 경우에만 운영자가 검토해요. 휴학·졸업 등 다른 상태는 지원받을 수 없어요.</p>
   </>:<>
    <div className="row">
-    <h2 tabIndex={-1} ref={previewTitle}>{review?'자동으로 확인하기 어려워요':'보낼 부분을 확인하세요'}</h2>
+    <h2 tabIndex={-1} ref={previewTitle}>{capture.selected?'검토할 두 칸을 확인하세요':review?'자동으로 확인하기 어려워요':'보낼 부분을 확인하세요'}</h2>
     {!review&&picker}
    </div>
-   {review&&<div className="suwings-advice" role="status">
+   {capture.selected?<p>직접 고른 두 칸은 운영자가 확인해요. 다음 정보를 확인하고 아래 검토 요청을 보내 주세요.</p>:review&&<div className="suwings-advice" role="status">
     <strong>{capture.reason?reasonLabels[capture.reason]:'학번과 학적상태를 확인해 주세요'}</strong>
     <p>{capture.reason?retakeTips[capture.reason]:'수윙스 화면을 확대하고 왼쪽 표 7줄이 모두 보이도록 다시 캡처해 주세요.'}</p>
    </div>}
@@ -98,22 +151,29 @@ function SuwingsForm({run}:{run:Run}){
    <p className="small">학번과 학적상태 두 칸만 보여야 해요. 이름이나 생년월일이 보이면 다른 사진을 선택하세요.</p>
    {review&&<div className="suwings-actions">
     {picker}
-    <button type="button" className="btn soft" disabled={!!busy} aria-expanded={manual} onClick={()=>setManual(!manual)}>
+    {capture.selected?<button type="button" className="btn soft" disabled={!!busy} onClick={()=>{setSelecting(true);setCapture(null);setManual(false)}}>범위 다시 지정</button>:<button type="button" className="btn soft" disabled={!!busy} aria-expanded={manual} onClick={()=>setManual(!manual)}>
      이 사진으로 운영자 검토 요청 <ChevronDown aria-hidden="true"/>
-    </button>
+    </button>}
    </div>}
    {(!review||manual)&&<>
    <Field label="학번 10자리">
-    <input ref={numberField} type="text" name="number" pattern="[0-9]{10}" inputMode="numeric" autoComplete="off" required maxLength={10} value={number} placeholder="화면에 표시된 숫자 10자리" disabled={!!busy} onChange={e=>setNumber(e.target.value.replace(/\D/g,''))} aria-invalid={mismatch} aria-describedby="suwings-reading"/>
+    <input ref={numberField} type="text" name="number" pattern="[0-9]{10}" inputMode="numeric" autoComplete="off" required maxLength={10} value={number} placeholder="화면에 표시된 숫자 10자리" disabled={!!busy} onChange={e=>{
+     const next=e.target.value.replace(/\D/g,'')
+     setNumber(next)
+     if(next.length===10&&capture.number&&next!==capture.number&&!mismatchCounted.current){
+      mismatchCounted.current=true;record('mismatch')
+     }
+    }} aria-invalid={mismatch} aria-describedby="suwings-reading"/>
    </Field>
    <p id="suwings-reading" role="status" className={mismatch?'suwings-error':'small'}>
     {mismatch?'읽은 학번과 달라요. 수윙스 화면을 다시 확인해 주세요.':review?(capture.number?'미리보기와 학번이 같은지 확인해 주세요.':'미리보기에 보이는 학번을 입력해 주세요.'):'학적상태가 ‘재학’으로 읽혔어요. 학번이 맞는지 확인해 주세요. 제출 후 서버에서 다시 확인합니다.'}
    </p>
-   {review&&<p className="small">검토 요청 시 자동 판독이 어려웠던 사유만 익명으로 집계해요.</p>}
    <Agree key={selection}>미리보기 속 학번과 학적상태를 재학 확인 및 중복 방지에 사용하는 데 동의합니다. 자동 승인 시 이미지는 저장하지 않고, 수동 검토 시 처리가 끝나면 삭제합니다. 변환된 학번과 결과는 행사 마감 정리 때 삭제합니다.</Agree>
    <button type="submit" className="btn main" disabled={!!busy||mismatch}>{busy?'제출 중…':review?'운영자 검토 요청 보내기':'재학 인증하기'}</button>
    </>}
   </>}
+  <p className="small su-diagnostic">인증이 막히면 개선을 위해 실패 단계별 횟수를 집계해요. 필요하면 오류를 직접 신고해 주세요.</p>
+  <ReportIssue reason={failure} key={failure+'-'+selection}/>
  </form>
 }
 
