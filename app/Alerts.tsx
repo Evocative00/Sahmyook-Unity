@@ -1,16 +1,9 @@
 'use client'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {Bell,X} from 'lucide-react'
-import type {Dashboard,RecordView} from './data'
+import type {Dashboard} from './data'
+import {matchStatus} from './operations'
 import type {Run} from './Ride'
-
-export function matchStatus(r:RecordView,now:number){
- const remaining=r.state==='offered'&&r.expiresAt?Math.max(0,r.expiresAt-now):null
- const elapsed=Math.max(0,now-r.changed)
- const soon=remaining!==null&&remaining>0&&remaining<=5*60000
- const late=(r.state==='authorized'||r.state==='sent')&&elapsed>=30*60000
- return {remaining,elapsed,soon,late}
-}
 
 function activeEvents(d:Dashboard){
  const events=new Map<string,string>()
@@ -29,7 +22,7 @@ function activeEvents(d:Dashboard){
   if(!c.closed&&(c.studentAt||c.donorAt))events.set('answers:'+c.id+':'+c.studentAt+':'+c.donorAt,'신고 답변 도착')
  }
  for(const row of d.enrollment.queue||[]){
-  if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,'학생 인증 검토 요청')
+  if(row.state==='pending')events.set('review:'+row.id+':'+row.updated,row.kind==='alumni'?'동문 인증 요청':'자동 판독 불가')
  }
  for(const g of d.taxi.groups){
   if(g.confirmed)events.set('taxi:'+g.trip+':'+g.team,'택시 출발 확정')
@@ -37,12 +30,17 @@ function activeEvents(d:Dashboard){
  return events
 }
 
-export function Alerts({data,run}:{data:Dashboard;run:Run}){
+export function Alerts({data,run,showSettings}:{data:Dashboard;run:Run;showSettings:boolean}){
  const previous=useRef<{events:Map<string,string>;expired:number}|null>(null)
  const [notice,setNotice]=useState('')
  const [desktop,setDesktop]=useState(false)
  const [info,setInfo]=useState('')
  const [error,setError]=useState('')
+ useEffect(()=>{
+  if(!notice)return
+  const timer=setTimeout(()=>setNotice(''),8000)
+  return ()=>clearTimeout(timer)
+ },[notice])
  useEffect(()=>{
   if(!data.admin){previous.current=null;return}
   const before=previous.current
@@ -92,9 +90,9 @@ export function Alerts({data,run}:{data:Dashboard;run:Run}){
  }
  if(!data.admin)return null
  return <>
-  {notice&&<div role="status" className="toast" style={{top:14,bottom:'auto'}}><Bell size={20}/><span>{notice}</span>
+  {notice&&<div role="status" className="toast op-toast"><Bell size={20}/><span>{notice}</span>
    <button type="button" aria-label="운영 알림 닫기" onClick={()=>setNotice('')}><X/></button></div>}
-  <details style={{marginBottom:14}}>
+  {showSettings&&<details className="box op-alert-settings">
    <summary>운영 알림 설정　<span className="small" style={{display:'inline'}}>화면 알림 켜짐{desktop?' · 브라우저 켜짐':''}{data.alerts?' · Discord 연결됨':''}</span></summary>
    <div className="box stack" style={{marginTop:8}}>
     <h3>운영자 화면 알림</h3>
@@ -113,6 +111,6 @@ export function Alerts({data,run}:{data:Dashboard;run:Run}){
     </form>
     {data.alerts&&<button type="button" className="link danger" onClick={()=>{if(confirm('자동 발송을 중지하고 저장된 웹후크 주소를 삭제할까요?')){setError('');run('alertSave',{url:'',consent:true},'Discord 알림을 해제했습니다.')}}}>연결 해제 및 주소 삭제</button>}
    </div>
-  </details>
+  </details>}
  </>
 }

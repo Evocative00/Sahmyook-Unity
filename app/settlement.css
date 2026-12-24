@@ -1,6 +1,5 @@
 .inner.wide:has(.op-tabs){max-width:1020px}
-.wide .tabs.op-tabs{grid-template-columns:repeat(9,minmax(0,1fr));gap:0;border-bottom:1px solid var(--line)}
-.op-home .op-checks .link{padding:3px;min-height:40px;font-size:.93rem}
+.wide .tabs.op-tabs{grid-template-columns:repeat(8,minmax(0,1fr));gap:0;border-bottom:1px solid var(--line)}
 .proof-check,.proof-ack{background:#e8f3ff;border-radius:14px;padding:15px 18px}
 .proof-check.flagged{background:#fff3e0;color:var(--warn)}
 .proof-check ul{margin:6px 0;padding-left:21px}
@@ -12,8 +11,8 @@
 .tabs.op-tabs button{background:none;border-radius:0;border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:600}
 .tabs.op-tabs [aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:700}
 @media(max-width:940px){
- .wide .tabs.op-tabs{display:flex;flex-wrap:wrap;gap:8px;border:0}
- .wide .tabs.op-tabs button{min-height:44px;margin:0;padding:8px 14px;border:0;border-radius:22px;background:white}
+ .wide .tabs.op-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border:0;margin:12px auto}
+ .wide .tabs.op-tabs button{min-height:44px;margin:0;padding:8px 3px;border:0;border-radius:10px;background:white}
  .wide .tabs.op-tabs [aria-pressed=true]{background:#333d4b;color:white}
  .op-tabs [aria-pressed=true] span{color:white}
 }

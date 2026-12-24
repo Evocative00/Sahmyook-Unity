@@ -1,0 +1,85 @@
+'use client'
+
+import {useState, type FormEvent} from 'react'
+import {CheckCircle2, CircleAlert} from 'lucide-react'
+import {Field, type Run} from './Ride'
+import {UrgentField} from './UrgentNotice'
+import {phases, won, type Dashboard} from './data'
+import {intakeChanges, missingDetails} from './operations'
+import {siteUrl} from './site.mjs'
+
+export function EventSettings({data,run}:{data:Dashboard;run:Run}){
+ const {config:c,paymentReady}=data
+ const [draft,setDraft]=useState(c)
+ const change=(key:keyof typeof c,value:string|number)=>setDraft(prev=>({...prev,[key]:value}))
+ const changes=intakeChanges(c,draft)
+ const missing=missingDetails(draft)
+ const opening=!!(draft.accepting||draft.funding)
+ const blocked=!!(opening&&missing.length||draft.funding&&!c.funding&&paymentReady===false)
+
+ function save(e:FormEvent<HTMLFormElement>){
+  e.preventDefault()
+  if(blocked)return
+  const form=new FormData(e.currentTarget)
+  if(changes.length&&!confirm([
+   changes.join(' · '),
+   opening?draft.date+' · '+draft.place.trim()+' · 1인 최대 '+won(draft.cap):'새 신청과 후원 연결을 모두 닫습니다.',
+   '저장하면 참여자 화면에 바로 적용됩니다. 기존 연결과 수령 확인은 유지됩니다.',
+   '변경 사항을 저장할까요?'
+  ].join('\n')))return
+  void run('save',{...Object.fromEntries(form),rev:c.rev,cap:draft.cap,
+   accepting:draft.accepting,funding:draft.funding,responseMinutes:Number(form.get('responseMinutes'))},
+   changes.length?'접수 상태를 변경했습니다.':'행사 정보를 저장했습니다.')
+ }
+ return <form onSubmit={save} className="stack op-settings">
+  <section className="box stack">
+   <div className="row"><h2>접수 설정</h2><span className="small">저장 후 바로 적용</span></div>
+   <div className="pair">
+    {([['accepting','교통비 신청'],['funding','후원 연결']] as const).map(([key,label])=>
+     <label key={key} className="switch">
+      <span>{label} <b>{draft[key]?'열림':'닫힘'}</b></span>
+      <input name={key} aria-label={label+' 열기'} type="checkbox" checked={!!draft[key]} onChange={e=>change(key,+e.target.checked)}/>
+     </label>)}
+   </div>
+   <p className="small">교통비는 재학 인증을 마친 학생만 신청할 수 있습니다. 후원은 비회원도 가능합니다. 접수를 닫아도 기존 연결과 수령 확인은 계속됩니다.</p>
+   {paymentReady===false&&<p role="alert" className="error">송금 정보 보호 설정을 확인하세요. 설정 전에는 새 후원을 연결할 수 없습니다.</p>}
+   <div className="op-missing" data-incomplete={!!missing.length} role="status">
+    {missing.length?<><CircleAlert size={18} aria-hidden="true"/>접수 전 입력할 항목　{missing.join(' · ')}</>:<><CheckCircle2 size={18} aria-hidden="true"/>필수 행사 정보를 모두 입력했습니다.</>}
+   </div>
+   <div className="pair">
+    <Field label="총회 날짜"><input name="date" type="date" required={opening} value={draft.date} onChange={e=>change('date',e.target.value)}/></Field>
+    <Field label="장소"><input name="place" required={opening} maxLength={100} placeholder="행사 장소" value={draft.place} onChange={e=>change('place',e.target.value)}/></Field>
+    <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/></Field>
+    <Field label="공개 문의처"><input name="contact" maxLength={100} required={opening} placeholder="운영용 이메일 또는 전화번호" value={draft.contact} onChange={e=>change('contact',e.target.value)}/></Field>
+   </div>
+   <Field label="후원 연결 후 학생 동의 기한 (분)">
+    <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
+    <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용하며 학생이 동의하기 전까지만 자동 해제됩니다.</span>
+   </Field>
+  </section>
+  <details className="box op-publish">
+   <summary>행사명 · 홈 화면 단계 · 공지 및 공유 설정{c.urgent?' (긴급 공지 게시 중)':''}</summary>
+   <div className="stack">
+   <div className="pair">
+    <Field label="행사명"><input required maxLength={70} name="name" defaultValue={c.name}/></Field>
+    <Field label="홈 화면 단계"><select name="stage" defaultValue={c.stage}>{Object.entries(phases).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>
+   </div>
+   <p className="small">홈 화면 단계는 제목과 주요 버튼을 바꿉니다. 신청과 후원은 위의 접수 설정에서, 사전 인증과 택시 모집은 각 메뉴에서 변경하세요.</p>
+   <Field label="첫 화면 공지 (선택)"><input name="notice" maxLength={240} defaultValue={c.notice} placeholder="신청 일정, 집결 장소, 마감 안내 등"/></Field>
+   <details>
+    <summary>긴급 공지 팝업{c.urgent?' · 게시 중':''}</summary>
+    <UrgentField value={c.urgent}/>
+   </details>
+   <details className="kakao-config"><summary>카카오톡 직접 공유 설정 (선택)</summary>
+    <Field label="공개 JavaScript 키"><input name="kakao" autoComplete="off" maxLength={32} pattern="[0-9a-fA-F]{32}" defaultValue={c.kakao} placeholder="미입력 시 기기 공유 메뉴와 링크 복사 사용"/></Field>
+    <p><b>이 값은 방문자에게 공개됩니다.</b> 카카오디벨로퍼스에서 JavaScript 키만 복사하세요. Admin 키, REST API 키, 클라이언트 시크릿을 입력하지 마세요.</p>
+    <p>JavaScript SDK 도메인과 공유 링크의 웹 도메인에 {siteUrl.slice(0,-1)} 을 등록하세요. <a className="link" target="_blank" rel="noreferrer" href="https://developers.kakao.com/docs/ko/kakaotalk-share/js-link">공유 설정 안내</a></p>
+   </details>
+   </div>
+  </details>
+  <div className="op-save">
+   <span>{changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
+   <button type="submit" disabled={blocked} className="btn main">{changes.length?'접수 변경 확인':'설정 저장'}</button>
+  </div>
+ </form>
+}

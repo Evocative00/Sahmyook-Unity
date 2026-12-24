@@ -1,10 +1,11 @@
 'use client'
 
 import {
-  AlertCircle, CarTaxiFront, ClipboardCheck, Clock3, FileSpreadsheet,
-  GraduationCap, ReceiptText, Settings2, Timer,
+  ArrowUpRight, CarTaxiFront, ChevronRight, CircleAlert, ClipboardCheck,
+  Clock3, FileSpreadsheet, GraduationCap, HandHeart, ReceiptText, Settings2, Timer
 } from 'lucide-react'
-import {matchStatus} from './Alerts'
+import {inReview, matchStatus, missingDetails} from './operations'
+import {participantUrl} from './site.mjs'
 import {phases, won, type Dashboard, type Phase} from './data'
 import {ledger, totals} from './ledger'
 import './operations-home.css'
@@ -24,14 +25,22 @@ export function OperationsHome({data, go}:Props){
   const activeTrips = taxi.slots.filter(t=>
     t.state==='open' && (t.opensAt||0)<=serverNow && (t.closesAt||t.departure)>serverNow
   ).length
-  const actions = [
-    {label:'회원 증빙 검토', count:enrollment.queue?.filter(e=>e.state==='pending').length||0, icon:GraduationCap, tab:'mail'},
-    {label:'영수증 검토', count:queue.filter(r=>r.state==='pending').length, icon:ReceiptText, tab:'review', filter:'pending'},
-    {label:'입금 문제 신고', count:matches.filter(p=>p.state==='hold').length, icon:AlertCircle, tab:'disputes', filter:'open', tone:'danger'},
-    {label:'동의 만료 5분 이내', count:matches.filter(p=>matchStatus(p,serverNow).soon).length, icon:Timer, tab:'review', filter:'soon', tone:'warn'},
-    {label:'송금·수령 30분 경과', count:matches.filter(p=>matchStatus(p,serverNow).late).length, icon:Clock3, tab:'review', filter:'late', tone:'warn'},
-    {label:'정산 미대조', count:summary.unchecked, icon:ClipboardCheck, tab:'settle', filter:'unchecked'},
-  ]
+  const missing=missingDetails(config)
+  const steps=[
+    ['pending','영수증 검토'],['ready','후원 대기'],['offered','학생 동의 대기'],
+    ['authorized','송금 대기'],['sent','수령 확인 중'],['finished','수령 마감']
+  ].map(([key,label])=>({key,label,count:queue.filter(r=>inReview(r,key,serverNow)).length}))
+  const tasks=[
+    {label:'입금 문제 신고',count:data.disputes?.filter(c=>!c.closed).length,icon:CircleAlert,tab:'disputes',filter:'open',tone:'danger'},
+    {label:'정산 금액 불일치',count:summary.mismatch,icon:CircleAlert,tab:'settle',filter:'mismatch',tone:'danger'},
+    {label:'학생 동의 기한 5분 이내',count:matches.filter(p=>matchStatus(p,serverNow).soon).length,icon:Timer,tab:'review',filter:'soon',tone:'warn'},
+    {label:'송금·수령 대기 30분 경과',count:matches.filter(p=>matchStatus(p,serverNow).late).length,icon:Clock3,tab:'review',filter:'late',tone:'warn'},
+    {label:'영수증 추가 확인',count:queue.filter(r=>r.risk?.length).length,icon:ReceiptText,tab:'review',filter:'risk'},
+    {label:'회원 인증 추가 확인',count:enrollment.queue?.length,icon:GraduationCap,tab:'mail'},
+    {label:'신고 종결 검토 가능',count:data.disputes?.filter(c=>c.state==='review'&&c.studentAnswer===c.donorAnswer&&['none','paid'].includes(c.studentAnswer)).length,icon:ClipboardCheck,tab:'disputes',filter:'ready'},
+    {label:'정산 미대조',count:summary.unchecked,icon:ClipboardCheck,tab:'settle',filter:'unchecked'}
+  ].filter(t=>t.count)
+  const base=participantUrl()
   const amounts = [
     {label:'수령 확인', amount:summary.received, color:'#1b64da'},
     {label:'연결 진행', amount:summary.active, color:'#64a8ff'},
@@ -42,40 +51,54 @@ export function OperationsHome({data, go}:Props){
   const rate = summary.approved ? Math.floor(1000*summary.received/summary.approved)/10 : 0
   return <div className="op-home">
     {data.paymentReady===false&&<p className="error" role="alert">송금 정보 보호 설정을 확인하세요. 설정을 마치기 전까지 새 후원을 연결할 수 없습니다.</p>}
-    <section className="op-event">
-      <div className="row">
-        <span className="op-stage">{phases[config.stage as Phase]||phases.pre}</span>
-        <button type="button" onClick={()=>go('settings')}><Settings2 size={17} aria-hidden="true"/>행사 정보 수정</button>
+    <section className="box op-event">
+      <div className="row op-event-title">
+        <div>
+          <span className="op-stage">{phases[config.stage as Phase]||phases.pre}</span>
+          <h2>{config.name}</h2>
+        </div>
+        <button className="btn main" type="button" onClick={()=>go('settings')}><Settings2 size={18} aria-hidden="true"/>접수 설정</button>
       </div>
-      <h2>{config.name}</h2>
+      {missing.length?<p className="op-prereq">접수 전 필요한 정보　<b>{missing.join(' · ')}</b></p>
+        :<p>{config.date}　{config.place}　·　1인 최대 {won(config.cap)}</p>}
       <div className="op-channels">
-        <button type="button" onClick={()=>go('mail')}>사전 인증 <b data-open={data.mail.open}>{data.mail.open?'열림':'닫힘'}</b></button>
-        <button type="button" onClick={()=>go('settings')}>학생 신청 <b data-open={!!config.accepting}>{config.accepting?'열림':'닫힘'}</b></button>
-        <button type="button" onClick={()=>go('settings')}>후원 연결 <b data-open={!!config.funding}>{config.funding?'열림':'닫힘'}</b></button>
-        <button type="button" onClick={()=>go('taxi')}><CarTaxiFront size={17} aria-hidden="true"/>택시 모집 <b data-open={!!activeTrips}>{activeTrips}회차</b></button>
+        <button type="button" onClick={()=>go('mail')}><GraduationCap/>회원 인증 <b data-open={data.mail.open}>{data.mail.open?'열림':'닫힘'}</b></button>
+        <button type="button" onClick={()=>go('settings')}><ReceiptText/>교통비 신청 <b data-open={!!config.accepting}>{config.accepting?'열림':'닫힘'}</b></button>
+        <button type="button" onClick={()=>go('settings')}><HandHeart/>후원 연결 <b data-open={!!config.funding}>{config.funding?'열림':'닫힘'}</b></button>
+        <button type="button" onClick={()=>go('taxi')}><CarTaxiFront/>택시 모집 <b data-open={!!activeTrips}>{activeTrips}회차</b></button>
       </div>
     </section>
-
     <section className="box op-tasks">
       <div className="row">
-        <h2>확인할 업무</h2>
-        <span className="small">{serverNow ? koreaTime.format(serverNow)+' 기준 · 한국 시각' : '갱신 중'}</span>
+        <h2>신청부터 수령까지</h2>
+        <span className="small">{serverNow?koreaTime.format(serverNow)+' 기준 · 한국 시각':'갱신 중'}</span>
       </div>
-      <div className="op-grid">
-        {actions.map(({label, count, icon:Icon, tab, filter, tone})=>
-          <button type="button" key={label} data-tone={count ? tone||'open' : undefined} onClick={()=>go(tab,filter)}>
-            <span><Icon size={18} aria-hidden="true"/>{label}</span>
-            <strong>{count.toLocaleString('ko-KR')}건</strong>
+      <div className="op-steps">
+        {steps.map(({key,label,count})=>
+          <button type="button" key={key} data-active={count>0} onClick={()=>go('review',key)}>
+            <span>{label}</span><strong>{count.toLocaleString('ko-KR')}<small>건</small></strong>
           </button>
         )}
       </div>
-      <div className="row op-checks">
-        <button type="button" className="link" onClick={()=>go('review','risk')}>영수증 추가 확인 {queue.filter(r=>r.risk?.length).length}건</button>
-        <button type="button" className="link" onClick={()=>go('disputes','ready')}>종결 검토 가능 {data.disputes?.filter(c=>c.state==='review'&&c.studentAnswer===c.donorAnswer&&['none','paid'].includes(c.studentAnswer)).length||0}건</button>
+      {!!tasks.length&&<div className="op-actions">
+        {tasks.map(({label,count,icon:Icon,tab,filter,tone})=>
+          <button type="button" key={label} data-tone={tone} onClick={()=>go(tab,filter)}>
+            <Icon size={17} aria-hidden="true"/>{label} <b>{count}건</b><ChevronRight size={15} aria-hidden="true"/>
+          </button>
+        )}
+      </div>}
+      <div className="row op-foot">
+        <p className="small">{steps[0].count?'영수증 검토를 눌러 결제 금액을 확인하고 승인하세요.'
+          :!queue.length?'학생이 제출한 영수증을 승인하면 후원자가 연결을 요청할 수 있습니다.'
+          :!config.funding&&data.stats.waiting?'후원 대기 중인 신청이 있습니다. 후원 연결은 현재 닫혀 있습니다.'
+          :config.funding&&!data.stats.waiting?'현재 후원자가 연결할 수 있는 신청이 없습니다.'
+          :'분할 후원은 한 신청이 여러 단계에 표시될 수 있습니다.'}</p>
+        <div>
+          <a href={base+'#apply'} target="_blank" rel="noreferrer">신청 화면<ArrowUpRight size={16} aria-hidden="true"/></a>
+          <a href={base+'#give'} target="_blank" rel="noreferrer">후원 화면<ArrowUpRight size={16} aria-hidden="true"/></a>
+        </div>
       </div>
-      <p className="small">신고와 대기 시간은 연결별로 집계합니다. 영수증 추가 확인 건은 검토 대기 수에 포함됩니다.</p>
     </section>
-
     <section className="box op-funds">
       <div className="row">
         <h2>지원금 현황</h2>
@@ -104,7 +127,7 @@ export function OperationsHome({data, go}:Props){
           <dd>{won(amount)}</dd>
         </div>)}
       </dl>
-      <p className="small">배정 보류는 신고로 추가 후원이 중단된 잔액입니다. 마감 잔액은 일부만 수령하고 마감한 금액 중 미지원분입니다.</p>
+      {!!(summary.blocked||summary.shortfall)&&<p className="small">배정 보류는 신고로 추가 후원이 중단된 잔액입니다. 마감 잔액은 일부만 수령하고 마감한 금액 중 미지원분입니다.</p>}
       <div className="row op-reconcile">
         <span>정산 대조 완료 <b>{summary.checked} / {summary.eligible}건</b></span>
         <button type="button" className="btn main" onClick={()=>go('settle','')}><FileSpreadsheet aria-hidden="true"/>정산 관리·엑셀 다운로드</button>

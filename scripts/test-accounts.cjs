@@ -56,6 +56,11 @@ const admin = 'organizer';
     const { fixture } = require('./suwings-fixture.cjs');
     const proof = { number: '2023987654', suwings: fixture(undefined, 'unclear').toString('base64'), consent: true, hint: 'match' };
     const org = () => send(admin), mine = async () => (await send('stu')).mine;
+    async function checkMemberCounts(students, alumni) {
+        const { enrollment } = await org();
+        assert.equal(enrollment.approvedStudents, students);
+        assert.equal(enrollment.approvedAlumni, alumni);
+    }
     // The public board has no application IDs, payment details or per-donor records.
     async function checkBoard(waiting = [], progress = [], done = []) {
         const { fundingBoard } = await send('');
@@ -78,8 +83,11 @@ const admin = 'organizer';
             assert.equal(expected.size, 0, 'Missing public amount group in ' + key);
         }
     }
-    assert((await org()).mail.open);
-    assert.equal((await org()).config.responseMinutes, 30);
+    const initial = await org();
+    assert(initial.mail.open);
+    assert.equal(initial.config.accepting, 0);
+    assert.equal(initial.config.funding, 0);
+    assert.equal(initial.config.responseMinutes, 30);
     for (const responseMinutes of [4, 181, 5.5])
         await send(admin, 'save', { ...cfg, responseMinutes }, 400);
     await send(admin, 'save', cfg);
@@ -137,6 +145,7 @@ const admin = 'organizer';
     assert.equal((await org()).enrollment.queue.length, 0);
     // The server reads pixels again even if the client reports a perfect match.
     assert.equal((await send('stu', 'enroll', { ...proof, approved: true })).state, 'pending');
+    await checkMemberCounts(0, 0);
     assert.equal((await send('stu')).config.urgent, '');
     const id = (await org()).enrollment.queue[0].id;
     await send('phone', 'apply', bill, 403);
@@ -156,6 +165,7 @@ const admin = 'organizer';
     await markEligible(true);
     assert.equal(await evidence(admin), 200);
     await send(admin, 'enrollApprove', review);
+    await checkMemberCounts(1, 0);
     assert.equal(await evidence(admin), 404);
     await send('alt', 'mailConfirm', auth('u2'));
     await send('alt', 'enroll', clear, 409);
@@ -171,6 +181,10 @@ const admin = 'organizer';
     assert.equal(success.state, 'approved');
     assert.equal(outbox.length, messages);
     assert.equal((await send('fresh')).enrollment.state,'approved');
+    await checkMemberCounts(2, 0);
+    await markEligible(false);
+    await checkMemberCounts(1, 0); // A legacy approval cannot receive aid.
+    await markEligible(true);
     assert.equal((await send('fresh')).config.urgent,'');
     assert.equal((await org()).enrollment.queue.length,0);
     assert.equal((await (await mf.getR2Bucket('BUCKET')).list({prefix:'enrollment/'})).objects.length,0);
@@ -209,6 +223,7 @@ const admin = 'organizer';
         assert.equal((await send('fresh')).enrollment.state, 'approved');
         assert.equal((await queue()).length, 0);
         await send('grad', 'enroll', diploma);
+        await checkMemberCounts(2, 0);
         const [row] = await queue();
         assert.equal(row.kind, 'alumni');
         await send('grad', 'enrollApprove', { id: row.id, number: diploma.number }, 403);
@@ -247,6 +262,13 @@ const admin = 'organizer';
         console.log('Alumni signup, diploma review, duplicate number, queue cap and student-only benefits passed');
     }
     await checkAlumni();
+    await checkMemberCounts(2, 2);
+    for (const who of ['', 'stranger', 'fresh', 'grad']) {
+        const { enrollment } = await send(who);
+        for (const field of ['approvedStudents', 'approvedAlumni', 'queue']) {
+            assert.equal(Object.hasOwn(enrollment, field), false, 'Operator-only enrollment field: ' + field);
+        }
+    }
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
     async function checkTaxiSchedule() {
         const scheduled = { ...tripForm, destination: '태릉입구역', region: '서울 동북권',
@@ -904,7 +926,54 @@ const admin = 'organizer';
     await checkUrgentNotice();
     await checkAlumniLeader('별내역', 9000, 0);
     await checkAlumniLeader('갈매역', 3000, 10);
-    await send(admin, 'save', { ...cfg, stage: 'closed', accepting: 0, funding: 0, rev: (await org()).config.rev });
+    // The student auto-approved above needs no manual enrollment review. A clean
+    // fare receipt still requires approval, even when the two gates open separately.
+    async function checkPhasedIntake() {
+        const gates = async (accepting, funding, stage) => {
+            await send(admin, 'save', { ...cfg, accepting, funding, stage, rev: (await org()).config.rev });
+            const { config } = await send('');
+            assert.deepEqual([config.accepting, config.funding], [accepting, funding]);
+            return config.rev;
+        };
+        const donor = 'guest-full';
+        const fare = { ...bill, photos: [jpeg(91)], scan: [{ hash: 'ff0ff00ff00ff00f', flags: [] }] };
+        const gift = { max: 5000, sender: '동행', split: false, consent: true };
+        const closed = await gates(0, 0, 'pre');
+        await send('fresh', 'apply', { ...fare, configRev: closed }, 409);
+        const intake = await gates(1, 0, 'event');
+        const { id } = await send('fresh', 'apply', { ...fare, configRev: intake });
+        const claim = async () => (await org()).queue.find(row => row.id === id);
+        const pending = await claim();
+        assert.equal(pending.state, 'pending');
+        assert.deepEqual(pending.risk, []);
+        await send(admin, 'approve', ref(pending));
+        assert.equal((await claim()).state, 'ready');
+        await send(donor, 'match', { ...gift, configRev: intake }, 400);
+        const funding = await gates(0, 1, 'settle');
+        const late = await send('seat5', 'apply', { ...fare, photos: [jpeg(92)], configRev: funding }, 409);
+        assert.match(late.error, /신청이 닫혔/);
+        await send(donor, 'match', { ...gift, configRev: intake }, 409);
+        const offer = await send(donor, 'match', { ...gift, configRev: funding });
+        assert.equal(offer.amount, fare.inbound + fare.outbound);
+        const share = async () => (await send(donor)).giving.find(row => row.id === offer.id);
+        const incoming = async () => (await send('fresh')).mine.find(row => row.id === id).parts.find(p => p.id === offer.id);
+        assert.equal((await share()).parent, id);
+        await gates(0, 0, 'closed');
+        await send(donor, 'reveal', ref(await share()), 403);
+        await send('fresh', 'accept', { ...ref(await incoming()), ...creds });
+        assert.equal((await send(donor, 'reveal', ref(await share()))).account, creds.account);
+        await send(donor, 'send', ref(await share()));
+        await send(donor, 'reveal', ref(await share()), 403);
+        assert.equal((await claim()).received, 0);
+        await send('fresh', 'receive', ref(await incoming()));
+        const done = await claim();
+        assert.equal(done.received, offer.amount);
+        await send(admin, 'reconcile', reconcile(done));
+        assert((await claim()).reconciliation.checked);
+        console.log('자동 인증 학생 신청, 영수증 승인, 비회원 전액 후원, 마감 후 동의·송금 표시·수령·대조 통과');
+        return done.received;
+    }
+    const fullGift = await checkPhasedIntake();
     await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
     await send('closedNew', 'mailConfirm', auth('u3'), 403);
     assert((await send('')).mail.apiKey);
@@ -938,6 +1007,7 @@ const admin = 'organizer';
     assert.equal(await db.prepare("SELECT COUNT(*) n FROM student_mail WHERE student=? AND account IS NOT NULL").bind(prior).first('n'), 1);
     console.log('Legacy upgrade, two concurrent sign-ins and retired receipt passed');
     await send(admin, 'archive', { confirm: '마감 후 삭제' });
+    await checkMemberCounts(0, 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM student_sessions").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM match_events").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM reconciliation_log").first('n'), 0);
@@ -953,7 +1023,7 @@ const admin = 'organizer';
     assert.equal((await org()).matchOps.expired, 0);
     await send('desk', null, {}, 401);
     await send('desk', 'mailConfirm', auth(), 403);
-    assert.equal((await org()).stats.total, 7000 + 9000 + 3000);
+    assert.equal((await org()).stats.total, 7000 + 9000 + 3000 + fullGift);
     assert.equal((await org()).queue.length, 0);
     assert(!JSON.stringify(outbox).includes('student@') && !JSON.stringify(outbox).includes('테스트'));
     assert(outbox.length >= 5);

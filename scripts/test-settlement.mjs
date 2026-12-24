@@ -17,9 +17,40 @@ function source(name) {
   return urls.get(name)
 }
 const {ledger, totals, filterLedger, defaultFilter, koreaStamp} = await import(source('ledger'))
+const {missingDetails,intakeChanges,inReview,archiveTasks}=await import(source('operations'))
+const {empty,defaults}=await import(source('data'))
 const {settlementWorkbook} = await import(source('settlement-export'))
 
 const now = Date.parse('2090-03-13T15:00:00Z')
+test('접수 준비와 신청·후원 변경은 홈 화면 단계와 별개다',()=>{
+  assert.deepEqual(missingDetails(defaults),['총회 날짜','장소','1인 지원 한도','공개 문의처'])
+  const cfg={...defaults,date:'2090-03-13',place:'강당',contact:'문의처',cap:30000}
+  assert.deepEqual(missingDetails(cfg),[])
+  assert.deepEqual(missingDetails({...cfg,contact:' ',cap:0}),['1인 지원 한도','공개 문의처'])
+  assert.deepEqual(intakeChanges(cfg,{...cfg,stage:'event'}),[])
+  assert.deepEqual(intakeChanges({...cfg,accepting:1},{...cfg,funding:1}),['교통비 신청 닫기','후원 연결 열기'])
+})
+
+test('분할 후원 단계는 신청 기준으로 집계하고 잔액·신고·기한을 구분한다',()=>{
+  const request={state:'ready',amount:10000,received:3000,parts:[
+    {state:'done',amount:3000},{state:'offered',amount:1000,expiresAt:now+300000},
+    {state:'sent',amount:3000,changed:now-1800000}
+  ]}
+  for(const key of ['ongoing','ready','offered','soon','late','sent'])assert.equal(inReview(request,key,now),true,key)
+  for(const key of ['finished','authorized','pending','hold'])assert.equal(inReview(request,key,now),false,key)
+  assert.equal(inReview({...request,amount:7000},'ready',now),false)
+  assert.equal(inReview({...request,parts:[{state:'hold',amount:3000}]},'ready',now),false)
+  for(const state of ['done','partial'])assert.equal(inReview({state},'finished',now),true)
+})
+
+test('마감 전 남은 일은 미종료 회차, 진행 중인 신청, 미처리 신고와 인증만 표시한다',()=>{
+  assert.deepEqual(archiveTasks(empty),[])
+  const d={...empty,config:{...defaults,funding:1},mail:{open:true},enrollment:{queue:[{state:'pending'}]},
+    taxi:{slots:[{state:'paused'}]},queue:[{state:'ready'}],disputes:[{closed:0}]}
+  assert.deepEqual(archiveTasks(d).map(t=>t.tab),['settings','mail','mail','taxi','disputes','review'])
+  assert.deepEqual(archiveTasks({...empty,enrollment:{queue:[{state:'approved'}]},disputes:[{closed:1}],
+    queue:['done','partial','rejected','cancelled'].map(state=>({state}))}),[])
+})
 const privateFields = {
   sender:'모의표시명', holder:'테스트예금주', account:'FAKE_ACCOUNT_ONLY', email:'SYNTHETIC_MAIL_ONLY',
   note:'비공개메모예시', cheer:'비공개응원예시', proof:'SYNTHETIC_IMAGE_ONLY', payment:'SYNTHETIC_PAYMENT_ONLY',

@@ -57,7 +57,7 @@ function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['review'
 }
 
 export function Settlement({data,run,initial,review}:Props){
-  const [filter,setFilter]=useState<LedgerFilter>({...defaultFilter,status:initial==='unchecked'?'unchecked':'all'})
+  const [filter,setFilter]=useState<LedgerFilter>({...defaultFilter,status:initial==='unchecked'||initial==='mismatch'?initial:'all'})
   const [page,setPage]=useState(1),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const invalid=!!(filter.from&&filter.to&&filter.to<filter.from)
   const all=data.queue.map(ledger),rows=filterLedger(all,filter),s=totals(rows)
