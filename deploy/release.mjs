@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {stageWorker} from '../scripts/worker-stage.mjs'
-import {active,buildIdentity,checkBindings,checkHead,checkSchema,publicUrl,worker} from './guards.mjs'
+import {active,buildIdentity,checkBindings,checkHead,checkSchema,mailBindings,publicUrl,worker} from './guards.mjs'
 import {homeAssets,smoke} from './health.mjs'
 import {promote} from './promote.mjs'
 
@@ -48,7 +48,9 @@ const message='main '+identity.sha
 const uploaded=wrangler(config,'versions','upload','--message',message)
 const candidate=uploaded.match(/Worker Version ID:\s*([a-f0-9-]{36})/i)?.[1]
 assert(candidate && candidate!==previous.version,'업로드한 새 버전을 확인할 수 없습니다.')
-assert.equal(checkBindings(inspect(candidate)),db)
+const next=inspect(candidate)
+assert.equal(checkBindings(next),db)
+assert.deepEqual(mailBindings(next.bindings),mailBindings(resources.bindings),'메일 시크릿 상속 확인 실패')
 checkHead(identity.sha)
 await promote({previous,candidate,current,probe:()=>smoke(expected),
   activate:id=>wrangler(config,'versions','deploy',id+'@100%','--yes','--message',

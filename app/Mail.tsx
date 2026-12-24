@@ -1,9 +1,10 @@
 'use client'
-import {useEffect,useState,type FormEvent} from 'react'
+import {useState,type FormEvent} from 'react'
 import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
-import type {Dashboard,MemberKind} from './data'
+import {resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
+import {AccountCode,ChangePassword,MailRequestError,requestPilot,useRemaining,waitLabel,type MailChallenge,type PilotRequest} from './AccountCode'
 import './login.css'
 
 type Props={data:Dashboard;run:Run}
@@ -35,10 +36,12 @@ const errors:Record<string,string>={
  PASSWORD_DOES_NOT_MEET_REQUIREMENTS:'비밀번호에 대문자, 소문자, 숫자와 특수문자를 포함해 다시 시도해 주세요.',
  TOO_MANY_ATTEMPTS_TRY_LATER:'요청이 많습니다. 잠시 후 다시 시도하세요.',
  QUOTA_EXCEEDED:'발송 한도를 초과했습니다. 잠시 후 다시 시도하거나 운영자에게 문의하세요.',
+ INVALID_OOB_CODE:'이미 사용했거나 유효하지 않은 인증입니다. 로그인 화면에서 비밀번호 재설정을 다시 시작하세요.',
+ EXPIRED_OOB_CODE:'인증 시간이 지났어요. 로그인 화면에서 비밀번호 재설정을 다시 시작하세요.',
  INVALID_ID_TOKEN:'인증 시간이 지났습니다. 다시 로그인하세요.',
  TOKEN_EXPIRED:'인증 시간이 지났습니다. 다시 로그인하세요.'
 }
-async function firebase(key:string,action:'signUp'|'signInWithPassword'|'sendOobCode'|'lookup',payload:Record<string,unknown>){
+async function firebase(key:string,action:'signUp'|'signInWithPassword'|'sendOobCode'|'lookup'|'resetPassword',payload:Record<string,unknown>){
  let r:Response,j:Reply
  try{
   r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:'+action+'?key='+encodeURIComponent(key),{
@@ -62,26 +65,87 @@ function KindPicker({kind,onPick}:{kind:MemberKind;onPick:(kind:MemberKind)=>voi
   <button type="button" aria-pressed={kind==='alumni'} onClick={()=>onPick('alumni')}><GraduationCap aria-hidden="true"/><b>동문</b><span>개인 메일도 가능</span></button>
  </div>
 }
-function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boolean;open:boolean}){
+function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login:boolean;open:boolean;pilot:MailState['pilot']}){
+ const [preferResend,setPreferResend]=useState(pilot==='school')
+ const [challenge,setChallenge]=useState<MailChallenge|null>(null)
+ const [resetCode,setResetCode]=useState('')
  const [mode,setMode]=useState<Mode>(login?'login':'signup'),[email,setEmail]=useState(''),[token,setToken]=useState('')
  const [kind,setKind]=useState<MemberKind>('student')
- const [message,say]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false),[seconds,count]=useState(0)
- useEffect(()=>{
-  if(!seconds)return
-  const handle=setTimeout(()=>count(seconds-1),1000)
-  return()=>clearTimeout(handle)
- },[seconds])
+ const [message,say]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
+ const [retryAt,setRetryAt]=useState<Record<string,number>>({})
+ const [confirmAt,setConfirmAt]=useState(0)
  const alumni=mode==='signup'&&kind==='alumni'
- function show(next:Mode){setMode(next);setToken('');say('');fail('')}
- function pick(next:MemberKind){if(next===kind)return;setKind(next);setEmail('');say('');fail('')}
+ const typed=email.trim().toLowerCase()
+ const address=typed.includes('@')||alumni?typed:typed+'@syuin.ac.kr'
+ const offerPilot=!!pilot&&!alumni&&(schoolMail.test(address)||(pilot==='school'&&mode==='signup'&&!typed))
+ const usePilot=offerPilot&&preferResend
+ const useCode=usePilot&&pilot!=='link'
+ // A Resend limit must not block the separate Firebase route or another address.
+ const slot=[address,mode==='reset'?'reset':'verify',usePilot?'resend':'firebase'].join(':')
+ const seconds=useRemaining(retryAt[slot]||0)
+ const confirmWait=useRemaining(confirmAt)
+ function pause(until=Date.now()+60_000){setRetryAt(previous=>({...previous,[slot]:until}))}
+ function chooseDelivery(resend:boolean){
+  setPreferResend(resend);setChallenge(null);say('');fail('')
+ }
+ function show(next:Mode){setMode(next);setToken('');setResetCode('');chooseDelivery(pilot==='school')}
+ function pick(next:MemberKind){if(next===kind)return;setKind(next);setEmail('');chooseDelivery(pilot==='school')}
  async function handle(task:()=>Promise<void>){
   if(busy)return
   wait(true);fail('');say('')
   try{await task()}catch(e){fail((e as Error).message)}finally{wait(false)}
  }
- async function send(idToken:string){
-  await firebase(apiKey,'sendOobCode',{requestType:'VERIFY_EMAIL',idToken})
-  say('인증 메일 요청을 접수했어요.');count(60)
+ async function send(request:PilotRequest){
+  if(seconds>0)return
+  if(usePilot){
+   try{
+    const result=await requestPilot(request)
+    if(useCode){
+     if(typeof result.challengeId!=='string'||!result.challengeId)throw Error('발송 방식이 바뀌었어요. 새로고침 후 다시 시도해 주세요.')
+     setChallenge({request,id:result.challengeId,expires:result.expires,mistakes:0})
+     pause()
+     return
+    }
+    if(result.challengeId)throw Error('발송 방식이 바뀌었어요. 새로고침 후 다시 시도해 주세요.')
+   }catch(e){
+    // An upstream rejection can arrive after the old code was retired.
+    if(e instanceof MailRequestError&&e.status===429){setChallenge(null);pause(e.retryAt)}
+    else {setChallenge(null);pause()}
+    throw e
+   }
+  }else await firebase(apiKey,'sendOobCode',request)
+  say(request.requestType==='VERIFY_EMAIL'?'인증 메일 요청을 접수했어요.':'재설정 요청을 접수했어요. '+address+'로 가입했다면 받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 새 비밀번호를 정한 뒤 로그인해 주세요.')
+  pause()
+ }
+ async function confirmNumber(code:string){
+  if(!challenge||confirmWait)return
+  const {request,id}=challenge
+  let result
+  try{
+   result=await requestPilot(request,{challengeId:id,code})
+  }catch(e){
+   if(e instanceof MailRequestError&&e.status===429)setConfirmAt(e.retryAt)
+   else if(e instanceof MailRequestError&&e.status===400){
+    const mistakes=challenge.mistakes+1
+    if(mistakes>=5){
+     setChallenge(null)
+     throw Error('5회 확인에 실패했어요. 새 번호를 받거나 Firebase 링크를 선택하세요.')
+    }
+    setChallenge({...challenge,mistakes})
+   }else setChallenge(null) // Google may already have consumed this request.
+   throw e
+  }
+  setChallenge(null)
+  if(request.requestType==='VERIFY_EMAIL'){
+   return complete(request.idToken,address)
+  }
+  if(typeof result.oobCode!=='string'||!result.oobCode)throw Error('재설정 인증을 확인할 수 없어요. 처음부터 다시 시작해 주세요.')
+  setResetCode(result.oobCode)
+ }
+ async function resetPassword(newPassword:string){
+  await firebase(apiKey,'resetPassword',{oobCode:resetCode,newPassword})
+  show('login')
+  say('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
  }
  async function complete(idToken:string,address:string){
   const fresh=mode==='signup'
@@ -94,8 +158,19 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
    setToken('');setMode('login')
   }
  }
- const typed=email.trim().toLowerCase()
- const address=typed.includes('@')||alumni?typed:typed+'@syuin.ac.kr'
+ const pilotChoice=offerPilot&&(pilot==='school'?<div className="school-mail-method">
+  <div className="pills" role="group" aria-label="학교 메일 인증 방식">
+   <button type="button" aria-pressed={useCode} onClick={()=>chooseDelivery(true)}>6자리 인증번호</button>
+   <button type="button" aria-pressed={!useCode} onClick={()=>chooseDelivery(false)}>Firebase 링크</button>
+  </div>
+  <p className="small">{useCode?resendNotice:'Google Firebase에서 이메일로 링크를 보내요. 메일의 링크를 열어 진행하세요.'}</p>
+ </div>:<label className="agree mail-pilot">
+  <input type="checkbox" checked={preferResend} onChange={e=>chooseDelivery(e.target.checked)}/>
+  <span><strong>{pilot==='code'?'팀원용 6자리 인증번호 받기':'팀원용 테스트 메일 받기'}</strong>
+   <span className="small">사전 등록한 학교 주소만 이용할 수 있어요. {pilot==='code'?resendNotice:'선택하면 Resend가 이메일 주소와 일회용 링크를 처리합니다.'}</span></span>
+ </label>)
+ const schoolChoice=offerPilot&&pilot==='school'
+ const linkSent=schoolChoice&&!useCode&&!!retryAt[slot]
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=e.currentTarget
@@ -106,10 +181,7 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   handle(async()=>{
    if(mode==='reset'){
     if(seconds>0)return
-    await firebase(apiKey,'sendOobCode',{requestType:'PASSWORD_RESET',email:address})
-    count(60)
-    say('재설정 요청을 접수했어요. '+address+'로 가입했다면 받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 새 비밀번호를 정한 뒤 로그인해 주세요.')
-    return
+    return send({requestType:'PASSWORD_RESET',email:address})
    }
    const field=form.elements.namedItem('password') as HTMLInputElement
    const password=field.value
@@ -120,12 +192,12 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
    if(mode==='login'){
     const user=await firebase(apiKey,'lookup',{idToken})
     if(user.users?.[0]?.emailVerified===true)return complete(idToken,address)
-    if(!open)return fail('이메일 확인을 마친 기존 회원만 로그인할 수 있어요. 받은 인증 링크를 확인하거나 운영자에게 문의하세요.')
+    if(!open)return fail('이메일 확인을 마친 기존 회원만 로그인할 수 있어요. 운영자에게 문의하세요.')
     setToken(idToken)
-    say('아직 이메일 인증 전입니다. 이전에 받은 링크를 열거나 인증 메일을 다시 받으세요.');return
+    say(useCode?'이메일 인증을 마쳐야 로그인할 수 있어요.':'아직 이메일 인증 전입니다. 이전에 받은 링크를 열거나 인증 메일을 다시 받으세요.');return
    }
    setToken(idToken)
-   await send(idToken)
+   await send({requestType:'VERIFY_EMAIL',idToken})
   })
  }
  if(mode==='signup'&&!open)return <div className="stack">
@@ -134,32 +206,53 @@ function FirebaseForm({apiKey,run,login,open}:{apiKey:string;run:Run;login:boole
   <a className="btn main" href="#login">로그인하기</a>
  </div>
  return <fieldset disabled={busy} className="stack">
-  {token?<><h2>이메일 인증</h2>
-   <p>{address}로 받은 가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>
-   <Note>메일이 보이지 않으면 정크 메일함에서 noreply@sudonghaeng.kr을 찾아보세요.</Note>
-   <button className="btn main" onClick={()=>handle(()=>complete(token,address))}>메일 확인 후 계속하기</button>
-   <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
-   <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. 교통비를 신청하려면 수윙스 재학 인증도 필요해요.</p>
-   <div className="row"><button className="link" onClick={()=>show('login')}>다시 로그인</button><button className="link" disabled={seconds>0} onClick={()=>handle(()=>send(token))}>인증 메일 다시 받기{seconds?' ('+seconds+'초)':''}</button></div>
+  {challenge?<AccountCode key={challenge.id} challenge={challenge} address={address} cooldown={seconds} confirmWait={confirmWait}
+   onConfirm={code=>handle(()=>confirmNumber(code))} onResend={()=>handle(()=>send(challenge.request))}
+   onLink={()=>chooseDelivery(false)}
+   onCancel={()=>show(mode==='reset'?'reset':'login')}/>:
+  resetCode?<ChangePassword onSave={password=>handle(()=>resetPassword(password))} onCancel={()=>show('login')}/>:
+  token?<><h2>이메일 인증</h2>
+   {useCode?<p>{address}로 6자리 인증번호를 받아 이 화면에서 인증해 주세요.</p>:
+    schoolChoice&&!linkSent?<p>{address}로 인증 링크를 요청하세요. 이미 받은 링크가 있다면 그 링크를 열고 이 탭으로 돌아오세요.</p>:
+    <p>{address}로 받은 가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>}
+   <form method="post" className="stack" onSubmit={e=>{e.preventDefault();handle(()=>send({requestType:'VERIFY_EMAIL',idToken:token}))}}>
+    {pilotChoice}
+    {useCode&&<Agree>Resend의 학교 이메일 주소와 인증번호 처리에 동의합니다.</Agree>}
+    <button type="submit" className={useCode||schoolChoice&&!linkSent?'btn main':'link'} disabled={seconds>0}>
+     {useCode?'인증번호 받기':schoolChoice&&!linkSent?'Firebase 인증 링크 받기':'인증 메일 다시 받기'}{seconds?' ('+waitLabel(seconds)+')':''}
+    </button>
+   </form>
+   {!useCode&&<>
+    <button className={schoolChoice&&!linkSent?'btn soft':'btn main'} onClick={()=>handle(()=>complete(token,address))}>메일 확인 후 계속하기</button>
+    <Note>메일이 보이지 않으면 정크 메일함에서 noreply@sudonghaeng.kr을 찾아보세요.</Note>
+    <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
+    <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. 교통비를 신청하려면 수윙스 재학 인증도 필요해요.</p></>}
+   <button type="button" className="link" onClick={()=>show('login')}>다시 로그인</button>
   </>:<><form className="stack" method="post" onSubmit={submit}>
    <h2>{mode==='signup'?'회원가입':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
    {mode==='signup'&&<><KindPicker kind={kind} onPick={pick}/>
     <p className="small">{alumni?'가입 후 졸업증명서를 제출하면 운영자가 확인하고 동문으로 인증해 드려요. 동문 계정으로는 후원에 참여할 수 있어요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
    <Field label={mode==='signup'&&!alumni?'삼육대 학생 이메일':'이메일'}>
-    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} placeholder={alumni?'name@example.com':'아이디 또는 이메일 주소'} aria-describedby="mail-address-hint" onChange={e=>setEmail(e.target.value)}/>
+    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} placeholder={alumni?'name@example.com':'아이디 또는 이메일 주소'} aria-describedby="mail-address-hint" onChange={e=>{setEmail(e.target.value);fail('');say('')}}/>
     <span id="mail-address-hint" className="muted">{alumni?'자주 쓰는 개인 이메일을 전체 주소로 입력하세요.':typed&&!typed.includes('@')?'사용할 주소 · '+address:mode==='signup'?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
    </Field>
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
    {mode!=='reset'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
-   <Agree key={mode+kind}>Google Firebase의 계정 및 이메일 인증 처리에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
+   {mode!=='login'&&pilotChoice}
+   {mode==='reset'&&useCode&&pilot==='school'&&<p className="small">가입 후 이메일 인증이나 첫 로그인을 마치지 않았다면 Firebase 링크를 선택하세요.</p>}
+   <Agree key={mode+kind+(mode!=='login'&&useCode?'code':'link')}>Google Firebase의 계정 및 이메일 인증 처리{mode!=='login'&&useCode?'와 Resend의 학교 이메일 주소 및 인증번호 처리':''}에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
    {mode==='reset'&&<Note>보낸 사람은 삼육동행(noreply@sudonghaeng.kr)이에요. 메일이 보이지 않으면 정크 메일함도 확인하세요.</Note>}
-   <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail/>{mode==='signup'?'가입하고 인증 메일 받기':mode==='login'?'로그인하기':seconds?'재요청까지 '+seconds+'초':'재설정 메일 요청'}</button>
+   <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail/>{mode==='signup'?(useCode?'가입하고 인증번호 받기':'가입하고 인증 메일 받기'):mode==='login'?'로그인하기':seconds?'재요청까지 '+waitLabel(seconds):useCode?'재설정 인증번호 받기':'재설정 메일 요청'}</button>
    {mode==='reset'&&message&&<p role="status" className="success">{message}</p>}
    {mode!=='signup'&&<button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>}
   </form>
   {mode==='login'&&<div className="join-row"><span>계정이 없으신가요?</span><a className="btn soft" href="#verify">회원가입</a></div>}
   {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
   {busy&&<p role="status">처리 중입니다…</p>}{error&&<p role="alert" className="error">{error}</p>}{mode!=='reset'&&message&&<p role="status" className="success">{message}</p>}
+  {!useCode&&!challenge&&!resetCode&&<details><summary>이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary>
+   <p>직접 요청한 최신 메일의 링크를 길게 누르거나 우클릭해 주소를 복사하세요. <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으면 기존 Firebase 링크도 확인할 수 있어요.</p>
+   <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
+  </details>}
  </fieldset>
 }
 function GuestEntry(){
@@ -181,11 +274,7 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
  return <div className="stack">
   <section className="box stack verify">
    <div className="mail-emblem"><MailCheck/></div>
-   {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login} apiKey={d.mail.apiKey} open={d.mail.open} login={login} run={run}/>:<><h2>지금은 로그인과 회원가입을 이용할 수 없어요</h2><p>운영자가 계정 서비스를 준비하고 있어요.</p></>}
-   {d.mail.apiKey&&<details><summary>이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary>
-    <p>직접 요청한 최신 메일의 링크를 길게 누르거나 우클릭해 주소를 복사하세요. <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으면 기존 Firebase 링크도 확인할 수 있어요.</p>
-    <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
-   </details>}
+   {d.mail.apiKey?<FirebaseForm key={d.mail.apiKey+':'+login+':'+d.mail.pilot} apiKey={d.mail.apiKey} open={d.mail.open} pilot={d.mail.pilot} login={login} run={run}/>:<><h2>지금은 로그인과 회원가입을 이용할 수 없어요</h2><p>운영자가 계정 서비스를 준비하고 있어요.</p></>}
   </section>
   <GuestEntry/>
   <section className="box guide">
@@ -223,7 +312,7 @@ export function MailManager({data:d,run}:Props){
   <section className="box stack">
    <h2>{m.connected?'Firebase 프로젝트 변경':'Firebase 연결하기'}</h2>
    <p>1. <a className="mail-doc" href="https://console.firebase.google.com/" target="_blank" rel="noreferrer">Firebase 콘솔</a>에서 행사 전용 프로젝트와 웹 앱을 만들고, Authentication → Sign-in method에서 이메일/비밀번호를 켜세요.</p>
-   <p>2. 메일의 인증 링크에서 확인을 마친 뒤 원래 브라우저로 돌아오도록 안내하세요. 독립 배포 시 Firebase 이메일 작업 URL도 확인하세요.</p>
+   <p>2. 학생에게 가입 화면에서 메일의 인증번호를 입력하거나 메일의 인증 링크를 열고 돌아오도록 안내하세요. 독립 배포 시 Firebase 이메일 작업 URL도 확인하세요.</p>
    <p>3. 프로젝트 설정에서 웹 앱의 <b>apiKey</b> 값만 입력하세요. 연결한 키는 회원 로그인에 사용되며 브라우저에 공개됩니다. 서비스 계정이나 비공개 키는 절대 입력하지 마세요.</p>
    <form onSubmit={save} className="stack" autoComplete="off">
     <Field label="Firebase 웹 API 키"><input name="apiKey" autoComplete="off" spellCheck={false} placeholder="웹 앱 구성의 apiKey" required maxLength={60}/></Field>

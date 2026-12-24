@@ -16,7 +16,9 @@
     "dev": "vinext dev --port 5173",
     "check": "tsc --noEmit",
     "test:unit": "node --experimental-strip-types --test scripts/test-mobile.mjs scripts/test-suwings.mjs scripts/test-refresh.mjs scripts/test-settlement.mjs",
-    "test:rehearsal": "npm run check && npm run test:unit && npm run test:accounts && node scripts/test-launch.cjs && node scripts/test-event.cjs && node scripts/test-owner.cjs && node scripts/test-email-link.cjs",
+    "test:mail": "node --experimental-strip-types --test scripts/test-mail-*.mjs && node scripts/test-mail-pilot.cjs && node scripts/test-email-link.cjs",
+    "test:mail:emulator": "node scripts/test-mail-emulator.cjs",
+    "test:rehearsal": "npm run check && npm run test:unit && npm run test:accounts && node scripts/test-launch.cjs && node scripts/test-event.cjs && node scripts/test-owner.cjs && npm run test:mail",
     "cloudflare:prepare": "node scripts/cloudflare.mjs prepare",
     "cloudflare:deploy": "node scripts/cloudflare.mjs deploy",
     "test:large": "npm run build && node scripts/test-event.cjs --large",
@@ -26,6 +28,7 @@
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",
+    "jose": "6.3.1",
     "lucide-react": "1.31.0",
     "next": "16.3.4",
     "pretendard": "1.3.9",

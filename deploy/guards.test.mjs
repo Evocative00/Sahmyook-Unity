@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {active,buildIdentity,checkBindings,checkSchema,worker} from './guards.mjs'
+import {active,buildIdentity,checkBindings,checkSchema,mailBindings,worker} from './guards.mjs'
 import {promote} from './promote.mjs'
 import {checkPreview} from './health.mjs'
 
@@ -66,6 +66,17 @@ test('only main from Workers Builds can publish',()=>{
 test('the migration set and schema must be explicitly reviewed',()=>{
   checkSchema()
   assert.throws(()=>checkSchema('changed'))
+})
+
+test('school mail deploys with an intact secret set or without any production mail bindings',()=>{
+  const names=['FIREBASE_MAIL_SERVICE','RESEND_API_KEY','SCHOOL_MAIL_MODE']
+  const bindings=names.map(name=>({name,type:'secret_text'}))
+  assert.deepEqual(mailBindings([]),[])
+  assert.deepEqual(mailBindings(bindings),names)
+  assert.throws(()=>mailBindings(bindings.slice(0,2)))
+  assert.throws(()=>mailBindings([bindings[0],bindings[0],bindings[2]]))
+  bindings[0].type='plain_text'
+  assert.throws(()=>mailBindings(bindings))
 })
 
 test('the latest deployment must have exactly one active version',()=>{

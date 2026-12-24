@@ -55,6 +55,7 @@ npm run dev
 | --- | --- |
 | 학교 계정, 비회원 조회키, 합승, 분할 후원, 신고 절차 이해하기 | [참여자와 운영자 이용 안내](docs/SERVICE_GUIDE.md) |
 | 개발 환경 설치, 가상 신청, 오류 해결하기 | [로컬 실행 가이드](docs/LOCAL_SETUP.md) |
+| 학교 메일 6자리 인증, 비밀번호 재설정, 발송 한도와 장애 대응 | [Firebase와 Resend 운영·테스트 가이드](docs/MAIL_PILOT.md) |
 | 단계별 변경 내용과 수정할 파일 찾기, 팀원과 협업하기 | [개발 내역과 코드 안내](docs/DEVELOPMENT.md) |
 | 모의 행사 결과와 실제 행사 전 남은 일 확인하기 | [행사 점검 기록](docs/EVENT_CHECK.md) · [인쇄용 점검표](docs/event-check.html) |
 | 독립 서버 배포, 운영자 키 관리, 요금제 변경하기 | [Cloudflare 운영 안내](docs/CLOUDFLARE.md) |

@@ -16,7 +16,7 @@ export function schemaHash(){
 
 // Update only after the corresponding production D1 migration has been verified.
 export function checkSchema(hash=schemaHash()){
-  assert.equal(hash,'2db9e3e2f6e3c83fa6cf991c714d874836ac797229107139af90e75602755b69','D1 변경을 먼저 검토하고 운영 적용 여부를 확인하세요.')
+  assert.equal(hash,'7c307ba40885a5772f2ac3fa9c50bc52f0ed4edcdb5c07dc02d66780c922b265','D1 변경을 먼저 검토하고 운영 적용 여부를 확인하세요.')
 }
 
 export function buildIdentity(env=process.env){
@@ -34,8 +34,17 @@ export function checkHead(sha){
   assert.equal(latest.split(/\s/)[0],sha,'main에 더 최신 변경이 있습니다.')
 }
 
+export function mailBindings(bindings){
+  const optional=['FIREBASE_MAIL_SERVICE','RESEND_API_KEY','SCHOOL_MAIL_MODE']
+  const found=bindings.filter(b=>optional.includes(b.name))
+  assert(found.length===0 || (found.length===optional.length&&optional.every(name=>found.some(b=>b.name===name&&b.type==='secret_text'))),
+    '인증번호 전용 비밀 설정을 확인하세요.')
+  return found.map(b=>b.name).sort()
+}
+
 export function checkBindings({bindings,script_runtime:runtime}){
   const required=['FIREBASE_PROJECT_ID','FIREBASE_WEB_KEY','OWNER_KEY_HASH','MAIL_KEY','PAYMENT_KEY']
+  required.push(...mailBindings(bindings))
   const byName=Object.fromEntries(bindings.map(b=>[b.name,b]))
   assert.equal(bindings.length,required.length+3,'운영 바인딩 변경을 검토하세요.')
   for(const key of required) assert.equal(byName[key]?.type,'secret_text',key+' 누락')
