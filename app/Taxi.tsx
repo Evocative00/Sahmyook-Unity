@@ -117,14 +117,14 @@ export function MyTaxi({data,run}:Props){
    <div className="row"><h2><CarTaxiFront/>{t.destination}</h2><b>{t.team}조</b></div>
    <p><Clock3 size={18}/>{when(t.departure)} 출발</p>
    <p><MapPin size={18}/>{t.meeting} 집결</p>
-   <div className="row team"><span>현장 확인 표식</span><strong>{t.sign} · {t.team}조</strong></div>
+   <div className="row team"><span>확인 코드 · 조 번호</span><strong>{t.sign} · {t.team}조</strong></div>
   </div>
   <div className="row"><div><h3>일행 {t.size}명 / 4명</h3><p className="small">집결지 도착 {t.present}명 · 본인 포함</p></div>
    <div className="seats" aria-hidden="true">{[1,2,3,4].map(i=><span className={i<=t.present?'here':i<=t.size?'taken':''} key={i}>{i<=t.present?<Check/>:<UserRound/>}</span>)}</div></div>
-  <p>{t.size>=2?'안내소에서 같은 표식과 조 번호를 확인하세요. 모두 동의할 때만 함께 타세요.':closed?'모집이 끝나 일행이 없어요. 안내소에서 다른 귀가 방법을 확인하세요.':'한 명이 더 참여하면 연결돼요. 출발 전까지 이 화면에서 인원을 확인해 주세요.'}</p>
+  <p>{t.size>=2?'집결지에서 운영진과 함께 같은 조인지 확인하세요. 모두 동의할 때만 함께 타세요.':closed?'모집이 끝나 일행이 없어요. 안내소에서 다른 귀가 방법을 확인하세요.':'한 명이 더 참여하면 연결돼요. 출발 전까지 이 화면에서 인원을 확인해 주세요.'}</p>
   {t.waitingTeam&&!closed&&<div className="cheer"><b>이 회차에 혼자 기다리는 학생이 있어요.</b><p>원하면 {t.waitingTeam}조로 옮겨 함께 갈 수 있어요. {t.size>1?'이동하기 전에 지금 일행에게도 알려 주세요.':''}</p>
-   <button className="link" onClick={()=>{if(confirm((t.leader?'대표 역할을 내려놓고 ':'')+t.team+'조를 나와 같은 회차의 '+t.waitingTeam+'조로 이동할까요?'))run('taxiMove',{...ref,team:t.waitingTeam,consent:true},'새로운 조의 표식을 확인해 주세요.')}}>{t.waitingTeam}조로 옮기기</button></div>}
-  <Note>운영진에게 이 표식만 보여 주세요. 개인정보는 공유하지 마세요. 불편하면 탑승하지 말고 운영진에게 알려 주세요.<Support contact={data.config.contact} mode="link"/></Note>
+   <button className="link" onClick={()=>{if(confirm((t.leader?'대표 역할을 내려놓고 ':'')+t.team+'조를 나와 같은 회차의 '+t.waitingTeam+'조로 이동할까요?'))run('taxiMove',{...ref,team:t.waitingTeam,consent:true},'바뀐 조 번호를 확인해 주세요.')}}>{t.waitingTeam}조로 옮기기</button></div>}
+  <Note>운영진에게 확인 코드와 조 번호만 보여 주세요. 개인정보는 공유하지 마세요. 불편하면 탑승하지 말고 운영진에게 알려 주세요.<Support contact={data.config.contact} mode="link"/></Note>
   <button className={'btn '+(t.arrived?'soft':'main')} onClick={()=>run('taxiArrive',{...ref,arrived:!t.arrived},t.arrived?'도착 표시를 취소했습니다.':'집결지 도착을 표시했습니다.')}>{t.arrived?'도착 표시 취소':'집결지에 도착했어요'}</button>
   {(t.size>=2||t.leader)&&<div className="stack team-line">
    <div className="row"><h3>택시비 대표 결제자</h3><span className={'tag '+(t.hasLeader?'':'pending')}>{t.leader?'나':t.hasLeader?'선정 완료':'선정 전'}</span></div>
@@ -206,10 +206,10 @@ export function Taxi({data,run}:Props){
   </>}
   <section className="box stack steps"><h2>안전하게 만나는 방법</h2>
    <div><b>재학 인증을 마쳐 주세요</b><p>학교 이메일을 인증하고 수윙스 학적정보조회에서 학적상태가 ‘재학’으로 확인된 학생만 동행에 참여할 수 있어요.</p></div>
-   <div><b>조 번호와 표식을 대조해요</b><p><a href="#me">마이페이지</a>에 표시된 집결지에서 운영진과 일행을 확인하세요. 연락처와 집 주소를 나누지 않아도 돼요.</p></div>
+   <div><b>함께 탈 사람을 만나요</b><p><a href="#me">마이페이지</a>의 ‘택시 합승’에서 모일 장소를 확인하세요. 도착하면 운영진에게 5자리 확인 코드와 조 번호를 보여 주세요. 연락처나 집 주소는 알려 주지 않아도 돼요.</p></div>
    <div><b>모두 동의하면 출발을 확정해요</b><p>대표 결제자를 정하고 각자 도착을 표시하세요. 탑승 직전 대표자나 운영자가 출발을 확정하면 같은 곳에서 타고 함께 내려요. 불편하면 언제든 탑승을 거절할 수 있어요.</p></div>
    <div><b>택시비는 한 조에 한 번만 신청해요</b><p>대표자가 도착 후 결제한 택시비를 신청하세요. 개인 교통비와 지원 한도를 공유합니다. 지원은 보장되지 않으니 출발 전에 부담할 비용을 정하세요.</p></div>
-   <Note>위급한 상황에는 112에 신고하세요.<Support contact={data.config.contact} mode="link"/></Note>
+   <Support contact={data.config.contact} mode="link"/>
   </section>
  </div>
 }

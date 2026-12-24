@@ -1,6 +1,6 @@
 'use client'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide-react'
+import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen,UserRoundPlus} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
 import {resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
@@ -255,7 +255,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
     <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. 교통비를 신청하려면 수윙스 재학 인증도 필요해요.</p></>}
    <button type="button" className="link" onClick={()=>show('login')}>다시 로그인</button>
-  </>:<><form className="stack" method="post" onSubmit={submit}>
+  </>:<><form className={login&&mode==='login'?'stack login-form':'stack'} method="post" onSubmit={submit}>
    <h2>{mode==='signup'?'회원가입':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
    {mode==='signup'&&<><KindPicker kind={kind} onPick={pick}/>
     <p className="small">{alumni?'가입 후 졸업증명서를 제출하면 운영자가 확인하고 동문으로 인증해 드려요. 동문 계정으로는 후원에 참여할 수 있어요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
@@ -264,16 +264,18 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <span id="mail-address-hint" className="muted">{typed&&!typed.includes('@')?'사용할 주소 · '+address:alumni&&pilot==='school'?'학교 메일은 아이디만 입력해도 돼요. 개인 메일은 전체 주소를 입력하면 인증 링크를 보내요.':mode==='signup'&&!alumni?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
    </Field>
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
-   {mode!=='reset'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
+   {mode==='signup'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
    {mode!=='login'&&pilotChoice}
    {mode==='reset'&&useCode&&pilot==='school'&&<p className="small">가입 후 이메일 인증이나 첫 로그인을 마치지 않았다면 Firebase 링크를 선택하세요.</p>}
    <Agree key={mode+kind+(mode!=='login'&&useCode?'code':'link')}>Google Firebase의 계정 및 이메일 인증 처리{mode!=='login'&&useCode?'와 Resend의 학교 이메일 주소 및 인증번호 처리':''}에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
    {mode==='reset'&&<Note>보낸 사람은 삼육동행(noreply@sudonghaeng.kr)이에요. 메일이 보이지 않으면 정크 메일함도 확인하세요.</Note>}
-   <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail/>{mode==='signup'?(useCode?'가입하고 인증번호 받기':'가입하고 인증 메일 받기'):mode==='login'?'로그인하기':seconds?'재요청까지 '+waitLabel(seconds):useCode?'재설정 인증번호 받기':'재설정 메일 요청'}</button>
-   {mode==='reset'&&message&&<p role="status" className="success">{message}</p>}
-   {mode!=='signup'&&<button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>}
+   <div className="stack mail-actions">
+    <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail aria-hidden="true"/>{mode==='signup'?(useCode?'가입하고 인증번호 받기':'가입하고 인증 메일 받기'):mode==='login'?'로그인하기':seconds?'재요청까지 '+waitLabel(seconds):useCode?'재설정 인증번호 받기':'재설정 메일 요청'}</button>
+    {mode==='login'&&<a className="btn signup-link" href="#verify" onClick={login?undefined:()=>show('signup')}><UserRoundPlus aria-hidden="true"/>회원가입</a>}
+    {mode==='reset'&&message&&<p role="status" className="success">{message}</p>}
+    {mode!=='signup'&&<button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>}
+   </div>
   </form>
-  {mode==='login'&&<div className="join-row"><span>계정이 없으신가요?</span><a className="btn soft" href="#verify">회원가입</a></div>}
   {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
   {busy&&!guard.panel&&<p role="status">{queueSeconds
    ?'인증번호 요청이 몰리고 있어요. 이 화면에서 기다리면 '+queueSeconds+'초 후 자동으로 다시 요청해요.'
