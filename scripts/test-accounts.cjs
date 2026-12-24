@@ -29,8 +29,12 @@ const base = "http://test.local";
 const keys = {};
 const randomKey = () => require('node:crypto').randomBytes(20).toString('hex');
 const identity = id => id === 'organizer' ? { "oai-authenticated-user-id": id, "oai-authenticated-user-email": id + "@example.test", "x-ride-console": "1" } : sessions[id] ? { "x-ride-session": sessions[id] } : id ? { "x-ride-receipt": keys[id] ||= randomKey() } : {};
+const dispatch = (id, a, b) => mf.dispatchFetch(base + '/api', {
+    headers: { ...identity(id), "content-type": "application/json", "x-ride": "1" },
+    ...(a ? { method: "POST", body: JSON.stringify({ ...b, action: a }) } : {})
+});
 const send = async (id, a, b = {}, status = 200) => {
-    const res = await mf.dispatchFetch(base + '/api', { headers: { ...identity(id), "content-type": "application/json", "x-ride": "1" }, ...(a ? { method: "POST", body: JSON.stringify({ ...b, action: a }) } : {}) });
+    const res = await dispatch(id, a, b);
     const j = await res.json();
     assert.equal(res.status, status, id + ":" + a + " " + res.status + " " + (j.error || ''));
     if (res.ok && a === 'mailConfirm')
@@ -1134,4 +1138,269 @@ const admin = 'organizer';
     assert(!JSON.stringify(outbox).includes('student@') && !JSON.stringify(outbox).includes('테스트'));
     assert(outbox.length >= 5);
     console.log('Dispute, reassignment, partial close, archive, Discord mock passed');
+
+    // Start a new event after the archive. Only backdate the selected synthetic records.
+    async function checkUnresponsiveDonations() {
+        const baseline = await org(), previous = [4000, 3000, 9000, 3000, fullGift];
+        await send(admin, 'mailToggle', { open: true, rev: baseline.mail.manager.rev });
+        await send(admin, 'save', { ...cfg, responseMinutes: 5, rev: baseline.config.rev });
+        const minute = 60000, day = 24 * 60 * minute;
+        const student = 'missing-student', donor = 'missing-donor';
+        async function approvedClaim(who, photo, amount = 4000) {
+            await verifyStudent(who);
+            const configRev = (await org()).config.rev;
+            const { id } = await send(who, 'apply', { ...bill, inbound: amount, outbound: 0, photos: [jpeg(photo)], configRev });
+            await send(admin, 'approve', { id, rev: 1, riskConfirmed: true });
+            return async () => (await org()).queue.find(r => r.id === id);
+        }
+        const claim = await approvedClaim(student, 93);
+        const share = async id => (await claim()).parts.find(p => p.id === id);
+        const release = row => ({ ...ref(row), confirm: true, note: '후원자 연락 후 미열람 확인' });
+        const unconfirmed = c => ({ ...disputeRef(c), result: 'unconfirmed', contacted: true, confirm: true,
+            resolution: '학생과 후원자 연락 시도 후 입금 미확인' });
+        const reportMissing = row => ({ ...ref(row), note: '입금 내역 확인 요청', category: 'missing', confirm: true });
+        const ageReview = (c, elapsed = day) => db.prepare('UPDATE disputes SET opened=?,reviewed=? WHERE id=?')
+            .bind(Date.now() - 2 * day, Date.now() - elapsed, c.id).run();
+        async function authorize(who, max) {
+            const { id } = await send(who, 'match', { ...match, max });
+            await send(student, 'accept', { ...ref(await share(id)), ...creds });
+            const row = await share(id);
+            assert.equal(row.accountOpenedAt, 0);
+            return row;
+        }
+        async function agePart(row, minutes = 30) {
+            await db.prepare('UPDATE parts SET created=?,changed=? WHERE id=?')
+                .bind(Date.now() - day, Date.now() - minutes * minute, row.id).run();
+        }
+        const first = await authorize('paid-sibling', 1000);
+        await send('paid-sibling', 'send', ref(first));
+        await agePart(first);
+        await send(admin, 'releaseUnopened', release(await share(first.id)), 409);
+        await send(student, 'receive', ref(await share(first.id)));
+        const paid = await share(first.id);
+        const unopened = await authorize('inactive', 2000);
+        const request = release(unopened);
+        await agePart(unopened, 29);
+        await send(admin, 'releaseUnopened', request, 409);
+        await agePart(unopened);
+        for (const who of [student, 'inactive', 'stranger'])
+            await send(who, 'releaseUnopened', request, 403);
+        for (const note of [' 가 ', '가'.repeat(161), '연락 https://example.test', '계좌 000-000-0000'])
+            await send(admin, 'releaseUnopened', { ...request, note }, 400);
+        await send(admin, 'releaseUnopened', { ...request, confirm: false }, 400);
+        await send(admin, 'releaseUnopened', { ...request, rev: request.rev - 1 }, 409);
+        await send('stranger', 'reveal', ref(unopened), 403);
+        assert.equal((await share(unopened.id)).accountOpenedAt, 0);
+        await db.prepare('UPDATE parts SET accountOpenedAt=NULL WHERE id=?').bind(unopened.id).run();
+        await send(admin, 'releaseUnopened', { ...request, accountOpenedAt: 0 }, 409);
+        await db.prepare('UPDATE parts SET accountOpenedAt=0 WHERE id=?').bind(unopened.id).run();
+        await send(admin, 'releaseUnopened', request);
+        await send(admin, 'releaseUnopened', request, 409);
+        await send('inactive', 'reveal', ref(unopened), 409);
+        const afterRelease = await claim();
+        assert.deepEqual(afterRelease.parts, [paid]);
+        assert.deepEqual([afterRelease.received, afterRelease.remaining], [1000, 3000]);
+        const log = await findCase(unopened.id);
+        assert.equal(log.role, 'operator');
+        assert.equal(log.state, 'released');
+        assert(log.closed);
+        assert.equal(log.detail, request.note);
+        for (const who of [student, 'inactive']) assert(!JSON.stringify(await send(who)).includes(request.note));
+        notice(await send(student), unopened.id, 'released', 'student');
+        notice(await send('inactive'), unopened.id, 'released', 'donor');
+
+        // A successful release and a disclosure must never both win the same race.
+        let target = await authorize(donor, 1000);
+        await agePart(target);
+        const [opened, freed] = await Promise.all([
+            dispatch(donor, 'reveal', ref(target)), dispatch(admin, 'releaseUnopened', release(target))
+        ]);
+        const payment = await opened.json();
+        await freed.json();
+        assert.deepEqual([opened.status, freed.status].sort(), [200, 409]);
+        if (freed.ok) {
+            assert.equal(payment.account, undefined);
+            assert.equal(await share(target.id), undefined);
+            target = await authorize(donor, 1000);
+            await agePart(target);
+            assert.equal((await send(donor, 'reveal', ref(target))).account, creds.account);
+        } else {
+            assert.equal(payment.account, creds.account);
+            assert.equal(await findCase(target.id), undefined);
+        }
+        const firstView = (await share(target.id)).accountOpenedAt;
+        assert(Number.isSafeInteger(firstView) && firstView > 0);
+        assert.equal((await send(donor, 'reveal', ref(target))).account, creds.account);
+        assert.equal((await share(target.id)).accountOpenedAt, firstView);
+        for (const who of ['', student, donor]) assert(!JSON.stringify(await send(who)).includes('accountOpenedAt'));
+        await send(admin, 'releaseUnopened', release(target), 409);
+
+        await send(student, 'report', reportMissing(target));
+        await agePart(target);
+        await send(admin, 'releaseUnopened', release(await share(target.id)), 409);
+        const reported = await findCase(target.id);
+        await send(admin, 'finishDispute', unconfirmed(reported), 409);
+        const review = await start(reported);
+        const issue = await answer(review, student, 'issue');
+        await ageReview(issue);
+        await send(admin, 'finishDispute', unconfirmed(issue), 409);
+        const oneAnswer = await answer(issue, student, 'none');
+        const close = unconfirmed(oneAnswer);
+        await ageReview(oneAnswer, day - minute);
+        await send(admin, 'finishDispute', close, 409);
+        await ageReview(oneAnswer);
+        await send(student, 'finishDispute', close, 403);
+        await send(admin, 'finishDispute', { ...close, contacted: false }, 409);
+        for (const bad of [{ confirm: false }, { resolution: '문의 test@example.test' }])
+            await send(admin, 'finishDispute', { ...close, ...bad }, 400);
+        await send(admin, 'finishDispute', unconfirmed(review), 409);
+        await send(admin, 'finishDispute', close);
+        await send(admin, 'finishDispute', close, 409);
+        const closed = await findCase(target.id);
+        assert.equal(closed.state, 'unconfirmed');
+        assert(closed.closed >= closed.reviewed + day);
+        notice(await send(student), target.id, 'unconfirmed', 'student');
+        const donorView = await send(donor);
+        notice(donorView, target.id, 'unconfirmed', 'donor');
+        assert(!donorView.inbox.some(n => n.ref === target.id && n.kind === 'received'));
+        const outstanding = await claim();
+        assert.deepEqual([outstanding.state, outstanding.received, outstanding.remaining], ['ready', 1000, 2000]);
+        assert.equal((await share(target.id)).state, 'unconfirmed');
+        await send(admin, 'reconcile', reconcile(outstanding), 409);
+        await send(student, 'receive', ref(await share(target.id)), 409);
+        await checkBoard([2000], [], [...previous, 1000]);
+        await send(donor, 'match', match, 409);
+        const balance = await authorize('balance', 4000);
+        assert.equal(balance.amount, 2000);
+        await send(student, 'receive', ref(balance));
+        await send('another', 'match', match, 409);
+        const terminal = await claim();
+        assert.deepEqual([terminal.state, terminal.received, terminal.remaining], ['unconfirmed', 3000, 0]);
+        assert.equal((await org()).stats.total, baseline.stats.total + 3000);
+        await checkBoard([], [], [...previous, 3000]);
+        const check = reconcile(terminal);
+        await send(admin, 'reconcile', { ...check, amount: terminal.amount }, 409);
+        await send(admin, 'reconcile', check);
+        const reopen = { ...disputeRef(closed), note: '추가 입금 내역 도착', confirm: true };
+        await send(admin, 'reopenDispute', reopen, 409);
+        await send(admin, 'reconcile', { ...check, version: 1, checked: false });
+        await send(donor, 'reopenDispute', reopen, 403);
+        await send(admin, 'reopenDispute', { ...reopen, confirm: false }, 400);
+        await send(admin, 'reopenDispute', { ...reopen, note: '' }, 400);
+        await send(admin, 'reopenDispute', { ...reopen, version: closed.version - 1 }, 409);
+        await send(admin, 'reopenDispute', reopen);
+        await send(admin, 'reopenDispute', reopen, 409);
+        const reopened = await findCase(target.id);
+        assert.notEqual(reopened.id, closed.id);
+        assert.deepEqual([reopened.state, reopened.studentAnswer, reopened.donorAnswer], ['review', '', '']);
+        notice(await send(student), target.id, 'reopened', 'student');
+        notice(await send(donor), target.id, 'reopened', 'donor');
+        assert.equal((await share(target.id)).state, 'hold');
+        await send('another', 'match', match, 409);
+        const replied = await answer(await answer(reopened, student, 'paid'), donor, 'paid');
+        await ageReview(replied);
+        await send(admin, 'finishDispute', unconfirmed(replied), 409);
+        await finish(replied, 'paid');
+        const complete = await claim();
+        assert.deepEqual([complete.state, complete.received], ['done', 4000]);
+        assert.equal(notice(await send(donor), target.id, 'received', 'donor').amount, 1000);
+        assert.deepEqual((await org()).disputes.find(c => c.id === closed.id), closed);
+        await send(admin, 'reconcile', { ...reconcile(complete), version: 2 });
+        assert.equal((await org()).stats.total, baseline.stats.total + 4000);
+        console.log('Unopened release, concurrent reveal, reserved shares, reconciliation and late confirmation passed');
+
+        // A late correction must not return a manually closed shortfall to the matching pool.
+        const shortfall = await approvedClaim('manual-close', 95, 3000);
+        const small = await send('late-donor', 'match', { ...match, max: 1000 });
+        const smallShare = async () => (await shortfall()).parts.find(p => p.id === small.id);
+        await send('manual-close', 'accept', { ...ref(await smallShare()), ...creds });
+        await send('late-donor', 'report', reportMissing(await smallShare()));
+        await agePart(small);
+        await send(admin, 'releaseUnopened', release(await smallShare()), 409);
+        const timeout = await start(await findCase(small.id));
+        await ageReview(timeout);
+        await send(admin, 'finishDispute', unconfirmed(timeout));
+        const left = await shortfall();
+        assert.deepEqual([left.amount, left.received, left.remaining], [3000, 0, 2000]);
+        await send(admin, 'closePartial', ref(left));
+        const manual = await shortfall();
+        assert.deepEqual([manual.state, manual.received, manual.remaining], ['unconfirmed', 0, 0]);
+        await send(admin, 'reconcile', { ...reconcile(manual), amount: small.amount }, 409);
+        await send('another', 'match', match, 409);
+        const correction = await findCase(small.id);
+        await send(admin, 'reopenDispute', { ...disputeRef(correction), note: '뒤늦은 입금 확인', confirm: true });
+        for (const row of [await shortfall(), (await send('manual-close')).mine[0]]) {
+            assert.deepEqual([row.state, row.remaining, row.parts[0].state], ['ready', 0, 'hold']);
+        }
+        await checkBoard([], [1000], [...previous, 4000]);
+        await send('another', 'match', match, 409);
+        const late = await answer(await findCase(small.id), 'late-donor', 'paid');
+        await finish(await answer(late, 'manual-close', 'paid'), 'paid');
+        const corrected = await shortfall();
+        assert.deepEqual([corrected.state, corrected.received, corrected.remaining], ['partial', 1000, 0]);
+        await send(admin, 'reconcile', reconcile(corrected));
+        await send('another', 'match', match, 409);
+        console.log('Manual closure preserved the shortfall after a late partial receipt');
+
+        const closedEmpty = await approvedClaim('closed-empty', 96, 3000);
+        const emptyPart = await send('closed-empty-donor', 'match', { ...match, max: 1000 });
+        await send('closed-empty', 'accept', { ...ref((await closedEmpty()).parts[0]), ...creds });
+        await send(admin, 'report', reportMissing((await closedEmpty()).parts[0]));
+        const missingPayment = await start(await findCase(emptyPart.id));
+        await ageReview(missingPayment);
+        await send(admin, 'finishDispute', unconfirmed(missingPayment));
+        await send(admin, 'closePartial', ref(await closedEmpty()));
+        await send(admin, 'reopenDispute', { ...disputeRef(await findCase(emptyPart.id)), note: '미입금 제보 확인', confirm: true });
+        const unpaid = await answer(await findCase(emptyPart.id), 'closed-empty-donor', 'none');
+        const neither = await answer(unpaid, 'closed-empty', 'none');
+        await send(admin, 'finishDispute', { ...disputeRef(neither), ...decision('released') }, 409);
+        await finish(neither, 'cancelled');
+        assert.equal((await closedEmpty()).state, 'cancelled');
+        await send('another', 'match', match, 409);
+        console.log('Late non-payment cannot revive a manually closed shortfall');
+
+        // Recreate a pre-split direct offer using the synthetic donor of the completed share.
+        const direct = await approvedClaim('direct-student', 94);
+        const directId = (await direct()).id;
+        async function consentDirect() {
+            await db.prepare("UPDATE requests SET state='offered',donor=(SELECT donor FROM parts WHERE id=?),expiresAt=?,rev=rev+1 WHERE id=?")
+                .bind(first.id, Date.now() + 5 * minute, directId).run();
+            await send('direct-student', 'accept', { ...ref(await direct()), ...creds });
+            await db.prepare('UPDATE requests SET changed=? WHERE id=?').bind(Date.now() - 30 * minute, directId).run();
+            const row = await direct();
+            assert.equal(row.accountOpenedAt, 0);
+            return row;
+        }
+        await send(admin, 'releaseUnopened', release(await consentDirect()));
+        assert.equal((await direct()).state, 'ready');
+        assert.deepEqual(await db.prepare('SELECT donor,payment FROM requests WHERE id=?').bind(directId).first(),
+            { donor: null, payment: null });
+        const consented = await consentDirect();
+        await db.prepare('UPDATE requests SET accountOpenedAt=NULL WHERE id=?').bind(directId).run();
+        await send(admin, 'releaseUnopened', release(consented), 409);
+        await db.prepare('UPDATE requests SET accountOpenedAt=0 WHERE id=?').bind(directId).run();
+        assert.equal((await send('paid-sibling', 'reveal', ref(consented))).account, creds.account);
+        assert((await direct()).accountOpenedAt > 0);
+        for (const who of ['direct-student', 'paid-sibling']) assert(!JSON.stringify(await send(who)).includes('accountOpenedAt'));
+        await send(admin, 'releaseUnopened', release(consented), 409);
+        await send('direct-student', 'report', reportMissing(consented));
+        const missing = await start(await findCase(directId));
+        await ageReview(missing);
+        await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
+        await send(admin, 'save', { ...cfg, accepting: 0, funding: 0, stage: 'closed', rev: (await org()).config.rev });
+        const archive = { confirm: '마감 후 삭제' };
+        await send(admin, 'archive', archive, 400);
+        await send(admin, 'finishDispute', unconfirmed(missing));
+        const noReceipt = await direct();
+        assert.deepEqual([noReceipt.state, noReceipt.received], ['unconfirmed', 0]);
+        await send(admin, 'reconcile', { ...reconcile(noReceipt), amount: noReceipt.amount }, 409);
+        await send(admin, 'archive', archive);
+        for (const table of ['disputes', 'match_events', 'parts', 'reconciliation_log'])
+            assert.equal(await db.prepare('SELECT COUNT(*) n FROM ' + table).first('n'), 0);
+        assert.equal(await db.prepare('SELECT COUNT(accountOpenedAt) n FROM requests').first('n'), 0);
+        assert.equal((await org()).stats.total, baseline.stats.total + 5000);
+        await checkBoard([], [], [...previous, 4000, 1000]);
+        console.log('Legacy direct consent, unknown disclosure history and unconfirmed archival passed');
+    }
+    await checkUnresponsiveDonations();
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => mf.dispose());

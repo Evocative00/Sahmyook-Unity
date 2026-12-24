@@ -48,6 +48,8 @@
 }
 .ops-time.ops-due {background: #fff3e0; color: var(--warn)}
 .ops-time p {flex-basis: 100%; color: inherit}
+.ops-note {display: grid; grid-template-columns: minmax(0,1fr); gap: 12px}
+.ops-note input[aria-invalid=true] {border-color: var(--red)}
 .op-alert-settings {max-width: 830px; margin: 16px auto 0; padding-block: 8px}
 .toast.op-toast {top: 12px; bottom: auto; z-index: 55; max-height: 40vh; overflow: auto}
 .op-home ~ .op-alert-settings {max-width: none}

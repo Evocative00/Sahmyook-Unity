@@ -18,6 +18,7 @@ export const tickets=sqliteTable("tickets",{
   code:text().primaryKey().notNull(), issued:integer().notNull()
 });
 export const requests=sqliteTable("requests",{
+  accountOpenedAt:integer(),
   riskCheckedAt:integer(),
   id:text().primaryKey().notNull(), student:text().notNull(), code:text().notNull().unique(),
   inbound:integer().notNull(), outbound:integer().notNull(), amount:integer().notNull(),
@@ -67,6 +68,7 @@ export const enrollments=sqliteTable("enrollments",{
  uniqueIndex('one_alumni').on(t.numberKey).where(sql`state='alumni'`),
  index('alumni_queue').on(t.kind).where(sql`state='pending'`)])
 export const parts=sqliteTable("parts",{
+ accountOpenedAt:integer(),
  expiresAt:integer(),id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
  state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
 },t=>[

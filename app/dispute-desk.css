@@ -46,7 +46,8 @@
 .dd-status {justify-self:center;font-size:.89rem;line-height:1.5;background:#f2f4f6;color:#4e5968;border-radius:8px;padding:4px 10px}
 .dd-status[data-tone=issue] {background:#ffeeee;color:#d22030}
 .dd-status[data-tone=ready] {background:#f0faf6;color:#027648}
-.dd-status[data-tone=waiting] {background:#fff3e0;color:var(--warn)}
+.dd-status[data-tone=waiting],.dd-status[data-tone=unanswered] {background:#fff3e0;color:var(--warn)}
+.dd-action .btn:disabled {cursor:not-allowed}
 .dd-content,.dd-end {display:grid;gap:17px;grid-template-columns:minmax(0,1fr)}
 .dd-content {padding:8px var(--dd-pad) var(--dd-pad);border-top:1px solid var(--line)}
 .dd-content p {margin:0}

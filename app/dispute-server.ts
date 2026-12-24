@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
-import {validDisputeText,disputeCategories,type Dispute,type RideNotice} from './data'
+import {validDisputeText,disputeCategories,type Dispute,type RideNotice,type RecordView} from './data'
 import {changeNotices} from './match-server'
+import {canCloseUnconfirmed,canReleaseUnopened,unopenedDelay,unansweredDelay} from './unresponsive'
 
 const q=(s:string,...args:unknown[])=>args.length?env.DB!.prepare(s).bind(...args):env.DB!.prepare(s)
 type Body=Record<string,unknown>
@@ -14,7 +15,7 @@ const invalidText='연락처, 계좌번호, 링크 없이 2~160자로 작성해 
 
 export function disputeQuery(operator:boolean,user:string|null){
  const columns='id,ref,parent,amount,category,state,version,opened,reviewed,closed,studentAnswer,donorAnswer,studentAt,donorAt,resolution'
- const order=" ORDER BY CASE WHEN closed=0 THEN 0 ELSE 1 END,opened DESC,id"
+ const order=" ORDER BY CASE WHEN closed=0 THEN 0 ELSE 1 END,opened DESC,rowid DESC"
  // Both parties see the financial outcome. Never select report text or private identities for participants.
  return operator?q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect FROM disputes"+order):
    q("SELECT "+columns+",CASE WHEN student=? THEN 'student' ELSE 'donor' END mine FROM disputes WHERE student=? OR donor=?"+order,user,user,user)
@@ -36,13 +37,68 @@ function notify(c:Internal,kind:RideNotice['kind'],now:number,answeredBy?:string
    c.ref,kind,c.amount,now,c.student,c.donor,+(answeredBy==='student'),+(answeredBy==='donor'))
 }
 
+// Operator-only caller. No timer can release an account that may have been seen.
+export async function releaseUnopened(b:Body,r:Connection&Pick<RecordView,'rev'|'state'|'accountOpenedAt'|'changed'>){
+ const now=Date.now()
+ if(b.confirm!==true||!allowed(b.note))return fail(invalidText)
+ if(!r.donor||!canReleaseUnopened(r,now))return fail('동의 후 30분이 지나고 계좌 미열람이 확실한 연결만 해제할 수 있습니다.',409)
+ const guard=` WHERE id=? AND rev=? AND donor=? AND state='authorized' AND payment IS NOT NULL
+   AND accountOpenedAt=0 AND changed>0 AND changed<=?
+   AND NOT EXISTS(SELECT 1 FROM disputes WHERE ref=? AND closed=0)`
+ const args=[r.id,r.rev,r.donor,now-unopenedDelay,r.id]
+ const change=r.parent?
+  q('DELETE FROM parts'+guard+" AND EXISTS(SELECT 1 FROM requests WHERE id=parts.parent AND state='ready')",...args):
+  q(`UPDATE requests SET state='ready',donor=NULL,sender=NULL,cheer=NULL,email=NULL,payment=NULL,
+     accountOpenedAt=NULL,note=NULL,changed=?,rev=rev+1`+guard+" AND received=0 AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id)",now,...args)
+ // Keep the free-text note private. Both parties see a fixed explanation and time.
+ const audit=q(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,state,closed,resolution)
+   SELECT upper(hex(randomblob(6))),?,?,?,?,?,'operator','other',?,?,'released',?,
+   '동의 후 30분 이상 계좌 미열람으로 연결 해제' WHERE changes()>0`,
+   r.id,r.parent||r.id,r.amount,r.student,r.donor,String(b.note).trim(),now,now)
+ const batch=[change,audit,...changeNotices('release',r,now)]
+ if(r.parent)batch.push(parentUpdate(r.parent,now))
+ const [result]=await env.DB!.batch(batch)
+ return result.meta.changes?complete():fail(stale,409)
+}
+
+// Preserve the closed record and collect fresh answers. Reopening never restores
+// the encrypted account or exposes it to either party.
+async function reopen(b:Body,c:Internal,now:number){
+ if(b.confirm!==true||!allowed(b.note))return fail(invalidText)
+ if(c.state!=='unconfirmed'||!c.closed)return fail(stale,409)
+ const direct=c.parent===c.ref
+ const connection=direct?
+  "SELECT 1 FROM requests r WHERE r.id=d.ref AND r.student=d.student AND r.donor=d.donor AND r.amount=d.amount AND r.state='unconfirmed'":
+  `SELECT 1 FROM parts p JOIN requests r ON r.id=p.parent WHERE p.id=d.ref AND p.parent=d.parent AND r.student=d.student
+    AND p.donor=d.donor AND p.amount=d.amount AND r.state IN ('ready','unconfirmed') AND p.state='unconfirmed'`
+ const create=q(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,state,reviewed)
+   SELECT upper(hex(randomblob(6))),ref,parent,amount,student,donor,'operator',category,?,?,'review',?
+   FROM disputes d WHERE d.id=? AND d.version=? AND d.state='unconfirmed' AND d.closed>0
+    AND NOT EXISTS(SELECT 1 FROM disputes later WHERE later.ref=d.ref AND later.rowid>d.rowid)
+    AND EXISTS(${connection})
+    AND COALESCE((SELECT checked FROM reconciliation_log WHERE id=d.parent ORDER BY version DESC LIMIT 1),0)=0
+    AND NOT EXISTS(SELECT 1 FROM parts WHERE donor=d.donor AND state IN ('offered','authorized','sent','hold'))
+    AND NOT EXISTS(SELECT 1 FROM requests WHERE donor=d.donor AND state IN ('offered','authorized','sent','hold'))`,
+    String(b.note).trim(),now,now,c.id,c.version)
+ const hold=q(`UPDATE ${direct?'requests':'parts'} SET state='hold',changed=?,rev=rev+1
+   WHERE id=? AND state='unconfirmed' AND changes()>0`,now,c.ref)
+ const batch=[create,hold,notify(c,'reopened',now)]
+ if(!direct)batch.push(q(`UPDATE requests SET changed=?,rev=rev+1,
+   state=CASE WHEN state='unconfirmed' AND amount>(SELECT SUM(amount) FROM parts WHERE parent=requests.id)
+              THEN 'unconfirmed' ELSE 'ready' END WHERE id=? AND changes()>0`,now,c.parent))
+ const [result]=await env.DB!.batch(batch)
+ return result.meta.changes?complete():fail('최신 종료 건인지 확인하세요. 대조 완료는 취소하고, 후원자의 다른 진행 중 연결은 먼저 처리해야 합니다.',409)
+}
+
 export async function disputeAction(b:Body,user:string|null,admin:boolean){
  if(b.action!=='answerDispute'&&!admin)return fail('운영자 전용입니다.',403)
  if(typeof b.id!=='string'||!/^[A-F0-9]{12}$/.test(b.id)||!Number.isSafeInteger(b.version))return fail('신고 번호와 처리 상태를 확인하세요.')
  const c=await q('SELECT * FROM disputes WHERE id=?',b.id).first<Internal>()
  if(!c||(!admin&&user!==c.student&&user!==c.donor))return fail('처리 권한이 없습니다.',403)
- if(b.version!==c.version||c.closed)return fail(stale,409)
+ if(b.version!==c.version)return fail(stale,409)
  const now=Date.now()
+ if(b.action==='reopenDispute')return reopen(b,c,now)
+ if(c.closed)return fail(stale,409)
  if(b.action==='startDispute'||b.action==='answerDispute'){
   const start=b.action==='startDispute'
   const role=user===c.student?'student':user===c.donor?'donor':null
@@ -58,27 +114,39 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
   return result.meta.changes?complete():fail(stale,409)
  }
 
- const outcome=b.result,paid=outcome==='paid',direct=c.parent===c.ref
- if(b.confirm!==true||(!paid&&outcome!=='released'&&!(direct&&outcome==='cancelled')))return fail('허용된 처리 방법을 확인하세요.')
+ const outcome=b.result,paid=outcome==='paid',direct=c.parent===c.ref,unconfirmed=outcome==='unconfirmed'
+ if(b.confirm!==true||(!paid&&!unconfirmed&&outcome!=='released'&&outcome!=='cancelled'))return fail('허용된 처리 방법을 확인하세요.')
  if(!allowed(b.resolution))return fail(invalidText)
  const required=paid?'paid':'none'
- if(c.state!=='review'||c.studentAnswer!==required||c.donorAnswer!==required){
+ if(unconfirmed){
+  if(b.contacted!==true||!canCloseUnconfirmed(c,now))return fail('검토 시작 후 24시간이 지나고, 양측에 확인을 요청했지만 답변이 누락된 경우만 미확인 종료할 수 있습니다.',409)
+ }else if(c.state!=='review'||c.studentAnswer!==required||c.donorAnswer!==required){
   return fail('검토를 시작하고 양측이 같은 내용으로 확인한 뒤에만 종결할 수 있습니다.',409)
  }
  // Compare-and-set closes the exact case and locks its evidence before changing money.
+ // If the operator already closed the unassigned balance and the last share
+ // was never paid, require explicit cancellation instead of reviving that balance.
+ const lastClosedShare="r.state='unconfirmed' AND r.received=0 AND NOT EXISTS(SELECT 1 FROM parts sibling WHERE sibling.parent=r.id AND sibling.id<>p.id)"
+ const terminalGuard=outcome==='cancelled'?' AND ('+lastClosedShare+')':outcome==='released'?' AND NOT ('+lastClosedShare+')':''
  const held=direct?
   "SELECT 1 FROM requests r WHERE r.id=disputes.ref AND r.student=disputes.student AND r.donor=disputes.donor AND r.amount=disputes.amount AND r.state='hold'":
-  "SELECT 1 FROM parts p JOIN requests r ON r.id=p.parent WHERE p.id=disputes.ref AND p.parent=disputes.parent AND r.student=disputes.student AND p.donor=disputes.donor AND p.amount=disputes.amount AND r.state='ready' AND p.state='hold'"
+  "SELECT 1 FROM parts p JOIN requests r ON r.id=p.parent WHERE p.id=disputes.ref AND p.parent=disputes.parent AND r.student=disputes.student AND p.donor=disputes.donor AND p.amount=disputes.amount AND r.state IN ('ready','unconfirmed') AND p.state='hold'"+terminalGuard
+ const evidence=unconfirmed?
+  "reviewed>0 AND reviewed<=? AND studentAnswer<>'issue' AND donorAnswer<>'issue' AND (studentAnswer='' OR donorAnswer='')":
+  "studentAnswer=? AND donorAnswer=?"
  const finish=q(`UPDATE disputes SET state=?,closed=?,resolution=?,version=version+1
-   WHERE id=? AND version=? AND state='review' AND studentAnswer=? AND donorAnswer=? AND EXISTS(${held})`,
-   outcome,now,String(b.resolution).trim(),c.id,c.version,required,required)
- const movement=direct?
+   WHERE id=? AND version=? AND state='review' AND closed=0 AND ${evidence} AND EXISTS(${held})`,
+   outcome,now,String(b.resolution).trim(),c.id,c.version,...(unconfirmed?[now-unansweredDelay]:[required,required]))
+ const movement=unconfirmed?
+  q(`UPDATE ${direct?'requests':'parts'} SET state='unconfirmed',payment=NULL,sender=NULL,cheer=NULL,note=NULL,
+      changed=?,rev=rev+1 WHERE id=? AND state='hold' AND changes()>0`,now,c.ref):
+  direct?
   q(`UPDATE requests SET state=?,donor=?,payment=NULL,sender=NULL,email=NULL,note=NULL,
       cheer=CASE WHEN ?='done' THEN cheer ELSE NULL END,changed=?,rev=rev+1 WHERE id=? AND state='hold' AND changes()>0`,
     paid?'done':outcome==='cancelled'?'cancelled':'ready',paid?c.donor:null,paid?'done':'ready',now,c.ref):
   paid?q("UPDATE parts SET state='done',payment=NULL,sender=NULL,note=NULL,changed=?,rev=rev+1 WHERE id=? AND state='hold' AND changes()>0",now,c.ref):
     q("DELETE FROM parts WHERE id=? AND state='hold' AND changes()>0",c.ref)
- const notices=changeNotices(paid?'receive':'resolve',{...c,id:c.ref},now)
+ const notices=unconfirmed?[notify(c,'unconfirmed',now)]:changeNotices(paid?'receive':'resolve',{...c,id:c.ref},now)
  const batch=[finish,movement,...notices]
  if(!direct)batch.push(parentUpdate(c.parent,now))
  const [result]=await env.DB!.batch(batch)
@@ -87,5 +155,13 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
 
 export function parentUpdate(id:string,now:number){
  const paid="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='done'),0)"
- return q("UPDATE requests SET received="+paid+",state=CASE WHEN amount="+paid+" THEN 'done' ELSE 'ready' END,changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()>0",now,id)
+ const reserved="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='unconfirmed'),0)"
+ // A manually closed shortfall stays closed during late receipt corrections.
+ return q(`UPDATE requests SET received=${paid},state=CASE
+   WHEN amount=${paid} THEN 'done'
+   WHEN amount=${paid}+${reserved} THEN 'unconfirmed'
+   WHEN state='unconfirmed' AND EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state IN ('unconfirmed','hold')) THEN 'unconfirmed'
+   WHEN state='unconfirmed' AND ${paid}>0 THEN 'partial'
+   WHEN state='unconfirmed' THEN 'cancelled'
+   ELSE 'ready' END,changed=?,rev=rev+1 WHERE id=? AND state IN ('ready','unconfirmed') AND changes()>0`,now,id)
 }

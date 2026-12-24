@@ -20,8 +20,26 @@ const {ledger, totals, filterLedger, defaultFilter, koreaStamp} = await import(s
 const {missingDetails,intakeChanges,inReview,archiveTasks}=await import(source('operations'))
 const {empty,defaults}=await import(source('data'))
 const {settlementWorkbook} = await import(source('settlement-export'))
+const {canReleaseUnopened,canCloseUnconfirmed}=await import(source('unresponsive'))
 
 const now = Date.parse('2090-03-13T15:00:00Z')
+test('동의 후 30분부터 미열람이 기록된 송금 대기 건만 해제할 수 있다',()=>{
+  const r={state:'authorized',changed:now-30*60_000,accountOpenedAt:0}
+  assert.equal(canReleaseUnopened(r,now-1),false)
+  assert.equal(canReleaseUnopened(r,now),true)
+  for(const accountOpenedAt of [undefined,null,now-1])
+    assert.equal(canReleaseUnopened({...r,accountOpenedAt},now),false)
+  for(const state of ['sent','done','hold','unconfirmed','offered'])
+    assert.equal(canReleaseUnopened({...r,state},now),false)
+})
+test('검토 시작 24시간 뒤에도 무응답일 때만 미확인 종료하고 문제 제기와 답변 불일치는 보류한다',()=>{
+  const c={state:'review',reviewed:now-24*60*60_000,closed:0,studentAnswer:'none',donorAnswer:''}
+  assert.equal(canCloseUnconfirmed(c,now-1),false)
+  assert.equal(canCloseUnconfirmed(c,now),true)
+  for(const overrides of [{reviewed:0},{state:'open'},{closed:now},{donorAnswer:'paid'},
+    {donorAnswer:'none'},{studentAnswer:'issue'},{studentAnswer:'',donorAnswer:'issue'}])
+    assert.equal(canCloseUnconfirmed({...c,...overrides},now),false)
+})
 test('접수 준비와 신청·후원 변경은 홈 화면 단계와 별개다',()=>{
   assert.deepEqual(missingDetails(defaults),['총회 날짜','장소','1인 지원 한도','공개 문의처'])
   const cfg={...defaults,date:'2090-03-13',place:'강당',contact:'문의처',cap:30000}
@@ -40,7 +58,7 @@ test('분할 후원 단계는 신청 기준으로 집계하고 잔액·신고·�
   for(const key of ['finished','authorized','pending','hold'])assert.equal(inReview(request,key,now),false,key)
   assert.equal(inReview({...request,amount:7000},'ready',now),false)
   assert.equal(inReview({...request,parts:[{state:'hold',amount:3000}]},'ready',now),false)
-  for(const state of ['done','partial'])assert.equal(inReview({state},'finished',now),true)
+  for(const state of ['done','partial','unconfirmed'])assert.equal(inReview({state},'finished',now),true)
 })
 
 test('마감 전 남은 일은 미종료 회차, 진행 중인 신청, 미처리 신고와 인증만 표시한다',()=>{
@@ -49,7 +67,7 @@ test('마감 전 남은 일은 미종료 회차, 진행 중인 신청, 미처리
     taxi:{slots:[{state:'paused'}]},queue:[{state:'ready'}],disputes:[{closed:0}]}
   assert.deepEqual(archiveTasks(d).map(t=>t.tab),['settings','mail','mail','taxi','disputes','review'])
   assert.deepEqual(archiveTasks({...empty,enrollment:{queue:[{state:'approved'}]},disputes:[{closed:1}],
-    queue:['done','partial','rejected','cancelled'].map(state=>({state}))}),[])
+    queue:['done','partial','unconfirmed','rejected','cancelled'].map(state=>({state}))}),[])
 })
 const privateFields = {
   sender:'모의표시명', holder:'테스트예금주', account:'FAKE_ACCOUNT_ONLY', email:'SYNTHETIC_MAIL_ONLY',
@@ -83,14 +101,61 @@ const rows = [
 test('분할 연결을 중복 합산하지 않고 미지원액, 신고 잔액, 대조 취소를 구분한다', () => {
   const total = totals(rows)
   assert.deepEqual(total, {
-    count:6, approved:45300, received:19600, active:5000, waiting:10000, blocked:7000, shortfall:3700,
+    count:6, approved:45300, received:19600, active:5000, waiting:10000, blocked:7000, unconfirmed:0, shortfall:3700,
     checked:1, unchecked:1, eligible:2, checkedAmount:12300, uncheckedAmount:6300, mismatch:0,
   })
-  const {approved, received, active, waiting, blocked, shortfall} = total
-  assert.equal(approved, received + active + waiting + blocked + shortfall)
+  const {approved, received, active, waiting, blocked, unconfirmed, shortfall} = total
+  assert.equal(approved, received + active + waiting + blocked + unconfirmed + shortfall)
   const inconsistent = ledger(row(first,'done',12000,{parts:[row('P000000000A1','done',8000)]}))
   assert.equal(inconsistent.mismatch, true)
   assert.equal(inconsistent.eligible, false)
+})
+
+const unresolved = row('P000000000F2','unconfirmed',3200)
+const split = row('F00000000002','unconfirmed',9500,{received:3600,parts:[
+  row('P000000000F1','done',2400),unresolved,row('P000000000F3','done',1200),
+]})
+const direct = row('F00000000003','unconfirmed',4200)
+
+test('입금 미확인액은 진행액과 대기액에서 빼고 다른 연결의 신고와 잔액을 구분한다', () => {
+  for (const state of ['offered','hold']) {
+    const live = ledger({...split,state:'ready',parts:[...split.parts,row('P000000000F4',state,1500)]})
+    assert.deepEqual([live.received,live.unconfirmed,live.active,live.shortfall],[3600,3200,1500,0])
+    assert.deepEqual([live.waiting,live.blocked],state==='hold'?[0,1200]:[1200,0])
+    assert.equal(live.mismatch,false)
+    assert.equal(live.eligible,false)
+  }
+  const waiting = ledger({...split,state:'ready',received:0,parts:[unresolved]})
+  assert.equal(waiting.waiting,6300)
+  assert.equal(waiting.active,0)
+  assert.equal(waiting.label,'후원 대기')
+  const selection = filterLedger([...rows,waiting,ledger(direct)],{...defaultFilter,status:'unconfirmed'})
+  assert.deepEqual(selection.map(r=>r.request.id),[split.id,direct.id])
+})
+
+test('미확인 종료 시 배정되지 않은 잔액만 마감 잔액이며 실제 수령한 연결의 합만 대조한다', () => {
+  const manual = ledger(split)
+  assert.deepEqual([manual.received,manual.unconfirmed,manual.shortfall],[3600,3200,2700])
+  assert.equal(manual.unchecked,true)
+  const full = ledger({...split,amount:6800,reconciliation:audit(split.id,1,true,3600)})
+  assert.equal(full.checked,true)
+  assert.equal(full.shortfall,0)
+  assert.equal(totals([full]).checkedAmount,3600)
+  for (const request of [direct,{...split,received:0,parts:[unresolved]}]) {
+    const only = ledger(request)
+    assert.deepEqual([only.mismatch,only.eligible,only.unchecked,only.checked],[false,false,false,false])
+    assert.equal(only.review,'대상 외')
+  }
+  assert.deepEqual(totals([manual,ledger(direct)]),{
+    count:2,approved:13700,received:3600,active:0,waiting:0,blocked:0,unconfirmed:7400,shortfall:2700,
+    checked:0,unchecked:1,eligible:1,checkedAmount:0,uncheckedAmount:3600,mismatch:0,
+  })
+  for (const overrides of [{received:3500},{amount:6700},{parts:split.parts.filter(p=>p!==unresolved)},
+    {parts:[...split.parts,row('P000000000F4','sent',1500)]}]) {
+    const invalid = ledger({...split,...overrides})
+    assert.equal(invalid.mismatch,true)
+    assert.equal(invalid.eligible,false)
+  }
 })
 
 test('접수일은 한국 시각 기준이며 신청, 후원 연결, 조별 정산 번호로 검색할 수 있다', () => {
@@ -137,23 +202,37 @@ const files = workbook(data)
 const sheet = (book, n) => book.get('xl/worksheets/sheet' + n + '.xml')
 const allXML = book => [...book.values()].join('\n')
 const rowCount = xml => [...xml.matchAll(/<row /g)].length - 1
+const summaryAmounts = book => Object.fromEntries(Array.from(
+  sheet(book,1).matchAll(/<t [^>]+>([^<]+)<\/t><\/is><\/c><c r="B\d+" [^>]*><v>(\d+)<\/v>/g),
+  m => [m[1], Number(m[2])],
+))
 
 test('엑셀 파일에 네 시트가 있고 요약 금액은 숫자 셀에 정확히 기록된다', () => {
   const names = Array.from(files.get('xl/workbook.xml').matchAll(/<sheet name="([^"]+)"/g), m=>m[1])
   assert.deepEqual(names, ['정산 요약','신청별 정산','후원 연결','대조 이력'])
   assert.equal([...files.keys()].filter(name=>name.startsWith('xl/worksheets/')).length,4)
   assert.deepEqual([2,3,4].map(n=>rowCount(sheet(files,n))),[6,6,3])
-  const summary = Object.fromEntries(Array.from(
-    sheet(files,1).matchAll(/<t [^>]+>([^<]+)<\/t><\/is><\/c><c r="B\d+" [^>]*><v>(\d+)<\/v>/g),
-    m => [m[1], Number(m[2])],
-  ))
-  assert.deepEqual(summary, {
+  assert.deepEqual(summaryAmounts(files), {
     '신청 건수':6, '개인 신청':5, '택시 신청':1, '승인 금액':45300, '수령 확인액':19600,
-    '연결 진행액':5000, '후원 대기액':10000, '배정 보류액':7000, '마감 잔액':3700,
+    '연결 진행액':5000, '후원 대기액':10000, '배정 보류액':7000, '입금 미확인액':0, '마감 잔액':3700,
     '정산 대조 대상':2, '대조 완료':1, '대조 완료액':12300, '미대조':1, '미대조액':6300, '금액 불일치':0,
   })
   assert.match(sheet(files,2), /t="inlineStr"><is><t [^>]+>000000000012<\/t>/)
   assert.match(sheet(files,4), /대조 취소/)
+})
+
+test('엑셀 요약·신청·연결 시트는 미확인액과 수령액을 각각 숫자로 기록한다', () => {
+  const book = workbook(data,[ledger(split),ledger(direct)])
+  const summary = summaryAmounts(book)
+  assert.equal(summary['입금 미확인액'],7400)
+  assert.equal(summary['수령 확인액'],3600)
+  assert.equal(summary['미대조액'],3600)
+  assert.equal(summary['마감 잔액'],2700)
+  assert.equal(summary['금액 불일치'],0)
+  assert.match(sheet(book,2),/<c r="L2" [^>]*><v>3200<\/v>/)
+  assert.match(sheet(book,2),/<c r="L3" [^>]*><v>4200<\/v>/)
+  assert.match(sheet(book,3),/<c r="E3" [^>]*><v>0<\/v><\/c><c r="F3" [^>]*><v>3200<\/v>/)
+  assert.match(sheet(book,3),/<c r="E5" [^>]*><v>0<\/v><\/c><c r="F5" [^>]*><v>4200<\/v>/)
 })
 
 test('엑셀에서 개인 정보, 신고 상세, 검색어 및 필터 밖 대조 기록은 제외된다', () => {

@@ -4,7 +4,7 @@ import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
 import {mark,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
 import {ProofUpload,ProofStorageError,deleteProofs,readProof} from '../proof-store'
-import {disputeQuery,disputeAction,recordDispute,validReport,parentUpdate} from '../dispute-server'
+import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
@@ -126,8 +126,8 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
   const queries=operator?[
-   sql("SELECT id,code,inbound,outbound,amount,state,created,changed,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id"),
-   sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
+   sql("SELECT id,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id"),
+   sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
    disputeQuery(true,user),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
@@ -149,17 +149,20 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   }
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
-   const v={...basic(p),paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
+   const v={...basic(p),accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
    if(!operator&&p.donor===user)giving.push(v)
    const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
   }
   const assess=receiptIndex(operator?rows:[])
   for(const r of rows){
    const children=grouped.get(r.id)||[]
-   const info={...review(r),parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
+   // A re-opened, manually closed shortfall stays frozen in storage. Show the
+   // same in-review parent and zero available funds as any other paused claim.
+   const state=r.state==='unconfirmed'&&children.some(p=>p.state==='hold')?'ready':r.state
+   const info:RecordView={...review(r),state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    if(operator){
     const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
-    queue.push({...info,reconciliation:latest.get(r.id),warnings:risk,risk,riskCheckedAt:r.riskCheckedAt||undefined})
+    queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,riskCheckedAt:r.riskCheckedAt||undefined})
    }
    else if(r.student===user)mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
@@ -215,7 +218,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
  if(a==='studentLogout')return endSession(req.headers.get('x-ride-session')||'')
  if(a==='mailConfirm')return await mailAction(b,false)
  const {user,admin}=practice?practiceIdentity(practice):await identity(req)
- if(['save','issue','revoke','reconcile','archive','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
+ if(['save','issue','revoke','reconcile','archive','releaseUnopened','reopenDispute','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
  if(a.startsWith('mail'))return await mailAction(b,admin)
  if(a==='enrollmentFeedback'){
@@ -241,7 +244,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   return json({ok:true})
  }
  if(await settleDeadlines()&&!practice)publicFunding.clear()
- if(['startDispute','answerDispute','finishDispute'].includes(a))return await disputeAction(b,user,admin)
+ if(['startDispute','answerDispute','finishDispute','reopenDispute'].includes(a))return await disputeAction(b,user,admin)
  if(a==='readNotices'){
   check(user,'개인 내역을 먼저 불러오세요.',401)
   check(Array.isArray(b.ids)&&b.ids.length>0&&b.ids.length<=40&&b.ids.every((id:unknown)=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)),'알림을 다시 선택해 주세요.')
@@ -332,10 +335,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(b.configRev===undefined||b.configRev===cfg.rev,'후원 기준이 바뀌었습니다. 시간을 확인하고 다시 연결해 주세요.',409)
   const partId='P'+rng().slice(1),created=Date.now(),expiresAt=created+cfg.responseMinutes*60000
   const [matched]=await env.DB!.batch([sql("INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt) "+
-    "SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1,? FROM ("+availability+") "+
+    "SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1,? FROM ("+availability+") candidate "+
     "WHERE available>0 AND student<>? AND (available<=? OR ?=1) AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?) "+
     "AND NOT EXISTS(SELECT 1 FROM requests WHERE donor=? AND state IN ('offered','authorized','sent','hold')) "+
-    "ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt",partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,user),matchNotice(partId)])
+    "AND NOT EXISTS(SELECT 1 FROM parts old WHERE old.parent=candidate.id AND old.donor=? AND old.state='unconfirmed') "+
+    "ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt",partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,user,user),matchNotice(partId)])
   const row=matched.results[0]
   check(row,'현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
   return json(row)
@@ -349,9 +353,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
    SELECT r.id,?+1,?,?,? FROM requests r
    WHERE r.id=? AND r.rev=? AND r.student NOT LIKE 'archived:%'
     AND ((r.state='done' AND r.amount=?) OR
-         (r.state='partial' AND r.received=? AND r.received<r.amount))
-    AND NOT EXISTS (SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state<>'done')
-    AND COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),CASE WHEN r.state='done' THEN r.amount ELSE 0 END)=?
+         (r.state IN ('partial','unconfirmed') AND r.received=? AND r.received<r.amount))
+    AND NOT EXISTS (SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state<>'done' AND NOT (r.state='unconfirmed' AND p.state='unconfirmed'))
+    AND (r.state<>'unconfirmed' OR (SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id AND p.state='unconfirmed') BETWEEN 1 AND (r.amount-r.received))
+    AND COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id AND p.state='done'),CASE WHEN r.state='done' THEN r.amount ELSE 0 END)=?
     AND COALESCE((SELECT MAX(version) FROM reconciliation_log l WHERE l.id=r.id),0)=?
     AND COALESCE((SELECT checked FROM reconciliation_log l WHERE l.id=r.id ORDER BY version DESC LIMIT 1),0)<>?`,
     version,+b.checked,amount,Date.now(),id,rev,amount,amount,amount,version,+b.checked).run()
@@ -361,16 +366,17 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(!await mailOpen(),'먼저 회원가입과 인증 접수를 닫아 주세요.')
   check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
   check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
-  check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
+  check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'회원 인증 검토를 먼저 완료해 주세요.')
-  for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
+  for(const r of (await sql("SELECT * FROM requests WHERE proof IS NOT NULL AND state IN ('done','partial','unconfirmed','rejected','cancelled')").all<Entry>()).results)await cleanup(r)
   for(const p of (await sql("SELECT image FROM enrollments WHERE image IS NOT NULL AND state<>'pending'").all<{image:string}>()).results)await deleteProofs([p.image])
-  const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','enrollments','suwings_review_counts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
+  const safe=" NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
+  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','enrollments','suwings_review_counts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
   check(r&&r.rev===b.rev,['accept','release'].includes(a)?'동의 시간이 지났거나 연결 상태가 바뀌었어요. 새 내역을 확인해 주세요.':stale,409)
+  if(a==='releaseUnopened'){requireAdmin();return await releaseUnopened(b,r)}
   const student=!!user&&r.student===user,donor=!!user&&r.donor===user
   check(admin||student||donor,'요청 권한이 없습니다.',403)
   // Historical transfers may still be marked sent, received or disputed.
@@ -383,7 +389,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
   let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
   switch(a){
    case 'closePartial':
-    requireAdmin();at('ready');check(!part&&r.received&&r.received>0&&r.received<r.amount,'수령 금액을 확인하세요.');next='partial';break
+    requireAdmin();at('ready')
+    check(!part&&(r.received||0)<r.amount,'마감할 신청을 확인하세요.')
+    next=await sql("SELECT 1 FROM parts WHERE parent=? AND state='unconfirmed'",id).first()?'unconfirmed':'partial'
+    check(next==='unconfirmed'||(r.received||0)>0,'수령 금액을 확인하세요.')
+    break
    case 'approve':case 'reject':
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
     if(a==='reject')note=str(b.note,160)
@@ -400,12 +410,25 @@ export async function performAction(req:Request,practice?:PracticeRole){
    case 'accept':{
     check(student&&b.consent===true);at('offered');
     const account=str(b.account,30).replace(/[- ]/g,'');check(/^\d{7,20}$/.test(account),'계좌번호를 확인해 주세요.')
-    payment=await lock(id+':'+owner,{bank:str(b.bank,24),account,holder:str(b.holder,32)})
+    // Older Workers must not be able to disclose a tracked account without recording it.
+    payment='v2:'+await lock('v2:'+id+':'+owner,{bank:str(b.bank,24),account,holder:str(b.holder,32)})
     email=null;next='authorized';break}
-   case 'reveal':
+   case 'reveal':{
     check(donor&&r.payment,'송금 정보를 볼 수 없습니다.',403);at('authorized')
-    if(part)check(!await sql("SELECT 1 FROM parts WHERE parent=? AND state='hold'",r.parent).first(),'문제 확인 중에는 계좌를 열 수 없습니다. 송금을 멈춰 주세요.',409)
-    return json(await unlock(r.id+':'+user,r.payment))
+    const tracked=r.payment.startsWith('v2:')
+    const account=await unlock((tracked?'v2:':'')+id+':'+user,tracked?r.payment.slice(3):r.payment)
+    // The disclosure and release share a conditional write. Never return plaintext
+    // on a lost race. Repeated reads keep the original timestamp and payment rev.
+    const guard=part?
+     "NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold') AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND r.state='ready' AND "+eligibleClaim('r')+")":
+     eligibleClaim('requests')
+    const revealed=await sql(`UPDATE ${part?'parts':'requests'}
+      SET accountOpenedAt=CASE WHEN accountOpenedAt=0 THEN ? ELSE accountOpenedAt END
+      WHERE id=? AND rev=? AND state='authorized' AND donor=? AND payment=? AND ${guard}`,
+      Date.now(),id,r.rev,user,r.payment).run()
+    check(revealed.meta.changes,'연결이 바뀌었거나 문제 확인 중입니다. 송금을 멈추고 내역을 확인해 주세요.',409)
+    return json(account)
+   }
    case 'send':check(donor);at('authorized');next='sent';payment=null;break;
    case 'receive':check(student);at('sent','authorized');next='done';payment=null;break;
    case 'report':
@@ -424,7 +447,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(['accept','reveal','release','send','receive','report'].includes(a),'분할 후원 상태를 확인해 주세요.')
    const guardConsent=a==='accept'?" AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold') AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND "+eligibleClaim('r')+")":""
    const change=owner?
-    sql('UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?'+guardDeadline+guardConsent,next,changed,note,payment,sender,id,r.rev,r.state,changed):
+    sql("UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,accountOpenedAt=CASE WHEN state='offered' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?"+guardDeadline+guardConsent,next,changed,note,payment,sender,id,r.rev,r.state,changed):
     sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
    // Keep the parent summary and the per-donor transition in one transaction.
    const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
@@ -435,7 +458,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
     WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected','pending')
      AND json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')
    )`:'')
-   const change=sql("UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state<>'done') AND (?<>'cancelled' OR received=0)"+guardDeadline+guardApproval,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,id,r.rev,r.state,next,changed)
+   const terminal=a==='closePartial'&&next==='unconfirmed'?"('done','unconfirmed')":"('done')"
+   const change=sql(`UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),
+    accountOpenedAt=CASE WHEN state='offered' AND ?='authorized' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1
+    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed)
    const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)
    if(r.proof)await cleanup(r)

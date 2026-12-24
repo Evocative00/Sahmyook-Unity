@@ -20,8 +20,10 @@ function label(n:RideNotice,current?:string){
   case 'reported':return '신고가 접수됐어요. 이체를 멈추고 내역을 확인하세요'
   case 'reviewing':return '운영자가 신고 검토를 시작했어요'
   case 'answered':return '신고 건에 거래 확인 답변이 등록됐어요'
-  case 'released':return '후원 연결이 해제됐어요'
+  case 'released':return '후원 연결이 해제됐어요. 이 건으로는 송금하지 마세요'
   case 'resolved':return '운영진이 확인 요청을 처리했어요'
+  case 'unconfirmed':return '입금 미확인으로 종료됐어요. 추가 송금하지 마세요'
+  case 'reopened':return '재검토를 시작했어요. 송금을 멈추고 거래 내역을 확인해 답변해 주세요'
   case 'expired':return '동의 시간이 지나 연결이 종료됐어요'
   case 'reminder':return '학생 동의 마감 5분 전 알림'
  }
