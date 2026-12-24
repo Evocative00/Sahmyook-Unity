@@ -10,23 +10,35 @@ const temporary=(path:string)=>path.startsWith(prefix)
 // removable when an operator switches new uploads to R2.
 export class ProofUpload {
  readonly paths:string[]=[]
- private readonly pending:Uint8Array<ArrayBuffer>[]=[]
+ private readonly pending:{path:string;bytes:Uint8Array<ArrayBuffer>}[]=[]
+ private readonly attempted:string[]=[]
+ private uncertain=false
  constructor(private kind:'proof'|'enrollment',private id:string){}
 
  async add(bytes:Uint8Array<ArrayBuffer>,format:'jpg'|'png'='jpg'){
   let path=this.kind+'/'+crypto.randomUUID()+'.'+format
-  if(env.BUCKET)await env.BUCKET.put(path,bytes)
-  else{
-   if(env.FREE_PROOFS!=='1'||!env.DB)throw unavailable()
-   path=prefix+path
-   this.pending.push(bytes)
+  if(env.BUCKET){
+   this.attempted.push(path)
+   try{
+    await env.BUCKET.put(path,bytes,{httpMetadata:{
+     contentType:format==='png'?'image/png':'image/jpeg',cacheControl:'private, no-store'
+    }})
+    this.paths.push(path)
+    return path
+   }catch{
+    // A lost PUT response may leave a copy. This fresh key will never be
+    // referenced by D1. A failed DELETE is picked up by the orphan sweep.
+    await env.BUCKET.delete(path).catch(()=>{})
+   }
   }
+  if(env.FREE_PROOFS!=='1'||!env.DB)throw unavailable()
+  path=prefix+path
+  this.pending.push({path,bytes})
   this.paths.push(path)
   return path
  }
 
  async commit(form:D1PreparedStatement,afterWrite?:D1PreparedStatement){
-  if(!this.pending.length&&!afterWrite)return form.run()
   // Keep the guarded counter immediately after its write, even on R2.
   // A duplicate or quota rollback must never count as a review request.
   const statements=afterWrite?[form,afterWrite]:[form]
@@ -36,20 +48,24 @@ export class ProofUpload {
   const guard=enrollment?'SELECT 1 FROM enrollments WHERE id=? AND image=?':
    'SELECT 1 FROM requests WHERE id=? AND proof=?'
   const reference=enrollment?this.paths[0]:JSON.stringify(this.paths)
-  for(const [i,bytes] of this.pending.entries()){
+  for(const {path,bytes} of this.pending){
    for(let offset=0;offset<bytes.length;offset+=chunkBytes){
     statements.push(env.DB!.prepare(
      'INSERT INTO proof_chunks(path,seq,bytes,content) SELECT ?,?,?,? WHERE EXISTS('+guard+')'
-    ).bind(this.paths[i],offset/chunkBytes,offset===0?bytes.byteLength:0,
+    ).bind(path,offset/chunkBytes,offset===0?bytes.byteLength:0,
      bytes.slice(offset,offset+chunkBytes),this.id,reference))
    }
   }
   try{
    // The quota trigger can abort the entire batch, including both photos
    // and the form, even if a concurrent submission filled the last space.
+   if(statements.length===1)return await form.run()
    const [result]=await env.DB!.batch(statements)
    return result
   }catch(e){
+   // A lost D1 response does not mean a rollback. Do not delete evidence
+   // that might be attached to a committed submission.
+   this.uncertain=!/SQLITE_CONSTRAINT|UNIQUE constraint failed|proof_quota_reached|SQLITE_FULL|database or disk is full/i.test(String(e))
    if(/proof_quota_reached|SQLITE_FULL|database or disk is full/i.test(String(e)))
     throw new ProofStorageError('증빙 저장 공간이 가득 차 접수되지 않았습니다. 운영자에게 검토를 요청한 뒤 다시 신청해 주세요.')
    throw e
@@ -58,14 +74,15 @@ export class ProofUpload {
 
  async cancel(){
   // D1 rolls back its own changes. R2 uploads precede the form write.
-  if(env.BUCKET&&this.paths.length)await env.BUCKET.delete(this.paths)
+  if(!this.uncertain&&env.BUCKET&&this.attempted.length)
+   await env.BUCKET.delete(this.attempted).catch(()=>{})
  }
 }
 
 export async function readProof(path:string){
  if(!temporary(path)){
   if(!env.BUCKET)throw unavailable()
-  return env.BUCKET.get(path)
+  try{return await env.BUCKET.get(path)}catch{throw unavailable()}
  }
  const {results}=await env.DB!.prepare(
   'SELECT seq,bytes,content FROM proof_chunks WHERE path=? ORDER BY seq'
@@ -87,7 +104,7 @@ export async function deleteProofs(paths:string[],clear?:D1PreparedStatement){
  const objects=paths.filter(path=>!temporary(path))
  if(objects.length){
   if(!env.BUCKET)throw unavailable()
-  await env.BUCKET.delete(objects)
+  try{await env.BUCKET.delete(objects)}catch{throw unavailable()}
  }
  const statements=paths.filter(temporary).map(path=>env.DB!.prepare('DELETE FROM proof_chunks WHERE path=?').bind(path))
  if(clear)statements.push(clear)

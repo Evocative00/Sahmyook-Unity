@@ -1,12 +1,22 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {proofBucket,publicUrl,worker as production} from '../deploy/guards.mjs'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const fail=message=>{throw Error(message)}
 
+// Never inherit Vite's local R2 name, a preview bucket, or endpoint overrides.
+export function proofConfig(worker,url){
+ const vars={FREE_PROOFS:'1'}
+ if((worker===production)!==(url.href===publicUrl.href))fail('운영 Worker와 공유 주소가 일치하지 않습니다.')
+ if(worker!==production)return {vars}
+ return {vars,r2_buckets:[{binding:'BUCKET',bucket_name:proofBucket}],triggers:{crons:['17 * * * *']}}
+}
+
 export function stageWorker({worker,url,name,id,practiceId,forbidden}){
- if(practiceId===id)fail('운영 DB와 연습 DB를 분리하세요.')
+ if(practiceId===id || (worker===production&&!practiceId))fail('운영 DB와 연습 DB를 분리하세요.')
+ const proofs=proofConfig(worker,url)
  const server=path.join(root,'dist/server'),client=path.join(root,'dist/client')
  const built=JSON.parse(fs.readFileSync(path.join(server,'wrangler.json'),'utf8'))
  if(!built.no_bundle||built.main!=='index.js')fail('빌드 출력 구조를 검토하세요.')
@@ -40,7 +50,7 @@ export function stageWorker({worker,url,name,id,practiceId,forbidden}){
  fs.writeFileSync(config,JSON.stringify({
   name:worker,main:built.main,no_bundle:true,rules:built.rules,compatibility_date:built.compatibility_date,
   compatibility_flags:built.compatibility_flags,workers_dev:true,preview_urls:false,
-  assets:{directory:posix(path.relative(stage,client))},vars:{FREE_PROOFS:'1'},
+  assets:{directory:posix(path.relative(stage,client))},...proofs,
   ratelimits:[{name:'OWNER_LOGIN_LIMIT',namespace_id:'83117',simple:{limit:8,period:60}}],
   d1_databases:[{binding:'DB',database_name:name,database_id:id,migrations_dir:posix(path.relative(stage,path.join(root,'drizzle')))},
     ...(practiceId?[{binding:'PRACTICE_DB',database_name:'samyook-donghaeng-practice',database_id:practiceId}]:[])]

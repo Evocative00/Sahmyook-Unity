@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {active,buildIdentity,checkBindings,checkSchema,mailBindings,practiceDatabase,worker} from './guards.mjs'
+import {active,buildIdentity,checkBindings,checkSchema,mailBindings,practiceDatabase,proofBindings,publicUrl,worker} from './guards.mjs'
 import {promote} from './promote.mjs'
 import {checkPreview} from './health.mjs'
+import {checkStage} from '../scripts/deploy-version.mjs'
+import {proofConfig} from '../scripts/worker-stage.mjs'
 
 test('only the pre-deploy check can accept the old share and preview URLs',()=>{
   const old='https://samyook-donghaeng.joony1024.workers.dev/'
@@ -99,12 +101,67 @@ test('the latest deployment must have exactly one active version',()=>{
   assert.throws(()=>active([{...current,versions:[{percentage:50},{percentage:50}]}]))
 })
 
+const privateBucket={name:'BUCKET',type:'r2_bucket',bucket_name:'sudonghaeng-private-proofs'}
+const fallback={name:'FREE_PROOFS',type:'plain_text',text:'1'}
+const transition={currentVersion:'bd873ce6-97a7-403a-a93d-f1993b990e3a'}
+
+test('only the reviewed active version can lack the private bucket',()=>{
+  proofBindings([fallback],transition)
+  proofBindings([fallback,privateBucket])
+  proofBindings([fallback,privateBucket],{currentVersion:'next'})
+  assert.throws(()=>proofBindings([fallback]),/R2/)
+  assert.throws(()=>proofBindings([fallback],{currentVersion:'another'}),/R2/)
+  assert.throws(()=>proofBindings([fallback],{beforeUpgrade:true}),/R2/)
+  for(const bad of [[],[fallback,fallback],[{...fallback,text:'0'}],[{...fallback,type:'secret_text'}]]){
+    assert.throws(()=>proofBindings([privateBucket,...bad]),/증빙/)
+    assert.throws(()=>proofBindings(bad,transition),/증빙/)
+  }
+})
+
+test('reject alternate or extra R2 targets, even during the first rollout',()=>{
+  for(const changed of [{name:'OTHER'},{type:'plain_text'},{bucket_name:'sahmyook-local-files'},
+    {bucket_name:'another-private-bucket'},{bucket_name:''},{jurisdiction:'eu'},{raw:true},
+    {endpoint:'https://example.org/'},{custom_endpoint:'https://example.org/'},{preview_bucket_name:'preview'}]){
+    const bindings=[fallback,{...privateBucket,...changed}]
+    assert.throws(()=>proofBindings(bindings),/R2/)
+    assert.throws(()=>proofBindings(bindings,transition),/R2/)
+  }
+  for(const name of ['BUCKET','OTHER']){
+    assert.throws(()=>proofBindings([fallback,privateBucket,{...privateBucket,name}]),/R2/)
+  }
+})
+
+test('staging pins production storage and cron while keeping other Workers isolated',()=>{
+  const isolated=new URL('https://other.example.org/')
+  assert.deepEqual(proofConfig('other',isolated),{vars:{FREE_PROOFS:'1'}})
+  assert.throws(()=>proofConfig('other',publicUrl))
+  assert.throws(()=>proofConfig(worker,isolated))
+  const proofs=proofConfig(worker,publicUrl)
+  const bucket={binding:'BUCKET',bucket_name:'sudonghaeng-private-proofs'}
+  assert.deepEqual(proofs,{vars:{FREE_PROOFS:'1'},r2_buckets:[bucket],triggers:{crons:['17 * * * *']}})
+  const staged={...proofs,name:worker,preview_urls:false,workers_dev:true,
+    compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],
+    ratelimits:[{name:'OWNER_LOGIN_LIMIT',namespace_id:'83117',simple:{limit:8,period:60}}],
+    d1_databases:[{binding:'DB',database_id:'db'},{binding:'PRACTICE_DB',database_id:'practice'}]}
+  checkStage(staged,'db','practice')
+  for(const changed of [{r2_buckets:undefined},{r2_buckets:[]},{r2_buckets:[bucket,bucket]},
+    {r2_buckets:[{...bucket,endpoint:'https://example.org/'}]},{vars:{FREE_PROOFS:'1',R2_ENDPOINT:'bad'}},
+    {vars:{}},{triggers:{}},{preview_urls:true},{workers_dev:false},{compatibility_flags:[]},
+    {ratelimits:[]},{d1_databases:[staged.d1_databases[0]]}]){
+    assert.throws(()=>checkStage({...staged,...changed},'db','practice'))
+  }
+})
+
 test('unexpected bindings, missing secrets or a different database block release',()=>{
   const bindings=['FIREBASE_PROJECT_ID','FIREBASE_WEB_KEY','MAIL_KEY','OWNER_KEY_HASH','PAYMENT_KEY']
     .map(name=>({name,type:'secret_text'}))
-  bindings.push({name:'FREE_PROOFS'},{name:'OWNER_LOGIN_LIMIT'},{name:'DB',type:'d1',id:'local'})
+  bindings.push(fallback,{name:'OWNER_LOGIN_LIMIT'},{name:'DB',type:'d1',id:'local'})
+  assert.throws(()=>checkBindings({bindings}),/R2/)
+  assert.throws(()=>checkBindings({bindings},transition),/D1/)
+  bindings.push(privateBucket)
   assert.throws(()=>checkBindings({bindings}),/D1/)
   assert.throws(()=>checkBindings({bindings:[...bindings,{name:'BUCKET'}]}),/바인딩/)
+  assert.throws(()=>checkBindings({bindings:[...bindings,{name:'R2_ENDPOINT',type:'plain_text'}]}),/바인딩/)
   bindings[0].type='plain_text'
   assert.throws(()=>checkBindings({bindings}),/FIREBASE_PROJECT_ID/)
 })

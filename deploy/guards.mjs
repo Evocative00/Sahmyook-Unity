@@ -7,6 +7,9 @@ import {publicSiteUrl} from '../app/site.mjs'
 export const worker='samyook-donghaeng'
 export const workerUrl=new URL('https://'+worker+'.joony1024.workers.dev/')
 export const publicUrl=new URL(publicSiteUrl)
+export const proofBucket='sudonghaeng-private-proofs'
+// Only the reviewed, currently serving version may predate the private bucket.
+const lastD1OnlyVersion='bd873ce6-97a7-403a-a93d-f1993b990e3a'
 export const digest=value=>createHash('sha256').update(value).digest('hex')
 
 export function schemaHash(){
@@ -53,20 +56,38 @@ export function practiceDatabase(bindings){
   return practice[0].id
 }
 
-export function checkBindings({bindings,script_runtime:runtime},{beforeUpgrade=false}={}){
+export function proofBindings(bindings,{currentVersion}={}){
+  const fallback=bindings.filter(b=>b.name==='FREE_PROOFS')
+  assert(fallback.length===1 && fallback[0].type==='plain_text' && fallback[0].text==='1','증빙 저장 설정 불일치')
+  const buckets=bindings.filter(b=>b.name==='BUCKET' || b.type==='r2_bucket')
+  if(!buckets.length && currentVersion===lastD1OnlyVersion)return
+  const [bucket]=buckets
+  assert(buckets.length===1 && bucket.name==='BUCKET' && bucket.type==='r2_bucket' &&
+    bucket.bucket_name===proofBucket && [undefined,null,'','default'].includes(bucket.jurisdiction) &&
+    [undefined,null,false].includes(bucket.raw) &&
+    Object.keys(bucket).every(k=>['name','type','bucket_name','jurisdiction','raw'].includes(k)),
+    '전용 비공개 R2 바인딩을 확인하세요.')
+}
+
+export function checkRuntime(runtime){
+  assert.equal(runtime.compatibility_date,'2026-05-15')
+  assert.deepEqual(runtime.compatibility_flags,['nodejs_compat'])
+}
+
+export function checkBindings({bindings,script_runtime:runtime},{currentVersion}={}){
   const required=['FIREBASE_PROJECT_ID','FIREBASE_WEB_KEY','OWNER_KEY_HASH','MAIL_KEY','PAYMENT_KEY']
   required.push(...mailBindings(bindings))
   const byName=Object.fromEntries(bindings.map(b=>[b.name,b]))
-  const hasPractice=bindings.some(b=>b.name==='PRACTICE_DB')
-  assert.equal(bindings.length,required.length+3+Number(hasPractice),'운영 바인딩 변경을 검토하세요.')
+  const allowed=new Set([...required,'DB','PRACTICE_DB','FREE_PROOFS','OWNER_LOGIN_LIMIT','BUCKET'])
+  assert(Object.keys(byName).length===bindings.length && bindings.every(b=>allowed.has(b.name)),
+    '운영 바인딩 변경을 검토하세요.')
   for(const key of required) assert.equal(byName[key]?.type,'secret_text',key+' 누락')
-  const {DB,FREE_PROOFS,OWNER_LOGIN_LIMIT:limit}=byName
+  const {DB,OWNER_LOGIN_LIMIT:limit}=byName
+  proofBindings(bindings,{currentVersion})
   assert(DB?.type==='d1' && digest(DB.id)==='35d1d33b9c292cd12b6ed2ffb630cefd896e519a3fcf1e373f127e2c8f136f4c','운영 D1 불일치')
-  if(hasPractice||!beforeUpgrade)assert.notEqual(practiceDatabase(bindings),DB.id)
-  assert(FREE_PROOFS?.type==='plain_text' && FREE_PROOFS.text==='1','증빙 저장 설정 불일치')
+  assert.notEqual(practiceDatabase(bindings),DB.id)
   assert(limit?.type==='ratelimit' && limit.namespace_id==='83117' && limit.simple.limit===8 && limit.simple.period===60,'로그인 제한 불일치')
-  assert.equal(runtime.compatibility_date,'2026-05-15')
-  assert.deepEqual(runtime.compatibility_flags,['nodejs_compat'])
+  checkRuntime(runtime)
   return DB.id
 }
 

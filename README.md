@@ -56,13 +56,14 @@ npm run dev
 | 학교 계정, 비회원 조회키, 합승, 분할 후원, 신고 절차 이해하기 | [참여자와 운영자 이용 안내](docs/SERVICE_GUIDE.md) |
 | 개발 환경 설치, 가상 신청, 오류 해결하기 | [로컬 실행 가이드](docs/LOCAL_SETUP.md) |
 | 학교 메일 6자리 인증, 비밀번호 재설정, 발송 한도와 장애 대응 | [Firebase와 Resend 운영·테스트 가이드](docs/MAIL_PILOT.md) |
+| 증빙 보관 기간, 검토 후 삭제, R2 전환과 예약 작업 확인 | [사진 보관 안내](docs/SERVICE_GUIDE.md#제출한-사진은-언제-삭제되나요) · [비공개 증빙 사진 운영](docs/CLOUDFLARE.md#비공개-증빙-사진-운영) |
 | 단계별 변경 내용과 수정할 파일 찾기, 팀원과 협업하기 | [개발 내역과 코드 안내](docs/DEVELOPMENT.md) |
 | 모의 행사 결과와 실제 행사 전 남은 일 확인하기 | [행사 점검 기록](docs/EVENT_CHECK.md) · [인쇄용 점검표](docs/event-check.html) |
 | 독립 서버 배포, 운영자 키 관리, 요금제 변경하기 | [Cloudflare 운영 안내](docs/CLOUDFLARE.md) |
 
 **GitHub에 올리기 전** 실제 학번, 이메일, 계좌, 영수증, 개인 조회키, 운영자 키와 정산 파일이 포함되지 않았는지 확인하세요. 개발과 시연에는 가상 자료만 사용합니다.
 
-**운영 반영** Cloudflare Workers Builds 연결 시 `main` 갱신이 [운영 배포 절차](docs/CLOUDFLARE.md#main-자동-배포)를 시작합니다. 병합 전에 코드와 배포 스크립트를 함께 검토하세요. DB 변경은 별도 적용이 필요합니다.
+**운영 반영** Cloudflare Workers Builds 연결 시 `main` 갱신이 [운영 배포 절차](docs/CLOUDFLARE.md#main-자동-배포)를 시작합니다. 병합 전에 코드와 배포 스크립트를 함께 검토하세요. DB 변경은 별도 적용이 필요합니다. [첫 R2 전환](docs/CLOUDFLARE.md#첫-전환과-예약-작업-등록) 때는 병합 전에 비공개 버킷을 준비하고 배포 후 사진 정리 예약을 별도로 등록하세요.
 
 ## 자료와 라이선스
 

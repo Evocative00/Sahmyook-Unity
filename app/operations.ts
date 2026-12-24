@@ -31,12 +31,19 @@ export function matchStatus(r:RecordView,now:number){
 // Count applications, including a split claim only once in each applicable step.
 export function inReview(r:RecordView,filter:string,now:number){
  if(!filter)return true
+ if(filter==='cleanup')return r.state!=='pending'&&!!r.proof
  if(filter==='risk')return r.state==='pending'&&!!r.risk?.length
  if(filter==='ready')return ledger(r).waiting>0
  if(filter==='finished')return r.state==='done'||r.state==='partial'||r.state==='unconfirmed'
  if(filter==='ongoing')return !['done','partial','unconfirmed','rejected','cancelled'].includes(r.state)
  if(filter==='soon'||filter==='late')return (r.parts?.length?r.parts:[r]).some(p=>matchStatus(p,now)[filter])
  return r.state===filter||!!r.parts?.some(p=>p.state===filter)
+}
+
+export function proofSize(bytes:number){
+ const small=bytes>0&&bytes<1024*1024
+ const amount=bytes/(small?1024:1024*1024)
+ return amount.toLocaleString('ko-KR',{maximumFractionDigits:1})+(small?' KiB':' MiB')
 }
 
 export function archiveTasks(d:Dashboard){
