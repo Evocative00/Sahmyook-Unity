@@ -27,7 +27,7 @@ export const requests=sqliteTable("requests",{
 },t=>[
   uniqueIndex("one_personal").on(t.student).where(sql`settlement IS NULL AND state NOT IN ('rejected','cancelled')`),
   uniqueIndex("one_taxi_claim").on(t.settlement).where(sql`settlement IS NOT NULL AND state NOT IN ('rejected','cancelled')`),
-  uniqueIndex("one_match").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),
+  uniqueIndex("one_direct_payment").on(t.donor).where(sql`state IN ('offered','authorized')`),
   index('request_expiry').on(t.expiresAt).where(sql`state='offered'`),
   index("queue").on(t.state,t.created),
   index("requests_student").on(t.student),
@@ -73,7 +73,7 @@ export const parts=sqliteTable("parts",{
  state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
 },t=>[
   index('part_expiry').on(t.expiresAt).where(sql`state='offered'`),
-  uniqueIndex("one_active_part").on(t.donor).where(sql`state IN ('offered','authorized','sent','hold')`),
+  uniqueIndex("one_part_payment").on(t.donor).where(sql`state IN ('offered','authorized')`),
   index("parent_parts").on(t.parent,t.state),
   index("parts_donor").on(t.donor)
 ])

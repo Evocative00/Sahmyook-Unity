@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 import test from 'node:test'
 import {crc32} from 'node:zlib'
@@ -21,8 +21,78 @@ const {missingDetails,intakeChanges,inReview,archiveTasks}=await import(source('
 const {empty,defaults}=await import(source('data'))
 const {settlementWorkbook} = await import(source('settlement-export'))
 const {canReleaseUnopened,canCloseUnconfirmed}=await import(source('unresponsive'))
+const {donationPolicy,pendingReceiptLimit}=await import(source('donation-policy'))
+const {onPaymentStop,stopPayment}=await import(source('payment-visibility'))
 
 const now = Date.parse('2090-03-13T15:00:00Z')
+test('다른 탭의 송금 알림은 같은 연결과 같은 버전의 계좌만 숨긴다',async()=>{
+  const received=[]
+  let done
+  const stopped=new Promise(resolve=>{done=resolve})
+  const close=[onPaymentStop('P1',2,()=>{received.push('target');done()}),
+    onPaymentStop('P1',3,()=>received.push('newer')),onPaymentStop('P2',2,()=>received.push('other'))]
+  const timer=setTimeout(()=>done(),2000)
+  try{
+    stopPayment('P1',2)
+    await stopped
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.deepEqual(received,['target'])
+  }finally{
+    clearTimeout(timer)
+    for(const finish of close)finish?.()
+  }
+})
+test('수령 대기 세 건, 송금 전 한 건, 미종결 신고를 구분한다',()=>{
+  const policy=(...values)=>donationPolicy(values.map(state=>({state})))
+  assert.equal(pendingReceiptLimit,3)
+  assert.deepEqual(policy('done','sent','sent','unconfirmed'),{pending:2,blocked:null})
+  assert.deepEqual(policy('sent','sent','sent'),{pending:3,blocked:'limit'})
+  assert.equal(policy('sent','authorized').blocked,'active')
+  assert.equal(policy('offered','sent').blocked,'active')
+  assert.equal(policy('sent','hold','authorized').blocked,'hold')
+})
+
+test('이전 서버의 INSERT도 동시 송금·같은 학생·미종결 신고·수령 대기 상한을 지킨다',async()=>{
+  const {DatabaseSync}=await import('node:sqlite')
+  const db=new DatabaseSync(':memory:')
+  try{
+    const dir=new URL('../drizzle/',import.meta.url)
+    const migrate=name=>db.exec(readFileSync(new URL(name,dir),'utf8'))
+    for(const file of readdirSync(dir).sort().filter(n=>n.endsWith('.sql')&&n<'0018'))migrate(file)
+    const add=db.prepare(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev,settlement)
+      VALUES(?,?,?,4000,0,4000,'ready',1,1,1,?)`)
+    for(const id of ['A','B','C','D','E'])add.run(id,id,id,null)
+    add.run('A2','A','taxi','team')
+    const gift=(id,parent)=>db.prepare(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev)
+      VALUES(?,?,'donor',1000,'offered',1,1,1)`).run(id,parent).changes
+    const move=(id,state)=>db.prepare('UPDATE parts SET state=? WHERE id=?').run(state,id)
+    gift('P1','A')
+    move('P1','sent')
+    assert.throws(()=>gift('P2','B'),/UNIQUE/)
+    migrate('0018_repeat_donation.sql')
+    assert.equal(gift('P2','A'),0)
+    assert.equal(gift('P2','A2'),0)
+    assert.equal(gift('P2','B'),1)
+    assert.equal(gift('P3','C'),0)
+    move('P2','authorized')
+    assert.equal(gift('P3','C'),0)
+    move('P1','hold')
+    move('P2','hold')
+    assert.equal(gift('P3','C'),0)
+    move('P1','done')
+    move('P2','sent')
+    assert.equal(gift('P3','A'),0)
+    db.exec("UPDATE requests SET state='sent',donor='donor' WHERE id='D'")
+    assert.equal(gift('P3','C'),1)
+    move('P3','sent')
+    assert.equal(gift('P4','E'),0)
+    db.exec("UPDATE requests SET state='hold' WHERE id='D'")
+    assert.equal(gift('P4','E'),0)
+    db.exec("UPDATE requests SET state='done' WHERE id='D'")
+    assert.equal(gift('P4','E'),1)
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok')
+  }finally{db.close()}
+})
 test('동의 후 30분부터 미열람이 기록된 송금 대기 건만 해제할 수 있다',()=>{
   const r={state:'authorized',changed:now-30*60_000,accountOpenedAt:0}
   assert.equal(canReleaseUnopened(r,now-1),false)

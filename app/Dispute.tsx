@@ -11,6 +11,8 @@ import type {Run} from './Ride'
 import {Support} from './Support'
 import './dispute.css'
 
+export const disputePause='신고 처리 중에는 이 신청과 해당 후원자의 새 연결을 보류합니다. 다른 학생과 이미 연결된 후원은 별도로 진행됩니다.'
+
 // Multiple reports can share a connection after a late correction. The current
 // review is listed first. Expand the history only for a closed report.
 export function focusDispute(ref:string){
@@ -44,7 +46,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
       return
     }
     const summary='연결 '+showCode(r.id)+' · '+won(r.amount)+'\n'+disputeCategories[category as keyof typeof disputeCategories]
-    if(!window.confirm(summary+' 문제를 신고할까요?\n이 신청에 대한 추가 후원 연결이 중단돼요. 이체를 멈추고 은행 거래 내역을 확인해 주세요.'))return
+    if(!window.confirm(summary+' 문제를 신고할까요?\n'+disputePause+'\n이 건의 이체를 멈추고 은행 거래 내역을 확인해 주세요.'))return
     const saved=await run('report',{id:r.id,rev:r.rev,category,note:detail,confirm:true},'신고가 접수됐습니다. 신고 내역에서 진행 상황을 확인하세요.')
     if(saved){
       setNote('');setOpen(false)
@@ -55,7 +57,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
   }
   return <form className="dr-form" onSubmit={submit} aria-labelledby={title}>
     <h3 id={title}>송금·수령 문제 신고</h3>
-    <p className="dr-stop">신고하면 이 신청의 추가 후원 연결이 중단돼요. 확인이 끝날 때까지 다시 송금하지 마세요.</p>
+    <p className="dr-stop">{disputePause} 이 건에는 다시 송금하지 마세요.</p>
     <label className="field">신고 유형
       <select name="category" defaultValue="" required>
         <option value="" disabled>유형을 선택하세요</option>
@@ -167,7 +169,7 @@ export function MyDisputes({data,run}:{data:Dashboard;run:Run}){
   for(const c of [...active,...closed])if(!latest.has(c.ref))latest.set(c.ref,c.id)
   return <section id="my-disputes" tabIndex={-1} className="box dr-panel" aria-label="신고 내역">
     <div className="row"><h2>신고 내역</h2><span className="small">한국 시각 기준</span></div>
-    {!!active.length&&<p className="dr-stop"><AlertCircle size={19} aria-hidden="true"/>처리 중인 {active.length}건은 추가 송금을 멈춰 주세요.</p>}
+    {!!active.length&&<p className="dr-stop"><AlertCircle size={19} aria-hidden="true"/>처리 중인 {active.length}건은 추가 송금을 멈춰 주세요. {disputePause}</p>}
     {active.map(c=><Case c={c} key={c.id} run={run}/>)}
     {!!closed.length&&<details><summary>처리 완료 {closed.length}건</summary>
       {closed.map(c=><Case c={c} key={c.id} run={run} superseded={c.state==='unconfirmed'&&latest.get(c.ref)!==c.id}/>)}

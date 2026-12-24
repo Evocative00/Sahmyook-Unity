@@ -3,7 +3,7 @@
 import {useState} from 'react'
 import {ChevronDown, LockKeyhole, Search} from 'lucide-react'
 import {showCode, validDisputeText, won, type Dashboard, type Dispute} from './data'
-import {disputeTitle} from './Dispute'
+import {disputePause,disputeTitle} from './Dispute'
 import {koreaStamp} from './ledger'
 import {canCloseUnconfirmed,unansweredDelay} from './unresponsive'
 import {OperatorNote} from './OperatorNote'
@@ -37,7 +37,7 @@ function Reopen({item:c,run,data}:CaseProps){
   if(!request||!['unconfirmed','ready'].includes(request.state)||connection?.state!=='unconfirmed')return null
   if(request.reconciliation?.checked)return <p className="small">대조가 끝난 신청입니다. 입금 제보를 재검토하려면 정산 관리에서 먼저 대조를 취소하세요.</p>
   return <OperatorNote label="재검토 사유" action="재검토 시작" context={'신고 '+showCode(c.id)+' · '+won(c.amount)}
-    description="뒤늦게 입금 제보가 들어오면 기존 기록을 남기고 양측에 다시 확인을 요청합니다. 검토 중에는 이 신청의 추가 후원 연결이 중단됩니다."
+    description={'기존 기록을 보존하고 양측에 입금 여부를 다시 확인합니다. '+disputePause}
     onConfirm={note=>void run('reopenDispute',{id:c.id,version:c.version,note,confirm:true},'새 신고로 재검토를 시작했습니다.')}/>
 }
 
@@ -47,7 +47,7 @@ function Decision({item:c,run,data}:CaseProps){
   const [contacted,setContacted]=useState(false)
   if(c.state==='open'){
     return <div className="row dd-action">
-      <span>검토를 시작해도 추가 후원 연결은 보류됩니다.</span>
+      <span>{disputePause}</span>
       <button type="button" className="btn main" onClick={()=>{
         if(confirm('신고 '+showCode(c.id)+' · '+won(c.amount)+'\n이 신고의 검토를 시작할까요?'))
           void run('startDispute',{id:c.id,version:c.version},'신고 검토를 시작했습니다.')

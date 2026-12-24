@@ -1140,27 +1140,32 @@ const admin = 'organizer';
     console.log('Dispute, reassignment, partial close, archive, Discord mock passed');
 
     // Start a new event after the archive. Only backdate the selected synthetic records.
-    async function checkUnresponsiveDonations() {
-        const baseline = await org(), previous = [4000, 3000, 9000, 3000, fullGift];
+    async function openEvent(responseMinutes) {
+        const baseline = await org();
         await send(admin, 'mailToggle', { open: true, rev: baseline.mail.manager.rev });
-        await send(admin, 'save', { ...cfg, responseMinutes: 5, rev: baseline.config.rev });
-        const minute = 60000, day = 24 * 60 * minute;
+        await send(admin, 'save', { ...cfg, responseMinutes, rev: baseline.config.rev });
+        return baseline;
+    }
+    const minute = 60000, day = 24 * 60 * minute;
+    async function approvedClaim(who, photo, amount = 4000, settlement) {
+        if (!settlement) await verifyStudent(who);
+        const configRev = (await org()).config.rev;
+        const { id } = await send(who, 'apply', { ...bill, settlement, inbound: settlement ? 0 : amount,
+            outbound: settlement ? amount : 0, photos: [jpeg(photo)], configRev });
+        await send(admin, 'approve', { id, rev: 1, riskConfirmed: true });
+        return async () => (await org()).queue.find(r => r.id === id);
+    }
+    const unconfirmed = c => ({ ...disputeRef(c), result: 'unconfirmed', contacted: true, confirm: true,
+        resolution: '학생과 후원자 연락 시도 후 입금 미확인' });
+    const reportMissing = row => ({ ...ref(row), note: '입금 내역 확인 요청', category: 'missing', confirm: true });
+    const ageReview = (c, elapsed = day) => db.prepare('UPDATE disputes SET opened=?,reviewed=? WHERE id=?')
+        .bind(Date.now() - 2 * day, Date.now() - elapsed, c.id).run();
+    async function checkUnresponsiveDonations() {
+        const baseline = await openEvent(5), previous = [4000, 3000, 9000, 3000, fullGift];
         const student = 'missing-student', donor = 'missing-donor';
-        async function approvedClaim(who, photo, amount = 4000) {
-            await verifyStudent(who);
-            const configRev = (await org()).config.rev;
-            const { id } = await send(who, 'apply', { ...bill, inbound: amount, outbound: 0, photos: [jpeg(photo)], configRev });
-            await send(admin, 'approve', { id, rev: 1, riskConfirmed: true });
-            return async () => (await org()).queue.find(r => r.id === id);
-        }
         const claim = await approvedClaim(student, 93);
         const share = async id => (await claim()).parts.find(p => p.id === id);
         const release = row => ({ ...ref(row), confirm: true, note: '후원자 연락 후 미열람 확인' });
-        const unconfirmed = c => ({ ...disputeRef(c), result: 'unconfirmed', contacted: true, confirm: true,
-            resolution: '학생과 후원자 연락 시도 후 입금 미확인' });
-        const reportMissing = row => ({ ...ref(row), note: '입금 내역 확인 요청', category: 'missing', confirm: true });
-        const ageReview = (c, elapsed = day) => db.prepare('UPDATE disputes SET opened=?,reviewed=? WHERE id=?')
-            .bind(Date.now() - 2 * day, Date.now() - elapsed, c.id).run();
         async function authorize(who, max) {
             const { id } = await send(who, 'match', { ...match, max });
             await send(student, 'accept', { ...ref(await share(id)), ...creds });
@@ -1403,4 +1408,196 @@ const admin = 'organizer';
         console.log('Legacy direct consent, unknown disclosure history and unconfirmed archival passed');
     }
     await checkUnresponsiveDonations();
+
+    async function checkRepeatDonations() {
+        const baseline = await openEvent(30);
+        const guest = 'repeat-guest', member = 'repeat-member', phone = 'repeat-phone';
+        const total = async amount => assert.equal((await org()).stats.total, baseline.stats.total + amount);
+        const giving = async (who, id) => (await send(who)).giving.find(row => row.id === id);
+        const offer = async (who, max = match.max) => ({ ...match, max, matchVersion: (await send(who)).matchVersion });
+        const blocked = async who => send(who, 'match', await offer(who), 409);
+        async function race(who, other, payload) {
+            const results = await Promise.all([who, other].map(async actor => {
+                const res = await dispatch(actor, 'match', payload);
+                return { status: res.status, ...await res.json() };
+            }));
+            assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+            return results.find(r => r.status === 200);
+        }
+        async function authorize(who, student, row) {
+            const offered = await giving(who, row.id);
+            assert.equal(offered.state, 'offered');
+            const account = String(offered.amount).padStart(10, '0');
+            await send(student, 'accept', { ...ref(offered), ...creds, account });
+            const consent = await giving(who, row.id);
+            assert.equal(consent.state, 'authorized');
+            assert.equal((await send(who, 'reveal', ref(consent))).account, account);
+            return consent;
+        }
+        async function transfer(who, consent) {
+            await send(who, 'send', ref(consent));
+            const sent = await giving(who, consent.id);
+            assert.deepEqual([sent.state, sent.amount], ['sent', consent.amount]);
+            return sent;
+        }
+        async function closeMissing(row) {
+            const review = await start(await findCase(row.id));
+            await ageReview(review);
+            await send(admin, 'finishDispute', unconfirmed(review));
+            return findCase(row.id);
+        }
+        async function confirmHeld(who, student, row) {
+            let issue = await findCase(row.id);
+            if (issue.state === 'open') issue = await start(issue);
+            const replies = await answer(await answer(issue, student, 'paid'), who, 'paid');
+            await finish(replies, 'paid');
+            assert.equal(notice(await send(who), row.id, 'received', 'donor').amount, row.amount);
+        }
+        // Give the same recipient a second, independently eligible claim.
+        async function taxiClaim(lead, mate, photo, amount) {
+            const current = async who => (await send(who)).taxi.current;
+            await send(admin, 'taxiCreate', tripForm);
+            const trip = (await org()).taxi.slots[0].id;
+            await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
+            for (const who of [lead, mate]) await send(who, 'taxiJoin', { trip, consent: true });
+            await send(lead, 'taxiLead', { trip, stamp: (await current(lead)).stamp, leader: true });
+            for (const who of [lead, mate]) await send(who, 'taxiArrive', { trip, stamp: (await current(who)).stamp, arrived: true });
+            const { stamp, team, settlementId } = await current(lead);
+            await send(lead, 'taxiConfirm', { trip, stamp, team, size: 2, consent: true, settlementId });
+            await send(admin, 'taxiState', { trip, previous: 'open', state: 'ended' });
+            return approvedClaim(lead, photo, amount, (await send(lead)).taxi.settlement.id);
+        }
+        const a = await approvedClaim('repeat-a', 101);
+        const b = await approvedClaim('repeat-b', 102, 2100);
+        const aTaxi = await taxiClaim('repeat-a', 'repeat-b', 103, 1400);
+        const c = await approvedClaim('repeat-c', 104, 2200);
+        const d = await approvedClaim('repeat-d', 105, 2300);
+        const cTaxi = await taxiClaim('repeat-c', 'repeat-d', 106, 1500);
+        const e = await approvedClaim('repeat-e', 107, 2400);
+        const f = await approvedClaim('repeat-f', 108, 2500);
+        const eTaxi = await taxiClaim('repeat-e', 'repeat-f', 109, 1600);
+        const g = await approvedClaim('repeat-g', 110, 2600);
+
+        const initial = await offer(guest, 1000);
+        assert.equal(initial.matchVersion, 0);
+        const first = await send(guest, 'match', initial);
+        await blocked(guest);
+        const consent = await authorize(guest, 'repeat-a', first);
+        await blocked(guest);
+        const one = await transfer(guest, consent);
+        await send(guest, 'reveal', ref(consent), 409);
+        await send(guest, 'reveal', ref(one), 403);
+        await send(guest, 'send', ref(consent), 409);
+        await send('repeat-a', 'receive', ref(consent), 409);
+        await send(guest, 'match', initial, 409);
+        await send(guest, 'match', match, 409);
+        const second = await race(guest, guest, await offer(guest));
+        const two = await transfer(guest, await authorize(guest, 'repeat-b', second));
+        const third = await send(guest, 'match', await offer(guest));
+        const three = await transfer(guest, await authorize(guest, 'repeat-c', third));
+        assert.deepEqual([one.parent, two.parent, three.parent], [(await a()).id, (await b()).id, (await c()).id]);
+        assert.equal((await aTaxi()).remaining, 1400);
+        assert.deepEqual((await send(guest)).giving.map(p => p.state), ['sent', 'sent', 'sent']);
+        await blocked(guest);
+        await total(0);
+
+        // A receipt frees one slot. The paid share's balance stays available to other donors only.
+        await send('repeat-a', 'receive', ref(one));
+        await send('repeat-a', 'receive', ref(one), 409);
+        await send(guest, 'match', initial, 409);
+        const fourth = await send(guest, 'match', await offer(guest));
+        const next = await authorize(guest, 'repeat-a', fourth);
+        assert.equal(next.parent, (await aTaxi()).id);
+        assert.equal((await a()).remaining, 3000);
+        await send('repeat-b', 'receive', ref(two));
+        await send('repeat-b', 'receive', ref(two), 409);
+        await send(admin, 'reconcile', reconcile(await b()));
+        await total(3100);
+        await send('repeat-c', 'report', reportMissing(three));
+        assert.deepEqual(await giving(guest, next.id), next);
+        const oldCase = await closeMissing(three);
+        const four = await transfer(guest, next);
+        const fifth = await send(guest, 'match', await offer(guest));
+        const five = await transfer(guest, await authorize(guest, 'repeat-d', fifth));
+        assert.equal(five.parent, (await d()).id);
+        const skip = await send(guest, 'match', await offer(guest));
+        assert.equal((await giving(guest, skip.id)).parent, (await e()).id);
+        assert.equal((await cTaxi()).remaining, 1500);
+        await send(guest, 'release', ref(await giving(guest, skip.id)));
+
+        // Older transfers can be disputed and reopened while unrelated transfers are sent or held.
+        await send(guest, 'report', reportMissing(four));
+        await send(admin, 'reopenDispute', { ...disputeRef(oldCase), note: '뒤늦은 입금 확인', confirm: true });
+        await send('repeat-d', 'report', reportMissing(five));
+        assert.equal((await send(guest)).giving.filter(p => p.state === 'hold').length, 3);
+        await blocked(guest);
+        await confirmHeld(guest, 'repeat-a', four);
+        await confirmHeld(guest, 'repeat-d', five);
+        await blocked(guest);
+        await confirmHeld(guest, 'repeat-c', three);
+        await total(9000);
+        const sixth = await send(guest, 'match', await offer(guest));
+        const six = await transfer(guest, await authorize(guest, 'repeat-c', sixth));
+        assert.equal(six.parent, (await cTaxi()).id);
+        await send('repeat-c', 'receive', ref(six));
+        const history = (await send(guest)).giving;
+        assert.deepEqual(history.map(p => p.id).sort(), [one, two, three, four, five, six].map(p => p.id).sort());
+        assert(history.every(p => p.state === 'done'));
+        await total(10500);
+        console.log('Guest repeat offers, delayed retries, pending limit, independent claims, disputes and history passed');
+
+        // Two signed-in devices share the donor and the cap, including legacy direct transfers.
+        await verifyStudent(member);
+        await send(phone, 'mailConfirm', auth(member));
+        const balance = await send(member, 'match', await offer(member));
+        const split = await transfer(phone, await authorize(member, 'repeat-a', balance));
+        assert.deepEqual([split.parent, split.amount], [(await a()).id, 3000]);
+        const directId = (await e()).id;
+        await db.prepare("UPDATE requests SET state='offered',donor=(SELECT donor FROM parts WHERE id=?),expiresAt=?,rev=rev+1 WHERE id=?")
+            .bind(split.id, Date.now() + 30 * minute, directId).run();
+        await blocked(phone);
+        const accepted = await authorize(member, 'repeat-e', await e());
+        await blocked(member);
+        const direct = await transfer(phone, accepted);
+        const shared = await offer(member);
+        assert.equal((await send(phone)).matchVersion, shared.matchVersion);
+        const another = await race(member, phone, shared);
+        const recent = await transfer(member, await authorize(phone, 'repeat-f', another));
+        assert.equal(recent.parent, (await f()).id);
+        await blocked(phone);
+        // A pre-upgrade insert without the Worker's newer checks must also respect the mixed cap.
+        const oldWorker = await db.prepare("INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev) VALUES ('P00000000001',?,(SELECT donor FROM parts WHERE id=?),1000,'offered',1,1,1)")
+            .bind((await g()).id, split.id).run();
+        assert.equal(oldWorker.meta.changes, 0);
+        await send('repeat-a', 'receive', ref(split));
+        await send(member, 'match', shared, 409);
+        const paid = await a();
+        assert.deepEqual([paid.state, paid.received, paid.remaining], ['done', 4000, 0]);
+        await send(admin, 'reconcile', reconcile(paid));
+        await send(admin, 'reconcile', reconcile(paid), 409);
+        const other = await send(phone, 'match', await offer(phone));
+        assert.equal((await giving(member, other.id)).parent, (await g()).id);
+        await send(member, 'release', ref(await giving(phone, other.id)));
+        await send('repeat-f', 'report', reportMissing(recent));
+        await send('repeat-e', 'report', reportMissing(direct));
+        await confirmHeld(member, 'repeat-f', recent);
+        await blocked(member);
+        const missing = await closeMissing(direct);
+        const retry = await send(member, 'match', await offer(member));
+        const authorized = await authorize(phone, 'repeat-g', retry);
+        assert.equal((await eTaxi()).remaining, 1600);
+        await send(admin, 'reopenDispute', { ...disputeRef(missing), note: '입금 추가 확인', confirm: true });
+        assert.deepEqual(await giving(member, authorized.id), authorized);
+        await confirmHeld(phone, 'repeat-e', direct);
+        await send(admin, 'reconcile', reconcile(await e()));
+        const last = await transfer(member, authorized);
+        await send('repeat-g', 'receive', ref(last));
+        const restored = (await send(phone)).giving;
+        assert.deepEqual(restored, (await send(member)).giving);
+        assert.deepEqual(restored.map(p => p.id).sort(), [split, direct, recent, last].map(p => p.id).sort());
+        assert(restored.every(p => p.state === 'done'));
+        assert.deepEqual((await org()).stats, { waiting: 1, progress: 0, done: baseline.stats.done + 9, total: baseline.stats.total + 21000 });
+        console.log('Cross-device repeat offers, mixed direct/share cap, late reports, reopen and reconciliation passed');
+    }
+    await checkRepeatDonations();
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => mf.dispose());
