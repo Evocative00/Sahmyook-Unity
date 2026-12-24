@@ -1,4 +1,4 @@
-import { text, integer, sqliteTable, uniqueIndex, index, blob, primaryKey } from "drizzle-orm/sqlite-core";
+import { text, integer, sqliteTable, uniqueIndex, index, blob, primaryKey, check } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // Short-lived quotas only. No plain email addresses, tokens or action URLs.
@@ -118,3 +118,11 @@ export const proofChunks=sqliteTable('proof_chunks',{
 export const ownerSessions=sqliteTable('owner_sessions',{
  id:text().primaryKey().notNull(), expires:integer().notNull()
 },t=>[index('owner_expiry').on(t.expires)])
+
+// Anonymous event totals only. No session, account, submission ID or timestamp.
+export const suwingsReviewCounts=sqliteTable('suwings_review_counts',{
+ reason:text().primaryKey().notNull(), hits:integer().notNull()
+},t=>[
+ check('suwings_reason',sql`${t.reason} IN ('labels','digits','status','position')`),
+ check('suwings_hits',sql`${t.hits} > 0`)
+])

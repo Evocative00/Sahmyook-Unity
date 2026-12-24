@@ -1,9 +1,9 @@
 // The narrow recognition vocabulary keeps this pass small enough to run again
 // on a Worker. Each descriptor is an ink-density grid (two cells per byte).
 export type Region={x:number;y:number;w:number;h:number}
-export function inkBounds(p:Uint8Array,stride:number,x0:number,y0:number,x1:number,y1:number):Region{
+export function inkBounds(p:Uint8Array,stride:number,x0:number,y0:number,x1:number,y1:number,threshold=128):Region{
  let left=x1,right=x0-1,top=y1,bottom=y0-1
- for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(p[y*stride+x]<128){
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(p[y*stride+x]<threshold){
   if(x<left)left=x
   if(x>right)right=x
   if(y<top)top=y

@@ -9,6 +9,7 @@ import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
 import {AccountCode,ChangePassword,useRemaining,waitLabel} from './AccountCode'
 import {MailRequestError,requestPilot,requestSchoolCode,type MailChallenge,type PilotRequest} from './auth/mail-request'
 import {participantUrl} from './site.mjs'
+import {reasonLabels,type ReviewReason} from './suwings-reasons'
 import './login.css'
 import './member-admin.css'
 
@@ -314,6 +315,11 @@ export function MailManager({data:d,run}:Props){
  if(!m)return null
  const base=participantUrl()
  const count=(n?:number)=>n===undefined?'—':n.toLocaleString('ko-KR')+'명'
+ const {breakdown,reviewReasons}=d.enrollment
+ const reasons=(Object.keys(reasonLabels) as ReviewReason[])
+  .map(key=>({key,label:reasonLabels[key],total:reviewReasons?.[key]??0}))
+  .filter(r=>r.total>0).sort((a,b)=>b.total-a.total)
+ const requests=reasons.reduce((sum,r)=>sum+r.total,0)
  const save=(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault()
   if(m.connected&&!confirm('연결 설정을 저장하면 사전 인증이 닫힙니다. 키가 바뀌면 기존 회원도 다시 로그인해야 합니다. 계속할까요?'))return
@@ -322,12 +328,29 @@ export function MailManager({data:d,run}:Props){
  }
  return <section className="box stack member-admin">
   <div className="row"><h2>회원가입과 사전 인증</h2><span className={'tag '+(open?'':'off')}>{open?'접수 중':m.connected||m.preset?'접수 닫힘':'연결 필요'}</span></div>
-  <dl>
+  <dl className="member-counts">
    <div><dt><MailCheck size={18} aria-hidden="true"/>이메일 확인</dt><dd>{count(m.total)}</dd></div>
    <div><dt><ShieldCheck size={18} aria-hidden="true"/>재학 인증</dt><dd>{count(d.enrollment.approvedStudents)}</dd></div>
    <div><dt><GraduationCap size={18} aria-hidden="true"/>동문 인증</dt><dd>{count(d.enrollment.approvedAlumni)}</dd></div>
   </dl>
-  <p className="small">이메일 확인 인원에는 재학생과 동문이 모두 포함됩니다. 학교 메일 확인 후 수윙스에서 학번이 일치하고 학적상태가 ‘재학’이면 자동 승인합니다.</p>
+  <p className="small">이메일 확인 인원에는 재학·동문 인증을 마친 회원도 포함됩니다.</p>
+  {breakdown&&<dl className="member-states" aria-label="회원 인증 세부 현황">
+   <div><dt>재학 자동 승인</dt><dd>{count(breakdown.automatic)}</dd></div>
+   <div><dt>재학 수동 승인</dt><dd>{count(breakdown.manual)}</dd></div>
+   <div><dt>재학 확인 대기</dt><dd>{count(breakdown.studentPending)}</dd></div>
+   <div><dt>동문 확인 대기</dt><dd>{count(breakdown.alumniPending)}</dd></div>
+   <div><dt>증빙 미제출</dt><dd>{count(breakdown.unsubmitted)}</dd></div>
+   <div><dt>재제출 요청</dt><dd>{count(breakdown.rejected)}</dd></div>
+   {breakdown.legacy>0&&<div><dt>이전 방식 인증</dt><dd>{count(breakdown.legacy)}</dd></div>}
+  </dl>}
+  {requests===0&&breakdown&&breakdown.manual>0&&<p className="small">기존 수동 승인 건에는 판독 사유 기록이 없습니다. 새로 접수되는 수윙스 검토 요청부터 사유별 건수를 표시합니다.</p>}
+  {requests>0&&<details>
+   <summary>수윙스 수동 검토 사유<span className="small">누적 {requests.toLocaleString('ko-KR')}건</span></summary>
+   <dl className="member-states member-reasons">
+    {reasons.map(({key,label,total})=><div key={key}><dt>{label}</dt><dd>{total.toLocaleString('ko-KR')}건</dd></div>)}
+   </dl>
+   <p className="small">사유 기록을 시작한 뒤 접수된 요청만 집계합니다. 재제출 후 다시 검토가 필요하면 별도로 셉니다.</p>
+  </details>}
   {m.capacity&&<MailCapacity key={m.capacity.limit+'-'+m.capacity.until} usage={m.capacity} run={run}/>}
   {m.legacy&&<Note>이전 발송 설정은 비활성 상태입니다. Firebase를 연결하거나 기존 설정을 삭제해 주세요.</Note>}
   {m.preset&&<button type="button" className="btn main" onClick={()=>run('mailToggle',{rev:m.rev,open:true},'기본 프로젝트에 연결하고 사전 인증을 열었습니다.')}>기본 프로젝트 연결 후 사전 인증 열기</button>}

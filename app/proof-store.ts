@@ -25,9 +25,11 @@ export class ProofUpload {
   return path
  }
 
- async commit(form:D1PreparedStatement){
-  if(!this.pending.length)return form.run()
-  const statements=[form]
+ async commit(form:D1PreparedStatement,afterWrite?:D1PreparedStatement){
+  if(!this.pending.length&&!afterWrite)return form.run()
+  // Keep the guarded counter immediately after its write, even on R2.
+  // A duplicate or quota rollback must never count as a review request.
+  const statements=afterWrite?[form,afterWrite]:[form]
   // A conditional form INSERT can succeed with zero changes. Only create
   // chunks for a row referencing these exact, freshly generated keys.
   const enrollment=this.kind==='enrollment'

@@ -24,7 +24,7 @@ export async function prepareSuwings(file:File){
   ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height)
   ctx.drawImage(source,0,0,width,height)
   const pixels=extractSuwings(ctx.getImageData(0,0,width,height).data,width,height)
-  const {state,number}=inspectSuwings(pixels)
+  const {state,number,reason}=inspectSuwings(pixels)
   if(state==='invalid')throw Error('수윙스 학적기본 표를 찾지 못했어요. 학번과 학적상태 두 줄이 모두 보이게 다시 캡처하세요.')
   if(state==='ineligible')throw Error('학적상태가 ‘재학’인 경우에만 지원받을 수 있어요. 잘못 읽었다면 화면을 확대해 다시 캡처해 주세요.')
   // The preview is generated from the exact grayscale bytes sent for review.
@@ -35,7 +35,7 @@ export async function prepareSuwings(file:File){
    preview.data[4*i+3]=255
   }
   ctx.putImageData(preview,0,0)
-  return {suwings:encode(pixels),preview:canvas.toDataURL('image/png'),number,state}
+  return {suwings:encode(pixels),preview:canvas.toDataURL('image/png'),number,state,reason}
  }finally{
   URL.revokeObjectURL(url);canvas.width=canvas.height=0
  }

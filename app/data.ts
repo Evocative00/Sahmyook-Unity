@@ -1,3 +1,4 @@
+import type {ReviewReason} from './suwings-reasons'
 export type Config = {urgent:string;urgentId:string;responseMinutes:number;name:string; place:string; date:string; contact:string; cap:number; accepting:number; funding:number; rev:number; notice:string;requireCode:number;kakao:string;stage:string}
 export const defaults:Config = {urgent:'',urgentId:'',responseMinutes:30,name:"삼육대학교 학생총회", date:"",place:"",cap:0,contact:"", accepting:0,funding:0,rev:0,notice:"",requireCode:1,kakao:"",stage:'pre'};
 export type TripSlot={region?:string;opensAt?:number|null;closesAt?:number|null;occupancy?:number;fullTeams?:number;confirmedTeams?:number;id:string;destination:string;departure:number;state:'open'|'paused';meeting?:string;sign?:string}
@@ -25,10 +26,17 @@ export type MailCapacityState={used:number;limit:number;until:number;pausedUntil
 export type MailState={open:boolean;verified:boolean;school?:boolean;apiKey?:string;pilot?:'code'|'link'|'school';legacyKey?:boolean;manager?:{connected:boolean;rev:number;total:number;project:string;legacy:boolean;preset?:boolean;capacity?:MailCapacityState}}
 export type MemberKind='student'|'alumni'
 // 'alumni' is an approved graduate. Only 'approved' means a current student.
-export type Evidence={id:string;kind:MemberKind;state:'pending'|'approved'|'alumni'|'rejected';updated:number;note:string;hint:string;cleanup?:boolean}
+export type Evidence={id:string;kind:MemberKind;state:'pending'|'approved'|'alumni'|'rejected';updated:number;note:string;hint:string;cleanup?:boolean;reason?:ReviewReason}
 // Change this only when the enrollment upload format becomes incompatible.
 export const enrollmentFormat='suwings-v1'
-export type EnrollmentState={state:'none'|Evidence['state'];format?:string;kind?:MemberKind;note?:string;queue?:Evidence[];approvedStudents?:number;approvedAlumni?:number}
+export type MemberBreakdown={
+ automatic:number;manual:number;unsubmitted:number;studentPending:number;alumniPending:number;rejected:number;legacy:number
+}
+export type EnrollmentState={
+ state:'none'|Evidence['state'];format?:string;kind?:MemberKind;note?:string
+ queue?:Evidence[];approvedStudents?:number;approvedAlumni?:number
+ breakdown?:MemberBreakdown;reviewReasons?:Partial<Record<ReviewReason,number>>
+}
 export const phases={pre:'사전 인증',event:'총회 당일',return:'귀가 동행',settle:'후원·정산',closed:'행사 종료'} as const
 export type Phase=keyof typeof phases
 export type RideNotice={id:string;ref:string;kind:'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder';role:'student'|'donor';amount:number;at:number;read:boolean}
@@ -41,4 +49,4 @@ export const alumniAccount=(d:Pick<Dashboard,'mail'|'enrollment'>)=>d.mail.verif
 export const won=(amount:number)=>amount.toLocaleString('ko-KR')+'원'
 export const showCode=(str:string)=>str.toUpperCase().match(/.{1,4}/g)?.join('-')
 export const resendNotice="학교 메일 인증번호를 요청하면 발송을 위해 이메일 주소와 번호가 담긴 메일 본문을 미국의 Resend로 전송합니다. Resend는 이를 최대 30일간 보관합니다. 비밀번호는 Resend로 보내지 않습니다. 원하지 않으면 Firebase 링크를 선택하세요."
-export const privacy="삼육동행 자율 운영진은 신청과 후원 연결에 계정 식별값 또는 비회원 개인 조회키의 변환값, 금액, 가린 증빙과 후원자 표시명을 사용합니다. 선택 사항인 응원 글은 연결된 학생과 작성자에게만 보입니다. 동행에는 재학 인증 기록, 회차, 조 번호와 집결지 도착 여부를 사용합니다. 공통 하차 지점과 회차별 배정 예정 인원, 모집 완료·출발 확정 조 수, 금액대별 후원 건수와 합계는 공개됩니다. 조원끼리는 참여·도착 인원, 대표 선정 여부와 확정된 정산 번호를 볼 수 있습니다. 회원가입 시 Firebase Authentication에서 계정과 이메일을 처리합니다. "+resendNotice+" 교통비 신청과 택시 동행에는 수윙스 재학 인증이 필요합니다. SU-WINGs 학적정보조회 화면에서 학번과 학적상태 두 칸만 기기에서 잘라 전송하고 서버에서 문자 인식(OCR)으로 확인합니다. 캡처 원본은 전송하지 않습니다. 학번은 중복 확인에 사용하고, 학적상태가 ‘재학’인 경우만 승인합니다. 자동 승인 시 이미지는 저장하지 않습니다. 판독이 어려울 때만 잘라낸 이미지를 운영자 검토용으로 보관합니다. 삼육동행은 메일과 학번의 변환값, 학생 인증 상태, 영수증 중복 확인용 특징값, 추가 검토 시각과 조별 정산 기록을 사용합니다. 동문 인증 시 개인 또는 학교 이메일과 학번·학위번호를 변환한 값, 졸업 확인 결과를 사용하며, 후원자가 인증된 동문인지를 연결된 학생에게 표시합니다. 신고가 접수되면 신고 유형·내용, 당사자 답변, 처리 시각과 결과를 기록합니다. 신고 상세는 운영자만 볼 수 있고 유형·답변 상태·처리 결과는 두 당사자도 볼 수 있습니다. 검토용 수윙스 이미지, 졸업 증빙과 영수증은 운영자만 열람하고 검토 후 삭제합니다. Cloudflare D1에 저장한 자료는 삭제 후에도 복구용 기록에 무료 플랜은 최대 7일, 유료 플랜은 최대 30일간 남을 수 있습니다. 참여자 알림함에는 건별 번호, 금액, 상태 변경 시각과 읽음 여부를 저장합니다. 브라우저 알림은 직접 허용한 탭에서만 사용합니다. 신청 학생이 건별로 동의한 후원자만 수취 계좌를 확인할 수 있습니다. 송금 알림·수령 확인·분쟁 접수 시 계좌 정보를 삭제합니다. 정산을 위해 운영자는 신청·연결 번호와 금액, 상태, 시각 및 대조 이력을 확인하고 엑셀로 보관할 수 있습니다. 계좌, 메일 주소, 증빙, 응원 글은 엑셀에 포함되지 않습니다. 마감 후 이의 처리가 끝나면 운영자가 개인별 정보를 삭제하고 합계만 남깁니다. Firebase 계정 삭제는 별도로 요청해 주세요. 동의를 거부할 수 있으며 필수 정보 없이는 진행할 수 없습니다. 회원은 Firebase로 확인한 계정의 변환값으로 여러 기기에서 내역을 확인합니다. 로그인 정보는 현재 탭에서 최대 12시간 유지되며 로그아웃으로 종료할 수 있습니다. 비회원은 별도 개인 조회키를 이 브라우저에 저장하며 로그인해도 비회원 내역은 계정에 자동으로 합쳐지지 않습니다. 정정·취소·삭제 요청은 운영 문의처로 연락해 주세요."
+export const privacy="삼육동행 자율 운영진은 신청과 후원 연결에 계정 식별값 또는 비회원 개인 조회키의 변환값, 금액, 가린 증빙과 후원자 표시명을 사용합니다. 선택 사항인 응원 글은 연결된 학생과 작성자에게만 보입니다. 동행에는 재학 인증 기록, 회차, 조 번호와 집결지 도착 여부를 사용합니다. 공통 하차 지점과 회차별 배정 예정 인원, 모집 완료·출발 확정 조 수, 금액대별 후원 건수와 합계는 공개됩니다. 조원끼리는 참여·도착 인원, 대표 선정 여부와 확정된 정산 번호를 볼 수 있습니다. 회원가입 시 Firebase Authentication에서 계정과 이메일을 처리합니다. "+resendNotice+" 교통비 신청과 택시 동행에는 수윙스 재학 인증이 필요합니다. SU-WINGs 학적정보조회 화면에서 학번과 학적상태 두 칸만 기기에서 잘라 전송하고 서버에서 문자 인식(OCR)으로 확인합니다. 캡처 원본은 전송하지 않습니다. 학번은 중복 확인에 사용하고, 학적상태가 ‘재학’인 경우만 승인합니다. 자동 승인 시 이미지는 저장하지 않습니다. 판독이 어려워 검토를 요청하면 잘라낸 이미지와 판독이 어려웠던 사유를 운영자가 확인합니다. 처리 후에는 판독 사유별 건수만 개인과 연결하지 않고 행사 마감 정리 때까지 보관합니다. 삼육동행은 메일과 학번의 변환값, 학생 인증 상태, 영수증 중복 확인용 특징값, 추가 검토 시각과 조별 정산 기록을 사용합니다. 동문 인증 시 개인 또는 학교 이메일과 학번·학위번호를 변환한 값, 졸업 확인 결과를 사용하며, 후원자가 인증된 동문인지를 연결된 학생에게 표시합니다. 신고가 접수되면 신고 유형·내용, 당사자 답변, 처리 시각과 결과를 기록합니다. 신고 상세는 운영자만 볼 수 있고 유형·답변 상태·처리 결과는 두 당사자도 볼 수 있습니다. 검토용 수윙스 이미지, 졸업 증빙과 영수증은 운영자만 열람하고 검토 후 삭제합니다. Cloudflare D1에 저장한 자료는 삭제 후에도 복구용 기록에 무료 플랜은 최대 7일, 유료 플랜은 최대 30일간 남을 수 있습니다. 참여자 알림함에는 건별 번호, 금액, 상태 변경 시각과 읽음 여부를 저장합니다. 브라우저 알림은 직접 허용한 탭에서만 사용합니다. 신청 학생이 건별로 동의한 후원자만 수취 계좌를 확인할 수 있습니다. 송금 알림·수령 확인·분쟁 접수 시 계좌 정보를 삭제합니다. 정산을 위해 운영자는 신청·연결 번호와 금액, 상태, 시각 및 대조 이력을 확인하고 엑셀로 보관할 수 있습니다. 계좌, 메일 주소, 증빙, 응원 글은 엑셀에 포함되지 않습니다. 마감 후 이의 처리가 끝나면 운영자가 개인별 정보를 삭제하고 합계만 남깁니다. Firebase 계정 삭제는 별도로 요청해 주세요. 동의를 거부할 수 있으며 필수 정보 없이는 진행할 수 없습니다. 회원은 Firebase로 확인한 계정의 변환값으로 여러 기기에서 내역을 확인합니다. 로그인 정보는 현재 탭에서 최대 12시간 유지되며 로그아웃으로 종료할 수 있습니다. 비회원은 별도 개인 조회키를 이 브라우저에 저장하며 로그인해도 비회원 내역은 계정에 자동으로 합쳐지지 않습니다. 정정·취소·삭제 요청은 운영 문의처로 연락해 주세요."

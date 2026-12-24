@@ -1,9 +1,10 @@
 'use client'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {ImagePlus,LockKeyhole,ShieldCheck,Upload} from 'lucide-react'
+import {ChevronDown,ImagePlus,LockKeyhole,ShieldCheck,Upload} from 'lucide-react'
 import {enrollmentFormat,type Dashboard,type MemberKind} from './data'
 import {Field,Agree,Note,photo,time,type Run} from './Ride'
 import {prepareSuwings} from './suwings-crop'
+import {reasonLabels,retakeTips} from './suwings-reasons'
 import './suwings.css'
 
 // Carries the signup choice over the reload that follows sign-in.
@@ -15,7 +16,7 @@ function CaptureGuide(){
  return <div className="suwings-guide">
   <div>
    <strong>SU-WINGs → 학적정보조회 → 학적기본</strong>
-   <p>‘학번’과 ‘학적상태’가 한 화면에 보여야 해요. 옆의 ‘학적변동상태’는 판정에 쓰지 않아요.</p>
+   <p>왼쪽 표의 파란 윗선과 ‘학번’부터 ‘학적상태’까지 7줄을 한 화면에 담으세요. 옆의 ‘학적변동상태’는 판정에 쓰지 않아요.</p>
   </div>
   <div className="suwings-sample" aria-hidden="true">
    <span>학번</span><b>20••••••••</b>
@@ -28,16 +29,21 @@ function SuwingsForm({run}:{run:Run}){
  const [capture,setCapture]=useState<Capture|null>(null)
  const [number,setNumber]=useState(''),[error,setError]=useState('')
  const [busy,setBusy]=useState<'reading'|'sending'|null>(null)
+ const [manual,setManual]=useState(false)
+ const [selection,setSelection]=useState(0)
+ const review=capture?.state==='review'
  const mismatch=!!capture?.number&&number!==capture.number
  const previewTitle=useRef<HTMLHeadingElement>(null)
+ const numberField=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(capture)previewTitle.current?.focus()},[capture])
+ useEffect(()=>{if(manual)numberField.current?.focus()},[manual])
 
  function clear(){
-  setCapture(null);setNumber('');setError('')
+  setCapture(null);setNumber('');setError('');setManual(false)
  }
  async function read(file:File){
   if(busy)return
-  clear();setBusy('reading')
+  clear();setBusy('reading');setSelection(n=>n+1)
   try{
    const result=await prepareSuwings(file)
    setCapture(result);setNumber(result.number)
@@ -47,7 +53,7 @@ function SuwingsForm({run}:{run:Run}){
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
-  if(busy||!capture||mismatch||!/^\d{10}$/.test(number)||!new FormData(e.currentTarget).has('consent'))return
+  if(busy||!capture||(review&&!manual)||mismatch||!/^\d{10}$/.test(number)||!new FormData(e.currentTarget).has('consent'))return
   setBusy('sending')
   try{
    const result=await run('enroll',{kind:'student',number,suwings:capture.suwings,format:enrollmentFormat,consent:true},'수윙스 인증 요청을 접수했습니다.')
@@ -55,38 +61,58 @@ function SuwingsForm({run}:{run:Run}){
   }finally{setBusy(null)}
  }
 
+ const pickerLabel=!capture?'수윙스 캡처 선택':review?'다시 캡처한 사진 선택':'다시 선택'
+ const picker=<label className={'upload '+(!capture?'suwings-upload':review?'suwings-retake':'suwings-replace')}>
+  {(!capture||review)&&<ImagePlus aria-hidden="true"/>}
+  {busy==='reading'?'수윙스 화면을 읽고 있어요…':pickerLabel}
+  <input aria-label={capture?pickerLabel:'수윙스 학적 화면 캡처 선택'} type="file" accept="image/png,image/jpeg,image/webp" disabled={!!busy} onChange={e=>{
+   const file=e.target.files?.[0]
+   e.target.value=''
+   if(file)void read(file)
+  }}/>
+ </label>
+
  return <form method="post" className="suwings-form stack" onSubmit={submit} aria-busy={!!busy}>
   {!capture?<><div>
    <h2>수윙스 학적 화면을 올려 주세요</h2>
    <p>휴대폰이나 PC에서 본인의 학적기본 탭을 캡처하세요. 글자가 작으면 화면을 확대한 뒤 캡처해도 돼요.</p>
   </div>
   <CaptureGuide/>
-  <label className="upload suwings-upload">
-   <ImagePlus aria-hidden="true"/>{busy?'수윙스 화면을 읽고 있어요…':'수윙스 캡처 선택'}
-   <input aria-label="수윙스 학적 화면 캡처 선택" type="file" accept="image/png,image/jpeg,image/webp" disabled={!!busy} onChange={e=>{
-    const file=e.target.files?.[0]
-    e.target.value=''
-    if(file)void read(file)
-   }}/>
-  </label>
-  {error&&<p className="suwings-error" role="alert">{error}</p>}
+  {picker}
+  {error&&<div role="alert" className="suwings-advice">
+   <strong className="suwings-error">{error}</strong>
+   <p>표가 잘리거나 글자가 흐리면 수윙스에서 표의 크기를 조정해 다시 캡처하고, 기기에 저장된 원본을 선택해 주세요.</p>
+  </div>}
   <p className="small suwings-private"><LockKeyhole size={16} aria-hidden="true"/>이 기기에서 학번과 학적상태 두 칸만 잘라요. 전체 화면은 전송하지 않아요.</p>
   <p className="small">학번 10자리와 학적상태 ‘재학’이 확인되면 자동 승인돼요. 글자를 읽기 어려운 경우에만 운영자가 검토해요. 휴학·졸업 등 다른 상태는 지원받을 수 없어요.</p>
   </>:<>
    <div className="row">
-    <h2 tabIndex={-1} ref={previewTitle}>보낼 부분을 확인하세요</h2>
-    <button type="button" className="link" disabled={!!busy} onClick={clear}>다시 선택</button>
+    <h2 tabIndex={-1} ref={previewTitle}>{review?'자동으로 확인하기 어려워요':'보낼 부분을 확인하세요'}</h2>
+    {!review&&picker}
    </div>
+   {review&&<div className="suwings-advice" role="status">
+    <strong>{capture.reason?reasonLabels[capture.reason]:'학번과 학적상태를 확인해 주세요'}</strong>
+    <p>{capture.reason?retakeTips[capture.reason]:'수윙스 화면을 확대하고 왼쪽 표 7줄이 모두 보이도록 다시 캡처해 주세요.'}</p>
+   </div>}
    <div className="suwings-crop"><img src={capture.preview} width={320} height={224} alt="서버에 제출할 수윙스 화면 일부"/></div>
-   <p className="small">학번과 학적상태 두 칸만 보여야 해요. 이름, 생년월일 등 다른 정보가 보이면 다시 선택해 주세요.</p>
+   <p className="small">학번과 학적상태 두 칸만 보여야 해요. 이름이나 생년월일이 보이면 다른 사진을 선택하세요.</p>
+   {review&&<div className="suwings-actions">
+    {picker}
+    <button type="button" className="btn soft" disabled={!!busy} aria-expanded={manual} onClick={()=>setManual(!manual)}>
+     이 사진으로 운영자 검토 요청 <ChevronDown aria-hidden="true"/>
+    </button>
+   </div>}
+   {(!review||manual)&&<>
    <Field label="학번 10자리">
-    <input type="text" name="number" pattern="[0-9]{10}" inputMode="numeric" autoComplete="off" required maxLength={10} value={number} placeholder="화면에 표시된 숫자 10자리" disabled={!!busy} onChange={e=>setNumber(e.target.value.replace(/\D/g,''))} aria-invalid={mismatch} aria-describedby="suwings-reading"/>
+    <input ref={numberField} type="text" name="number" pattern="[0-9]{10}" inputMode="numeric" autoComplete="off" required maxLength={10} value={number} placeholder="화면에 표시된 숫자 10자리" disabled={!!busy} onChange={e=>setNumber(e.target.value.replace(/\D/g,''))} aria-invalid={mismatch} aria-describedby="suwings-reading"/>
    </Field>
    <p id="suwings-reading" role="status" className={mismatch?'suwings-error':'small'}>
-    {mismatch?'읽은 학번과 달라요. 수윙스 화면을 다시 확인해 주세요.':capture.state==='review'?(capture.number?'학번을 확인해 주세요.':'화면에 보이는 학번을 입력해 주세요.')+' 자동으로 읽기 어려워 운영자가 확인합니다.':'학적상태가 ‘재학’으로 읽혔어요. 학번이 맞는지 확인해 주세요. 제출 후 서버에서 다시 확인합니다.'}
+    {mismatch?'읽은 학번과 달라요. 수윙스 화면을 다시 확인해 주세요.':review?(capture.number?'미리보기와 학번이 같은지 확인해 주세요.':'미리보기에 보이는 학번을 입력해 주세요.'):'학적상태가 ‘재학’으로 읽혔어요. 학번이 맞는지 확인해 주세요. 제출 후 서버에서 다시 확인합니다.'}
    </p>
-   <Agree>미리보기 속 학번과 학적상태를 재학 확인 및 중복 방지에 사용하는 데 동의합니다. 자동 승인 시 이미지는 저장하지 않고, 수동 검토 시 처리가 끝나면 삭제합니다. 변환된 학번과 결과는 행사 마감 정리 때 삭제합니다.</Agree>
-   <button className="btn main" disabled={!!busy||mismatch}>{busy?'제출 중…':capture.state==='review'?'운영자 검토 요청':'재학 인증하기'}</button>
+   {review&&<p className="small">검토 요청 시 자동 판독이 어려웠던 사유만 익명으로 집계해요.</p>}
+   <Agree key={selection}>미리보기 속 학번과 학적상태를 재학 확인 및 중복 방지에 사용하는 데 동의합니다. 자동 승인 시 이미지는 저장하지 않고, 수동 검토 시 처리가 끝나면 삭제합니다. 변환된 학번과 결과는 행사 마감 정리 때 삭제합니다.</Agree>
+   <button type="submit" className="btn main" disabled={!!busy||mismatch}>{busy?'제출 중…':review?'운영자 검토 요청 보내기':'재학 인증하기'}</button>
+   </>}
   </>}
  </form>
 }
@@ -177,6 +203,7 @@ export function EnrollmentReview({data,run}:Props){
   return <div className="box stack" key={r.id}>
    <div className="row"><b>{r.id} <span className="tag">{alumni?'동문':suwings?'수윙스':'이전 증빙'}</span></b><span className="small">{time(r.updated)}</span></div>
    {r.state==='pending'?<>
+    {suwings&&r.reason&&<p className="suwings-review-reason">자동 판독 보류 사유 · <strong>{reasonLabels[r.reason]}</strong></p>}
     {alumni?<Note>{r.hint==='match'?'기기 판독에서 학교·번호·졸업 문구가 일치했습니다.':r.hint==='status'?'졸업 외 학적 문구가 감지됐습니다.':'직접 판독이 필요합니다.'} 삼육대학교 졸업 사실을 직접 확인하고, 사진에 표시된 학번이나 학위번호를 입력해 대조하세요. 졸업예정과 수료는 승인하지 마세요.</Note>:suwings?<Note>자동으로 읽기 어려운 수윙스 화면입니다. ‘학번’ 10자리와 ‘학적상태’의 값이 정확히 ‘재학’인지 확인하세요. ‘학적변동상태’나 다른 항목으로 승인할 수 없습니다. 불분명하거나 재학이 아니면 재제출을 요청하세요.</Note>:
      <Note>이전 인증 방식으로 접수한 증빙입니다. 수윙스 학적 화면으로 재제출을 요청하세요.</Note>}
     {(suwings||alumni)&&<div className={alumni?'proofs':'suwings-crop'}><a href={'/api?evidence='+r.id} target="_blank" rel="noreferrer"><img src={'/api?evidence='+r.id} alt={alumni?'졸업 증빙':'수윙스 학번과 학적상태'} loading="lazy"/></a></div>}
