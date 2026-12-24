@@ -25,7 +25,8 @@ import {Share} from './Share'
 import {Support} from './Support'
 import {RouteLine} from './RouteLine'
 import {Guide} from './Guide'
-import {closedIntake,shortDate} from './event-status'
+import {closedIntake,dDay,koreaDay,longDate,shortDate,untilMidnight} from './event-status'
+import {askOperators,homeGuide,openTrips,statsView} from './home-guide'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
@@ -48,7 +49,7 @@ function MobileNav({page,active,signed,guest,loading,onSelect}:{page:string;acti
  </nav>
 }
 const active=['offered','authorized','sent','hold'];
-export const formatDate=(v:string)=>v?new Date(v+'T00:00:00+09:00').toLocaleDateString('ko-KR',{month:'long',day:'numeric',year:'numeric',weekday:'short',timeZone:'Asia/Seoul'}).replace(/ ([일월화수목금토])$/,' ($1)'):'추후 공지';
+export const formatDate=longDate;
 export const time=(v:number)=>new Date(v).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'});
 const jump=(h:string)=>{location.hash=h;window.scrollTo(0,0)};
 export function Field({label,children}:{label:string;children:ReactNode}){return <label className="field"><span>{label}</span>{children}</label>}
@@ -64,47 +65,59 @@ function additionalClaim(d:Dashboard,access:ReturnType<typeof eligibility>){
  return [href,label+' 신청하기','남은 한도 '+won(left)] as const
 }
 const Figure=({n,unit}:{n:number;unit:string})=><>{n.toLocaleString('ko-KR')}<small>{unit}</small></>
-function Home({data}:{data:Dashboard}){
+function EventDay({date,offset}:{date:string;offset:number}){
+ const [today,check]=useState(()=>koreaDay(Date.now()+offset))
+ useEffect(()=>{
+  let timer:number
+  const update=()=>{
+   const now=Date.now()+offset
+   check(koreaDay(now));window.clearTimeout(timer)
+   timer=window.setTimeout(update,untilMidnight(now)+500)
+  }
+  update()
+  document.addEventListener('visibilitychange',update)
+  return ()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',update)}
+ },[offset])
+ const label=dDay(date,today)
+ return label?<span className="tag d-day">{label}</span>:null
+}
+function Home({data,offset}:{data:Dashboard;offset:number}){
  const c=data.config,t=data.stats,stage=c.stage as Phase
- const shut=closedIntake(data)
- const access=eligibility(data),extra=additionalClaim(data,access)
- const {pending,blocked,reason}=donationStatus(data)
- const activeTrips=data.taxi.slots.filter(s=>s.state==='open'&&(s.opensAt||0)<=data.serverNow&&(s.closesAt||s.departure)>data.serverNow).length
- const [headline,ending]=({pre:['오는 길부터','집에 닿을 때까지'],event:['총회에 오는 길','교통비를 나눠요'],return:['같은 방향이라면','함께 돌아가요'],settle:['학생들의 귀갓길에','힘을 보태 주세요'],closed:['함께해 주셔서','감사합니다']} as const)[stage]
- const first=alumniAccount(data)?['#me','내 참여 내역','후원과 인증 상태를 확인해요'] as const
-  :extra?extra
-  :stage==='return'?['#taxi','택시 동행 찾기','같은 방향 2~4명이 함께 가요'] as const
-  :access.complete||stage==='closed'||stage==='settle'?['#me','내 참여 내역','신청과 후원 상태를 확인해요'] as const
-  :stage==='pre'&&!c.accepting&&data.mail.open&&data.enrollment.state!=='approved'?['#verify','학생 사전 인증','학교 이메일과 수윙스가 필요해요'] as const
-  :['#apply','교통비 신청하기','낸 교통비와 영수증을 등록해요'] as const
- const second=pending&&!reason?['#give','다른 학생 후원하기','수령 확인 대기 '+pending+'건 · 최대 '+pendingReceiptLimit+'건'] as const
-  :stage==='closed'||(blocked||pending)&&first[0]==='#me'?['#guide','이용 안내','지원 기준과 문의처를 확인해요'] as const
-  :blocked||pending?['#me','내 후원 확인',blocked==='hold'?'처리 중인 신고를 확인해요':blocked==='limit'?'수령 확인을 기다리고 있어요':'진행 중인 내역을 확인해요'] as const
-  :['#give','교통비 후원하기','후원 한도에 맞는 신청과 연결돼요'] as const
+ const shut=closedIntake(data),access=eligibility(data),trips=openTrips(data)
+ const {headline,lead,actions}=homeGuide(data,shut,{
+  alumni:alumniAccount(data),access,extra:additionalClaim(data,access),
+  donation:{...donationStatus(data),limit:pendingReceiptLimit}
+ })
+ const view=statsView(data,shut)
  return <>
  <section className="home-top">
-  <div><p className="home-event">{shortDate(c.date)} {c.name}</p><h1>{headline}<br/>{ending}</h1>
+  <div><p className="home-event"><span>{shortDate(c.date)} {c.name}</span>{stage!=='closed'&&<EventDay date={c.date} offset={offset}/>}</p><h1>{headline[0]}<br/>{headline[1]}</h1>
    <p>교통비 부담으로 학생총회 참여를 망설이지 않도록 <br/>학생과 동문, 시민이 함께합니다.</p></div>
-  <div className="act-tiles">{[first,second].map(([href,label,hint],i)=>
-   <a key={label} href={href} className={'act-tile '+(i?'':'is-main')}><b>{label}</b><span>{hint}</span></a>)}</div>
+  <div className="home-act">{lead&&<p>{lead}</p>}
+   <div className="act-tiles">{actions.map(([href,label,hint],i)=>href===askOperators
+    ?<Support key={label} contact={c.contact} mode="tile"/>
+    :<a key={label} href={href} className={'act-tile '+(i?'':'is-main')}><b>{label}</b><span>{hint}</span></a>)}</div></div>
   <RouteLine stage={stage}/>
- </section>
- <section className="box menu-list" aria-label="바로가기">
-  <MailLink data={data}/>
-  <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'지역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
-  <Share appKey={c.kakao}/>
-  <Support contact={c.contact} mode="menu"/>
  </section>
  <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>{c.accepting?'학생 신청 접수 중':{before:'학생 신청 시작 전',ended:'학생 신청 마감',unknown:'현재 신청 불가'}[shut]}</span><span className={'tag '+(!c.funding?'off':'')}>{c.funding?'후원 연결 진행 중':{before:'후원 시작 전',ended:'후원 마감',unknown:'현재 후원 불가'}[shut]}</span></div></div>
  <p className="event-notice">{c.notice||(c.accepting?'학교 이메일과 수윙스로 재학 인증을 마친 뒤 교통비를 신청해 주세요.':c.funding?'지금은 이미 접수된 신청의 후원 연결만 진행하고 있어요.':c.date?'지금은 새 교통비 신청과 후원을 받지 않아요. 기존 신청은 내역에서 확인해 주세요.':'행사를 준비하고 있어요. 일정과 신청 안내를 이곳에서 알려 드려요.')}</p>
  <dl className="event-facts">{[['총회 날짜',formatDate(c.date)],['장소',c.place||'추후 공지'],['1인 최대 신청 한도',c.cap?won(c.cap):'추후 공지']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
  <p className="cap-note"><Info aria-hidden="true"/>교통비는 자발적인 후원으로 지원되며, 후원 상황에 따라 신청 금액의 전부 또는 일부를 지원받지 못할 수 있습니다.</p>
  </section>
- <section className="box stats"><div className="row"><h2>교통비 지원 현황</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
- <div className="fund-figures"><div className="fund-total"><span>전달된 교통비</span><b><Figure n={t.total} unit="원"/></b></div>
-  <dl className="fund-counts">{([['후원 대기 중',t.waiting],['후원 연결 중',t.progress],['수령 확인 완료',t.done]] as const).map(([key,n])=><div key={key}><dt>{key}</dt><dd><Figure n={n} unit="건"/></dd></div>)}</dl></div>
- {!c.funding&&shut==='before'&&<p className="fund-soon">교통비 지원 현황은 후원 연결이 시작되면 업데이트됩니다.</p>}
- <p className="small">학생이 실제로 받았다고 확인한 금액만 집계해요. 분할 후원 한 건이 여러 상태에 표시될 수 있어요.</p>
+ <section className="box menu-list" aria-label="바로가기">
+  <MailLink data={data}/>
+  <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':trips?'모집 중인 회차 '+trips+'개':data.taxi.slots.length?'지역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
+  <Share appKey={c.kakao}/>
+  <Support contact={c.contact} mode="menu"/>
+ </section>
+ <section className="box stats"><div className="row"><h2>{view==='result'?'교통비 지원 결과':'교통비 지원 현황'}</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
+ {view==='missing'?<p className="fund-soon">지원 현황을 불러오지 못했어요. 잠시 후 새로고침해 주세요.</p>
+ :view==='soon'?<p className="fund-soon">학생총회 교통비 신청과 후원 연결이 시작되면 이곳에서 지원 현황을 확인할 수 있어요.</p>
+ :<><div className="fund-figures"><div className="fund-total"><span>{view==='result'||stage==='settle'?'전달 완료 교통비':'전달된 교통비'}</span><b><Figure n={t.total} unit="원"/></b></div>
+  <dl className="fund-counts">{([['후원 대기 중',t.waiting],['후원 연결 중',t.progress],['수령 확인 완료',t.done]] as const).slice(view==='result'?2:0).map(([key,n])=><div key={key}><dt>{key}</dt><dd><Figure n={n} unit="건"/></dd></div>)}</dl></div>
+ {view==='result'&&<p className="fund-soon">학생들의 발걸음에 함께해 주신 모든 분께 감사드립니다.</p>}
+ {!!c.funding&&!t.waiting&&<p className="fund-soon">후원 접수는 열려 있지만 지금은 후원을 기다리는 신청이 없어요.</p>}
+ <p className="small">학생이 실제로 받았다고 확인한 금액만 집계해요. 분할 후원 한 건이 여러 상태에 표시될 수 있어요.</p></>}
  </section>
  <section className="box menu-list"><h2>어떻게 참여하나요?</h2>
  <a className="menu-row" href="#apply"><div><h3>학생으로 신청하기</h3><p>재학 인증 후 오는 길과 귀갓길을 한 번에 또는 따로 신청해 주세요. 실제로 낸 금액과 개인정보를 가린 영수증이 필요해요.</p></div><ChevronRight aria-hidden="true"/></a>
@@ -515,7 +528,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
- {loading?<div className="blank"><p>행사 정보를 불러오고 있어요.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
+ {loading?<div className="blank"><p>행사 정보를 불러오고 있어요.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d} offset={offset}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');sync()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있어요.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}/>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><DonateGuide/><FundingBoard data={d}/></div>:

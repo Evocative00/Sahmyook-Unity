@@ -1,6 +1,10 @@
 .home-top{display:grid;grid-template-columns:minmax(0,1fr) 320px;align-items:center;gap:28px 40px;padding:40px 36px 36px;border-radius:16px;background:white}
 .home-top h1{margin-bottom:12px;font-size:clamp(2.25rem,4.4vw,3rem);line-height:1.28}
 .home-top .home-event{margin-bottom:8px;color:var(--green);font-size:.9375rem;font-weight:600;line-height:1.5}
+.home-event .d-day{min-height:0;margin-left:8px;padding:2px 8px;font-size:.8125rem;white-space:nowrap;vertical-align:1px}
+.stats .row+.fund-soon{margin-top:12px}
+.home-act{display:grid;gap:12px}
+.home-act>p{color:var(--ink);font-size:.9375rem;font-weight:600;line-height:1.5}
 .home-top~.box{margin-top:16px}
 /* Event stages drawn as a route. Every stop is one fifth of the line. */
 .route{--rider:104px;position:relative;grid-column:1/-1;padding-top:calc(var(--rider) + 8px)}
@@ -19,7 +23,7 @@
 .route li[aria-current]{color:var(--green);font-weight:800}
 .route li[aria-current]::after{top:0;left:calc(50% - 10px);width:20px;height:20px;background:var(--primary);box-shadow:0 0 0 4px #c9e2ff}
 .act-tiles{display:grid;gap:8px}
-.act-tile{display:flex;flex-direction:column;gap:2px;padding:16px 20px;border:1px solid #d1d6db;border-radius:12px;background:white;transition:transform .12s,background-color .12s}
+.act-tile{text-align:left;display:flex;flex-direction:column;gap:2px;padding:16px 20px;border:1px solid #d1d6db;border-radius:12px;background:white;transition:transform .12s,background-color .12s}
 .act-tile:hover{background:#f9fafb}
 .act-tile:active{transform:scale(.98)}
 .act-tile b{font-size:1.0625rem}
@@ -58,7 +62,7 @@
 .fund-figures{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);align-items:center;gap:20px 24px;margin:16px 0;padding:20px 0;border-block:1px solid var(--line)}
 .fund-counts{gap:0}
 .fund-counts>div{padding:4px 12px 4px 20px;border-left:1px solid var(--line)}
-.fund-total b{display:block;font-size:2.5rem;line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.fund-total b{display:block;color:var(--green);font-size:2.5rem;line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 @media(max-width:740px){
  main .home-top{margin-inline:calc(-1*var(--gut));padding:20px var(--gut) 24px;border-radius:0;grid-template-columns:minmax(0,1fr);gap:20px}
  .home-top h1{margin-bottom:8px;font-size:clamp(1.75rem,8.6vw,2.125rem)}

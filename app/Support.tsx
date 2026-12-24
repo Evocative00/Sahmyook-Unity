@@ -7,7 +7,7 @@ import './support.css'
 
 // Do not navigate away from an unfinished signup or collect a screenshot.
 // An external link only ever receives the operator's public destination.
-export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'panel'|'link'|'button'}){
+export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'panel'|'link'|'button'|'tile'}){
  const ref=useRef<HTMLDialogElement>(null)
  const [copy,setCopy]=useState<'done'|'manual'|null>(null)
  const {kind,value,href}=supportContact(contact)
@@ -19,12 +19,12 @@ export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'pan
   catch{setCopy('manual')}
  }
  return <>
-  <button type="button" className={mode==='menu'?'menu-row help-menu':mode==='button'?'btn main':'help-'+mode}
+  <button type="button" className={mode==='menu'?'menu-row help-menu':mode==='button'?'btn main':mode==='tile'?'act-tile':'help-'+mode}
    aria-haspopup="dialog" onClick={()=>{setCopy(null);ref.current?.showModal()}}>
-   <Headphones size={mode==='link'?17:22} aria-hidden="true"/>
+   {mode==='tile'?<><b>{ready?'운영진 문의하기':'도움말 보기'}</b><span>궁금한 점을 확인해 주세요</span></>:<><Headphones size={mode==='link'?17:22} aria-hidden="true"/>
    {mode==='link'?title:mode==='button'?ready?'운영진 문의하기':'도움말 보기':<><span className="help-name"><strong>{title}</strong>
     <span>{chat?'카카오톡 1:1 채팅으로 문의해 주세요':'가입·인증과 교통비 관련 도움을 받아요'}</span>
-   </span><ChevronRight size={19} aria-hidden="true"/></>}
+   </span><ChevronRight size={19} aria-hidden="true"/></>}</>}
   </button>
   <dialog className="help-dialog" aria-label={title} ref={ref}>
    <div className="help-head">
