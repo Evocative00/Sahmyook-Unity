@@ -64,9 +64,10 @@ npm run test:rehearsal
 
 Resend의 Delivered는 수신 서버가 수락한 상태입니다. 정크메일 분류는 수신자 Outlook에서 따로 확인합니다. 메일이 도착한 폴더를 기록한 후에만 이동하거나 정크 해제를 합니다. 같은 계정에 링크를 연달아 보내는 대신 동의한 시험별로 결과를 한 줄씩 남깁니다.
 
-| 익명 시험 구분 | 메일 종류 | 경로 | 발송 시각 | 서버 수락 | 받은편지함·정크·미수신 | 링크 화면 확인 |
+| 익명 시험 구분 | 메일 종류 | 경로 | 발송 시각 | 서버 수락 | 받은편지함·정크·미수신 | 계정 작업 |
 | --- | --- | --- | --- | --- | --- | --- |
 | A | 비밀번호 재설정 | Resend | 2026-12-24 16시 38분 (한국 시간) | Microsoft 250 2.6.0 배달 대기열 접수 | 최초 확인 시 미수신 | 실제 링크 미사용 |
+| B | 링크 없는 6자리 수신 시험 | Resend | 2026-12-24 17시 00분 (한국 시간) | Microsoft 250 2.6.0 배달 대기열 접수 | 수신자 확인 대기 | 계정 변경 없는 시험 번호 |
 
 Microsoft 서버가 수락해도 사용자에게 바로 보이지 않을 수 있습니다. Outlook 웹에서 발신자와 제목을 모든 폴더에서 검색하고 정크 메일함과 [Microsoft 365 격리함](https://security.microsoft.com/quarantine?viewid=Email)을 확인합니다. 사용자에게 표시되지 않는 격리 유형도 있습니다. 최종 위치가 불분명하면 재발송하기 전에 [Resend 안내](https://resend.com/guides/email/deliverability/delivered-but-not-received)와 [Microsoft 안내](https://learn.microsoft.com/ko-kr/defender-office-365/quarantine-end-user)를 참고합니다.
 
