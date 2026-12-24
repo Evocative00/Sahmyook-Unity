@@ -141,6 +141,13 @@
       "when": 1798119948218,
       "tag": "0019_directional_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798133099600,
+      "tag": "0020_mail_deliveries",
+      "breakpoints": true
     }
   ]
 }

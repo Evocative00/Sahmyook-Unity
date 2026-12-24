@@ -9,9 +9,10 @@ export function mailChoice(email:string,mode:Mode,pilot:MailState['pilot'],prefe
  const typed=email.trim().toLowerCase()
  const address=typed.includes('@')?typed:typed+'@syuin.ac.kr'
  const school=schoolAddress(address)
+ const looksLikeStudentNumber=school&&/^\d{10}@/.test(address)
  const offerPilot=!!pilot&&(school||(pilot==='school'&&mode==='signup'&&!typed))
  const usePilot=offerPilot&&preferResend
- return {typed,address,school,offerPilot,usePilot,useCode:usePilot&&pilot!=='link'}
+ return {typed,address,school,looksLikeStudentNumber,offerPilot,usePilot,useCode:usePilot&&pilot!=='link'}
 }
 
 // A returning unverified account can choose the appropriate evidence again.

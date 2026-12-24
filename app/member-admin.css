@@ -89,8 +89,7 @@
   .member-states {grid-template-columns: minmax(0, 1fr)}
 }
 
-.mail-capacity {
-  --capacity-color: var(--green);
+.mail-delivery,.mail-capacity {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
@@ -98,6 +97,27 @@
   border-top: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
+.mail-delivery .row {gap: 4px 12px}
+.mail-delivery .member-counts {margin-top: 4px; background: var(--light)}
+.mail-delivery .member-counts div + div dd {color: var(--body)}
+.mail-delivery .member-counts dd.mail-failed {color: var(--red)}
+.mail-delivery .mail-webhook {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff3e0;
+  color: var(--warn);
+  font-size: .9rem;
+}
+.mail-webhook svg {margin-top: 3px}
+.mail-failures {display: grid; gap: 6px; margin-top: 4px; font-size: .94rem}
+@media(max-width: 560px) {
+  .mail-failures .member-states {grid-template-columns: minmax(0, 1fr)}
+  .mail-delivery .member-counts dd {font-size: 1.1rem}
+}
+.mail-capacity {--capacity-color: var(--green)}
 .mail-capacity[data-level="warn"] {--capacity-color: var(--warn)}
 .mail-capacity[data-level="stop"] {--capacity-color: var(--red)}
 .mail-capacity .row {display: flex; gap: 4px 14px; color: var(--body)}

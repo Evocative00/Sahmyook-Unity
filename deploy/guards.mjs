@@ -19,7 +19,7 @@ export function schemaHash(){
 
 // Update only after the corresponding production D1 migration has been verified.
 export function checkSchema(hash=schemaHash()){
-  assert.equal(hash,'34a696ffd18e618bfbb2654baa364483ea0cc350640e6242b2dbe4d4c8eb184c','D1 변경을 먼저 검토하고 운영 적용 여부를 확인하세요.')
+  assert.equal(hash,'13ff302f2facb7f2a11da7dcc17920e798180b37b4bb37118aa02e7990680966','D1 변경을 먼저 검토하고 운영 적용 여부를 확인하세요.')
 }
 
 export function buildIdentity(env=process.env){
@@ -46,7 +46,10 @@ export function mailBindings(bindings){
   const keys=bindings.filter(b=>shield.includes(b.name))
   assert(keys.length===0 || (found.length===optional.length && keys.length===2 &&
     shield.every(name=>keys.some(b=>b.name===name && b.type==='secret_text'))),'Turnstile 비밀 설정을 확인하세요.')
-  return [...found,...keys].map(b=>b.name).sort()
+  const webhook=bindings.filter(b=>b.name==='RESEND_WEBHOOK_SECRET')
+  assert(!webhook.length || (webhook.length===1 && found.length===optional.length &&
+    webhook[0].type==='secret_text'),'메일 전달 결과 서명 키를 확인하세요.')
+  return [...found,...keys,...webhook].map(b=>b.name).sort()
 }
 
 export function practiceDatabase(bindings){

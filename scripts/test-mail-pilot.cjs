@@ -1,6 +1,6 @@
 // 빌드된 Worker, 메모리 D1, 가상 계정만 사용한다. 모든 외부 요청은 아래 모의 서버에서 끝난다.
 const assert = require('node:assert/strict')
-const { randomBytes } = require('node:crypto')
+const { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Miniflare, Response: MockResponse } = require('miniflare')
@@ -90,7 +90,7 @@ async function checkDelivery(mf, calls, body) {
   assert.equal(calls.length, before, '미리보기에서 인증 코드를 소비하면 안 됨')
 }
 
-async function exercise(format, run) {
+async function exercise(format, run, bindings = {}) {
   const calls = []
   const mock = {}
   const mf = new Miniflare({
@@ -103,12 +103,15 @@ async function exercise(format, run) {
       MAIL_PILOT_ENABLED: format === 'off' ? '0' : '1', MAIL_PILOT_RECIPIENTS: email,
       ...(format === 'link' ? { MAIL_PILOT_FORMAT: 'link' } : {}),
       FIREBASE_ACCESS_TOKEN: access, RESEND_API_KEY: resend,
+      ...bindings,
     },
     outboundService: async request => {
       const url = new URL(request.url)
       const call = { url, auth: request.headers.get('authorization'), idempotency: request.headers.get('idempotency-key') }
       calls.push(call)
       assert.equal(request.method, 'POST')
+      if (url.href === 'https://oauth2.googleapis.com/token' && format === 'school')
+        return MockResponse.json({ access_token: access, token_type: 'Bearer', expires_in: 3600 })
       call.body = await request.json()
       if (url.origin === 'https://identitytoolkit.googleapis.com') {
         if (url.pathname.endsWith('accounts:lookup'))
@@ -123,7 +126,7 @@ async function exercise(format, run) {
           return MockResponse.json({ email, localId: uid, emailVerified: true })
       }
       if (url.href === 'https://api.resend.com/emails')
-        return MockResponse.json(mock.delivery ?? { id: '12345678-1234-4123-8123-123456789abc' }, { status: mock.resendStatus ?? 200 })
+        return MockResponse.json(mock.delivery ?? { id: randomUUID() }, { status: mock.resendStatus ?? 200 })
       throw Error('허용하지 않은 외부 요청')
     },
   })
@@ -140,9 +143,14 @@ async function exercise(format, run) {
     excludes(headers, code)
     excludes(text + headers, token, webKey, access, resend, email, '/auth/email')
     const data = JSON.parse(text)
-    if (res.status === 200 && format === 'code' && !confirm) {
+    if (res.status === 200 && ['code', 'school'].includes(format) && !confirm) {
       assert.match(data.challengeId, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
-      assert.deepEqual(data, { ok: true, challengeId: data.challengeId })
+      const extra = {}
+      if (format === 'school') {
+        assert(Number.isSafeInteger(data.expiresAt) && data.expiresAt > Date.now())
+        extra.expiresAt = data.expiresAt
+      }
+      assert.deepEqual(data, { ok: true, challengeId: data.challengeId, ...extra })
     } else if (res.status === 200 && confirm && payload.requestType === 'PASSWORD_RESET') {
       assert.deepEqual(data, { ok: true, oobCode: code })
     } else {
@@ -334,6 +342,204 @@ async function checkCodeErrors(ctx) {
   }
 }
 
+// 임시 키와 모의 발송 ID만 사용한다. 서명은 Worker 구현과 별개로 직렬화한 원문에 붙인다.
+const mailApi = origin + '/api/auth-mail'
+const diagnostic = 'mock-recipient-private'
+const unknownRecipient = '받는 주소를 찾을 수 없음'
+function signedEvent(secret, emailId, type, offset = 0) {
+  const problem = diagnostic + ' ' + email
+  const data = { email_id: emailId, to: [email], subject: diagnostic }
+  if (type === 'bounced') data.bounce = { message: '550 5.1.10 RecipientNotFound ' + problem }
+  if (type === 'failed') data.failed = { reason: problem }
+  if (type === 'suppressed') data.suppressed = { reason: 'Bounced' }
+  // 공백과 개행을 넣어 JSON 파싱 후 재직렬화한 본문으로 검증할 수 없게 한다.
+  const body = JSON.stringify({ type: 'email.' + type, created_at: new Date().toISOString(), data }, null, 2) + '\n'
+  const id = 'msg_' + randomBytes(16).toString('hex')
+  const timestamp = String(Math.floor(Date.now() / 1000) + offset)
+  const signature = createHmac('sha256', secret).update([id, timestamp, body].join('.')).digest('base64')
+  return {
+    body, headers: { 'content-type': 'application/json', 'svix-id': id,
+      'svix-timestamp': timestamp, 'svix-signature': 'v1,' + signature },
+  }
+}
+
+async function checkDeliveryEvents(configured) {
+  const ownerKey = randomBytes(32).toString('hex')
+  const secret = randomBytes(32)
+  const webhookKey = 'whsec_' + secret.toString('base64')
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const bindings = {
+    OWNER_KEY_HASH: createHash('sha256').update(ownerKey).digest('hex'),
+    SCHOOL_MAIL_MODE: 'school', MAIL_PILOT_ENABLED: '0',
+    FIREBASE_MAIL_SERVICE: JSON.stringify({
+      project_id: project, client_email: 'sudonghaeng-auth-mail@' + project + '.iam.gserviceaccount.com',
+      private_key_id: randomBytes(20).toString('hex'),
+      private_key: privateKey.export({ format: 'pem', type: 'pkcs8' }),
+    }),
+    ...(configured ? { RESEND_WEBHOOK_SECRET: webhookKey } : {}),
+  }
+  await exercise('school', async ctx => {
+    const { mf, db, calls, mock, confirm } = ctx
+    const headers = { origin, 'content-type': 'application/json', 'x-ride': '1' }
+    const login = await mf.dispatchFetch(origin + '/owner', {
+      method: 'POST', headers, body: JSON.stringify({ action: 'login', key: ownerKey }),
+    })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';')[0]
+    const privateValues = [email, token, diagnostic, access, resend, webhookKey, ownerKey]
+    async function send(body, emailId = randomUUID()) {
+      // 같은 수신처로 재발급하는 테스트에서만 1분 제한을 건너뛴다.
+      await db.prepare('DELETE FROM auth_mail_quota WHERE expires BETWEEN ? AND ?').bind(Date.now() + 40000, Date.now() + 61000).run()
+      mock.delivery = { id: emailId }
+      const pin = await challenge(ctx, body)
+      privateValues.push(emailId, pin.challengeId)
+      return { pin, emailId }
+    }
+    async function status(challengeId, expected, from = origin) {
+      const before = calls.length
+      const response = await mf.dispatchFetch(mailApi + '/status', {
+        method: 'POST', redirect: 'manual', body: JSON.stringify({ challengeId }),
+        headers: { 'content-type': 'application/json', origin: from, 'cf-connecting-ip': '192.0.2.43' },
+      })
+      const text = await response.text()
+      excludes(text + JSON.stringify([...response.headers]), ...privateValues, challengeId)
+      assert.equal(calls.length, before, '상태 조회로 외부 호출이 발생함')
+      if (from !== origin) return assert.equal(response.status, 403)
+      assert.equal(response.status, 200)
+      assert.match(response.headers.get('cache-control') || '', /no-store/)
+      assert.deepEqual(JSON.parse(text), { failed: expected })
+    }
+    async function notify(event, accepted = true) {
+      const before = calls.length
+      const response = await mf.dispatchFetch(mailApi + '/webhook', { method: 'POST', redirect: 'manual', ...event })
+      excludes(await response.text() + JSON.stringify([...response.headers]), ...privateValues)
+      assert.equal(calls.length, before, '웹훅 처리 중 외부 호출이 발생함')
+      if (accepted) assert(response.ok, '정상 웹훅 거절 ' + response.status)
+      else assert(response.status >= 400 && response.status < (configured ? 500 : 600), '유효하지 않은 웹훅 응답 ' + response.status)
+    }
+    async function totals(delivered, pending, failed) {
+      const reply = await mf.dispatchFetch(origin + '/api', { headers: { ...headers, cookie, 'x-ride-console': '1' } })
+      assert.equal(reply.status, 200)
+      const { mail } = await reply.json()
+      const stats = mail.manager.capacity.delivery
+      excludes(JSON.stringify(stats), ...privateValues)
+      assert.deepEqual(stats, { configured, delivered, pending, failed, reasons: stats.reasons })
+      const reasons = new Map()
+      for (const reason of stats.reasons) {
+        const { label, count } = reason
+        assert.deepEqual(reason, { label, count })
+        assert(/[가-힣]/.test(label) && !reasons.has(label) && Number.isInteger(count) && count > 0)
+        reasons.set(label, count)
+      }
+      assert.equal(stats.reasons.reduce((sum, item) => sum + item.count, 0), failed)
+      return reasons
+    }
+
+    await totals(0, 0, 0)
+    const first = await send(verify)
+    const id = first.pin.challengeId
+    const bounce = signedEvent(secret, first.emailId, 'bounced')
+    await status(id, false)
+    if (!configured) {
+      await notify(bounce, false)
+      await status(id, false)
+      await confirm(first.pin, 200)
+      return
+    }
+
+    await totals(0, 1, 0)
+    // 발신자를 인증하지 못하거나 본문이 달라진 경우에는 승인된 요청과 같은 ID라도 반영하지 않는다.
+    const missing = { ...bounce.headers }
+    delete missing['svix-signature']
+    await notify({ ...bounce, headers: missing }, false)
+    await notify(signedEvent(randomBytes(32), first.emailId, 'bounced'), false)
+    await notify(signedEvent(secret, first.emailId, 'bounced', -3600), false)
+    await notify({ ...bounce, body: bounce.body.trim() }, false)
+    await status(id, false)
+    await totals(0, 1, 0)
+
+    const delivered = signedEvent(secret, first.emailId, 'delivered')
+    await notify(delivered)
+    await notify(delivered)
+    await status(id, false)
+    await totals(1, 0, 0)
+    await Promise.all([notify(bounce), notify(bounce)])
+    await notify(signedEvent(secret, first.emailId, 'delivered'))
+    await notify(signedEvent(secret, first.emailId, 'suppressed'))
+    await status(id, true)
+    await status(id, false, 'https://other.example.test')
+    await status(randomUUID(), false)
+    assert.equal((await totals(0, 0, 1)).get(unknownRecipient), 1)
+
+    // 같은 주소로 새 번호를 보내면 이전 반송은 남아도 새 번호에 영향을 주지 않는다.
+    // 수신 결과가 발송 응답보다 빨라도 실제 발송과 연결될 때까지 집계하지 않는다.
+    const early = randomUUID()
+    await notify(signedEvent(secret, early, 'delivered'))
+    await totals(0, 0, 1)
+    const second = await send(verify, early)
+    await totals(1, 0, 1)
+    await status(id, false)
+    await status(second.pin.challengeId, false)
+    await notify(signedEvent(secret, second.emailId, 'suppressed'))
+    await status(second.pin.challengeId, true)
+    await notify(signedEvent(secret, second.emailId, 'bounced'))
+    assert.equal((await totals(0, 0, 2)).get(unknownRecipient), 2)
+    await db.prepare('UPDATE mail_challenges SET created=? WHERE id=?').bind(Date.now() - 301000, second.pin.challengeId).run()
+    await status(second.pin.challengeId, false)
+
+    // 배달 상태는 안내용이다. 이미 수신한 올바른 번호의 검증과 일회성은 그대로 유지한다.
+    const third = await send(verify)
+    await notify(signedEvent(secret, third.emailId, 'failed'))
+    await status(third.pin.challengeId, true)
+    await totals(0, 0, 3)
+    calls.length = 0
+    await confirm(third.pin, 200)
+    checkConfirmed(calls.filter(c => c.url.origin !== 'https://oauth2.googleapis.com'), verify)
+    await status(third.pin.challengeId, false)
+    await confirm(third.pin, 400)
+
+    // 비밀번호 재설정은 가입한 모의 계정과 미등록 주소 모두 같은 상태만 노출해야 한다.
+    mock.user = { emailVerified: true }
+    const joined = await mf.dispatchFetch(origin + '/api', {
+      method: 'POST', headers,
+      body: JSON.stringify({ action: 'mailConfirm', idToken: token, consent: true, kind: 'student' }),
+    })
+    assert.equal(joined.status, 200)
+    const { session } = await joined.json()
+    assert(session)
+    const { data } = await ctx.request({ ...reset, email: 'other@syuin.ac.kr' }, 200)
+    await status(data.challengeId, false)
+    const recovery = await send(reset)
+    await status(recovery.pin.challengeId, false)
+    await notify(signedEvent(secret, recovery.emailId, 'bounced'))
+    await status(recovery.pin.challengeId, false)
+    assert.equal((await totals(0, 0, 4)).get(unknownRecipient), 3)
+    calls.length = 0
+    await confirm(recovery.pin, 200)
+    checkConfirmed(calls.filter(c => c.url.origin !== 'https://oauth2.googleapis.com'), reset)
+    for (const participant of [{}, { 'x-ride-session': session }, { cookie }]) {
+      const dashboard = await mf.dispatchFetch(origin + '/api', { headers: participant })
+      assert.equal(dashboard.status, 200)
+      const view = await dashboard.json()
+      assert(!view.mail.manager)
+      excludes(JSON.stringify(view), ...privateValues, unknownRecipient)
+    }
+    const rows = (await db.prepare('SELECT * FROM mail_deliveries').all()).results
+    assert.equal(rows.length, 4)
+    excludes(JSON.stringify(rows), ...privateValues, 'RecipientNotFound')
+    // 집계 저장소가 일시적으로 빠져도 인증과 한도 제어는 그대로 작동한다.
+    await db.prepare('ALTER TABLE mail_deliveries RENAME TO unavailable_deliveries').run()
+    mock.user = {}
+    const fallback = await send(verify)
+    await status(fallback.pin.challengeId, false)
+    await confirm(fallback.pin, 200)
+    const admin = await mf.dispatchFetch(origin + '/api', { headers: { ...headers, cookie, 'x-ride-console': '1' } })
+    const { capacity } = (await admin.json()).mail.manager
+    assert.equal(capacity.delivery, null)
+    assert(capacity.limit > 0)
+  }, bindings)
+}
+
 async function main() {
   await exercise('off', async ({ post, calls }) => {
     await post(reset, 404)
@@ -348,5 +554,8 @@ async function main() {
   await exercise('code', checkLockout)
   await exercise('code', checkCodeErrors)
   console.log('모의 6자리 번호 발송 · 링크 없는 메일, 가입 인증, 재설정, 재발급·동시 사용, 만료·잠금 및 계정 불일치 처리 통과')
+  await checkDeliveryEvents(false)
+  await checkDeliveryEvents(true)
+  console.log('메일 배달 상태 · 서명 검증, 중복 및 역순 수신, 가입자와 재설정 구분, 운영자 통계 및 개인정보 보호 통과')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

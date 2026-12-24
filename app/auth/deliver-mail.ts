@@ -65,7 +65,8 @@ export async function issueAction({kind,email,project,googleToken}:Omit<Delivery
   }catch{return null}
 }
 
-async function sendMessage(email:string,resendKey:string,message:ReturnType<typeof renderAccountMail>):Promise<MailResult>{
+type SendResult={messageId:string}|{retryAfter:number}|'resend-error'
+async function sendMessage(email:string,resendKey:string,message:ReturnType<typeof renderAccountMail>):Promise<SendResult>{
   if(!schoolAddress(email)||!resendKey)return 'resend-error'
   try{
     const sent=await post('https://api.resend.com/emails',resendKey,{
@@ -80,7 +81,7 @@ async function sendMessage(email:string,resendKey:string,message:ReturnType<type
     }
     if(!sent.ok)return 'resend-error'
     const result=await sent.json() as {id?:string}
-    return result.id?'accepted':'resend-error'
+    return typeof result.id==='string'&&result.id?{messageId:result.id}:'resend-error'
   }catch{return 'resend-error'}
 }
 
@@ -90,7 +91,8 @@ export async function deliverMail(request:Delivery):Promise<MailResult>{
   if(!action)return 'firebase-error'
   if(action.absent)return 'absent'
   const query=new URLSearchParams({mode:action.mode,oobCode:action.oobCode,lang:'ko'})
-  return sendMessage(request.email,request.resendKey,renderAccountMail(request.kind,publicSiteUrl+'auth/email?'+query))
+  const result=await sendMessage(request.email,request.resendKey,renderAccountMail(request.kind,publicSiteUrl+'auth/email?'+query))
+  return typeof result==='object'&&'messageId' in result?'accepted':result
 }
 
 // Rejection sampling keeps all six-digit strings equally likely, including leading zeroes.

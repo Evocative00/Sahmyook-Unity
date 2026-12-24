@@ -13,13 +13,14 @@ function gitFiles(args, allowNoMatches = false) {
 }
 
 const privatePath = /(^|\/)(?:cloudflare-private\/|\.secrets\/|\.env(?:\..*)?$|\.dev\.vars(?:\..*)?$|(?:worker-secrets|firebase-web)\.json$|(?:owner-key|next-owner-key|db-id|practice-db-id)\.txt$|[^/]*?(?:credentials|service[-_]?account|firebase-adminsdk)[^/]*\.json$|[^/]+\.(?:key|pem|p12|pfx|jks|secret)$)/i
-const projectKey = '(MAIL_KEY|PAYMENT_KEY|OWNER_KEY_HASH|RESEND_API_KEY|FIREBASE_WEB_KEY|TURNSTILE_SECRET_KEY|CLOUDFLARE_API_TOKEN|CLOUDFLARE_API_KEY|R2_SECRET_ACCESS_KEY)'
+const projectKey = '(MAIL_KEY|PAYMENT_KEY|OWNER_KEY_HASH|RESEND_API_KEY|RESEND_WEBHOOK_SECRET|FIREBASE_WEB_KEY|TURNSTILE_SECRET_KEY|CLOUDFLARE_API_TOKEN|CLOUDFLARE_API_KEY|R2_SECRET_ACCESS_KEY)'
 const assignment = "[\"`']?[[:space:]]*[:=][[:space:]]*"
 // Allow dots in quoted literals, but do not mistake process.env.KEY for a key.
 const literal = "([\"`'][[:alnum:]_+./=-]{24,}|[[:alnum:]_+/=-]{24,})"
 const rules = [
   ['운영 설정값', '(^|[^[:alnum:]_])' + projectKey + assignment + literal],
   ['Resend 키', '(^|[^[:alnum:]_])re_[[:alnum:]_-]{28,}'],
+  ['웹훅 서명 키', '(^|[^[:alnum:]_])whsec_[[:alnum:]+/_=-]{20,}'],
   // Match a PEM header followed by a line break or an inline body. A literal
   // header alone also appears in the Firebase parser and its test fixture.
   ['개인키', String.raw`-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----([[:space:]]*$|\\r?\\?n|[[:alnum:]+/]{24,})`],

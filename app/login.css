@@ -29,7 +29,17 @@
 .school-mail-method .pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .school-mail-method button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:white}
 .school-mail-method .small{color:var(--body);line-height:1.6}
-.mail-code .code-address{display:block;margin-top:6px;color:var(--ink);word-break:break-all}
+.mail-recipient{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;background:var(--light);border-radius:12px;padding:4px 12px}
+.mail-recipient strong{min-width:0;flex:1 1 150px;word-break:break-all}
+.mail-recipient .link{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:.9375rem}
+.mail-recipient svg{width:16px;height:16px}
+:is(p,.delivery-failed)+.mail-recipient,.mail-recipient+.success{margin-top:8px}
+.mail-warning{border-radius:12px;padding:14px 16px;background:#fff3e0;color:var(--warn);font-size:.9375rem}
+.mail-warning p{margin-top:4px}
+.mail-warning .agree{margin-top:12px;color:var(--ink)}
+.mail-warning b{word-break:break-all}
+.mail-warning.delivery-failed{display:flex;gap:10px}
+.delivery-failed svg{margin-top:2px;width:21px;height:21px}
 .mail-code .code-time{font-size:.94rem;color:var(--green);font-variant-numeric:tabular-nums}
 .mail-code input#mail-otp{min-height:64px;text-align:center;letter-spacing:.28em;text-indent:.28em;font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
 .mail-code #mail-otp::placeholder{color:#a7b2bf}

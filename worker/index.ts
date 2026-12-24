@@ -1,5 +1,6 @@
 import handler from 'vinext/server/fetch-handler'
 import {maintainProofs} from '../app/proof-cleanup'
+import {pruneDeliveryHistory} from '../app/auth/delivery-server'
 
 // In development the localhost-only Sites middleware injects a mock identity.
 // A standalone build has no trusted identity proxy. Never accept identity
@@ -7,6 +8,7 @@ import {maintainProofs} from '../app/proof-cleanup'
 export default {
   async scheduled(controller:ScheduledController){
     if(controller.cron!=='17 * * * *')return
+    await pruneDeliveryHistory(controller.scheduledTime).catch(()=>{})
     try{await maintainProofs(controller.scheduledTime)}
     catch{throw Error('Private proof cleanup incomplete')}
   },
