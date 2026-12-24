@@ -19,7 +19,7 @@
     "test:mail": "node --experimental-strip-types --test scripts/test-mail-*.mjs && node scripts/test-mail-pilot.cjs && node scripts/test-email-link.cjs",
     "test:mail:emulator": "node scripts/test-mail-emulator.cjs",
     "test:signup:load": "node scripts/test-signup-load.cjs",
-    "test:rehearsal": "npm run check && npm run test:unit && npm run test:accounts && node scripts/test-launch.cjs && node scripts/test-event.cjs && node scripts/test-owner.cjs && node scripts/test-practice.cjs && npm run test:mail",
+    "test:rehearsal": "npm run check && npm run test:unit && npm run test:accounts && node scripts/test-launch.cjs && node scripts/test-event.cjs && node scripts/test-owner.cjs && node scripts/test-practice.cjs && npm run test:mail && npm run test:signup:load -- 110",
     "cloudflare:prepare": "node scripts/cloudflare.mjs prepare",
     "cloudflare:deploy": "node scripts/cloudflare.mjs deploy",
     "test:large": "npm run build && node scripts/test-event.cjs --large",

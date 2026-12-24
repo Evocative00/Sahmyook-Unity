@@ -13,7 +13,7 @@ const pauseKey=()=>addressId('resend-backoff')
 type Reason=keyof MailCapacityState['blocked']
 const hourOf=(now:number)=>now-now%hour
 const stat=(now:number,kind:Reason|'sent')=>'stat:'+hourOf(now)+':'+kind
-const recentSql="SELECT COALESCE(SUM(hits),0) AS recent FROM auth_mail_quota WHERE bucket GLOB 'last5:*' AND expires>?"
+const recentSql=(time:'?'|'?7')=>"SELECT COALESCE(SUM(hits),0) AS recent FROM auth_mail_quota WHERE bucket GLOB 'last5:*' AND expires>"+time
 export const shieldReady=()=>!!(env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY)
 
 // The dashboard stores anonymous hourly totals only. Never log addresses, IPs or proof tokens.
@@ -28,7 +28,7 @@ export async function capacityState():Promise<MailCapacityState>{
  const [total,pause]=await Promise.all([totalKey(),pauseKey()])
  const [rows,window]=await env.DB!.batch<Record<string,unknown>>([
   q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*') AND expires>?",
-    temporary,total,pause,manual,resets,now),q(recentSql,now)
+    temporary,total,pause,manual,resets,now),q(recentSql('?'),now)
  ])
  const byName=new Map((rows.results as {bucket:string;hits:number;expires:number}[]).map(row=>[row.bucket,row]))
  const count=(key:string)=>byName.get(key)?.hits??0
@@ -114,7 +114,7 @@ export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean,v
    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?2)>=1 THEN ?7+60000
    WHEN attempts>=6 OR used>=ceiling OR (?11=0 AND used-recovery>=ceiling*9/10) THEN ?8
    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?6)>=6 THEN -1
-   WHEN ?12=0 AND (attempts>=2 OR (${recentSql.replace('>?','>?7')})>=100) THEN -3
+   WHEN ?12=0 AND (attempts>=2 OR (${recentSql('?7')})>=100) THEN -3
    ELSE 0 END AS waitUntil, (SELECT expires FROM auth_mail_quota WHERE bucket=?1) AS backoff FROM counters`
  const [,gate,reserved]=await env.DB!.batch([
   q('DELETE FROM auth_mail_quota WHERE expires<=?',now),

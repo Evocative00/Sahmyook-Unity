@@ -5,7 +5,7 @@ import {startNumber,consumeNumber,fulfillNumber} from './number-server'
 import {mailTraffic,recordBlock,reserveSchoolMail,shieldReady} from './limits-server'
 import {publicSiteUrl} from '../site.mjs'
 
-function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean;siteKey?:string;paused?:boolean}={},retryAfter=60){
+function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean;siteKey?:string;paused?:boolean;guardUnavailable?:boolean}={},retryAfter=60){
  const headers:Record<string,string>={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
   'X-Content-Type-Options':'nosniff'}
  if(status===429)headers['Retry-After']=String(retryAfter)
@@ -74,8 +74,10 @@ export async function handlePilot(request:Request,confirm:boolean){
    if(!confirm){
     if(traffic.paused)return await denied('pause',60,true)
     if(hasProof){
-     if(!shieldReady())return reply(503)
-     if(!await human(data.turnstileToken)){
+     if(!shieldReady())return reply(503,{guardUnavailable:true})
+     const verified=await human(data.turnstileToken).catch(()=>null)
+     if(verified===null)return reply(503,{guardUnavailable:true})
+     if(!verified){
       await recordBlock('bot')
       return challenge()
      }

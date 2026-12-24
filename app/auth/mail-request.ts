@@ -17,7 +17,7 @@ export class MailRequestError extends Error {
 export class MailNotSentError extends MailRequestError {}
 type VerifyVisitor=(siteKey:string,signal:AbortSignal)=>Promise<string>
 type Gate={signal:AbortSignal;verify?:VerifyVisitor}
-type MailReply={ok?:boolean;retryBurst?:boolean;challengeId?:string;oobCode?:string;expiresAt?:number;paused?:boolean;siteKey?:string}
+type MailReply={ok?:boolean;retryBurst?:boolean;challengeId?:string;oobCode?:string;expiresAt?:number;paused?:boolean;siteKey?:string;guardUnavailable?:boolean}
 async function postMail(fields:object,confirm:boolean,signal?:AbortSignal){
  signal?.throwIfAborted()
  const timeout=AbortSignal.timeout(50000)
@@ -45,6 +45,8 @@ export async function requestPilot(request:PilotRequest,answer?:{challengeId:str
  }
  const status=res?.status||0
  if(!answer&&status===428)throw new MailNotSentError('보안 확인이 끝나지 않았어요. 번호를 다시 요청하거나 Firebase 링크를 선택해 주세요.',428)
+ if(!answer&&status===503&&result?.guardUnavailable===true)
+  throw new MailNotSentError('보안 확인 서비스에 연결하지 못했어요. 새 번호는 보내지 않았어요. 잠시 뒤 다시 시도하거나 Firebase 링크를 선택해 주세요.',503)
  if(!answer&&status===503&&result?.paused===true)
   throw new MailNotSentError('운영자가 인증번호 발송을 잠시 멈췄어요. 이미 받은 번호를 입력하거나 Firebase 링크를 선택해 주세요.',503)
  if(status===429){
