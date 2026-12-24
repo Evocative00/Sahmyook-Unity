@@ -9,7 +9,7 @@
 body:has(.ride-inbox[open]){overflow:hidden}
 .inbox-head,.ride-inbox button{display:flex;align-items:center;gap:6px}
 .inbox-head{padding:10px 12px 10px 20px;border-bottom:1px solid var(--line)}
-.inbox-head h2{margin-right:auto;font-size:1.22rem}
+.inbox-head h2{margin-right:auto;font-size:1.25rem}
 .ride-inbox button{font-size:.875rem;color:var(--green);font-weight:700;min-height:40px;padding:0 8px;border-radius:10px}
 .ride-inbox button:focus-visible{outline-offset:-3px}
 .inbox-head button:last-child{color:var(--ink)}
@@ -19,7 +19,7 @@ body:has(.ride-inbox[open]){overflow:hidden}
 .inbox-pref{padding:10px 18px 14px;background:var(--light)}
 .inbox-pref button{margin-left:-6px}
 .inbox-pref button:is(:hover,[aria-pressed=true]){background:white}
-.inbox-pref p,.inbox-note,.ride-inbox [role=alert],.inbox-empty p{font-size:.815rem;line-height:1.5;color:var(--muted)}
+.inbox-pref p,.inbox-note,.ride-inbox [role=alert],.inbox-empty p{font-size:.8125rem;line-height:1.5;color:var(--muted)}
 .inbox-pref p{margin-top:4px}
 .inbox-note,.ride-inbox [role=alert]{padding:12px 18px}
 .ride-inbox [role=alert]{color:var(--red)}
@@ -30,10 +30,10 @@ body:has(.ride-inbox[open]){overflow:hidden}
 .ride-inbox li.is-new{background:var(--mint)}
 .ride-inbox .inbox-item{width:100%;text-align:left;justify-content:space-between;gap:10px;padding:14px 18px;border-radius:0;color:var(--ink);font-weight:500}
 .inbox-item>span{min-width:0}
-.inbox-meta,.inbox-item time,.inbox-item em{font-size:.79rem;color:var(--muted)}
-.inbox-item strong{display:flex;align-items:center;gap:6px;font-size:.98rem;margin:4px 0 6px}
+.inbox-meta,.inbox-item time,.inbox-item em{font-size:.8125rem;color:var(--muted)}
+.inbox-item strong{display:flex;align-items:center;gap:6px;font-size:1rem;margin:4px 0 6px}
 .inbox-item em{font-style:normal;color:var(--green);font-weight:700;margin-left:8px}
-.ride-inbox .inbox-read{position:absolute;bottom:5px;right:10px;font-size:.8rem}
+.ride-inbox .inbox-read{position:absolute;bottom:5px;right:10px;font-size:.8125rem}
 @media(max-width:390px){
  .ride-inbox .inbox-item{padding-inline:14px}
  .ride-inbox li.is-new .inbox-item{padding-bottom:40px}

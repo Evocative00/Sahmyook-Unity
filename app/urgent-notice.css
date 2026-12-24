@@ -1,10 +1,10 @@
 .urgent-banner,.urgent-modal h2{display:flex;align-items:center;gap:8px;color:var(--warn)}
-.urgent-banner{width:100%;background:#fff3e0;border-radius:14px;text-align:left;padding:13px 17px;margin-bottom:18px;font-size:.94rem}
+.urgent-banner{width:100%;background:#fff3e0;border-radius:12px;text-align:left;padding:13px 17px;margin-bottom:18px;font-size:.9375rem}
 .urgent-banner b{flex:none}
 .urgent-banner span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--warn)}
 .urgent-modal{width:min(92vw,440px);background:white;color:var(--navy);border:0;border-radius:16px;padding:22px;max-height:86dvh;word-break:keep-all}
 .urgent-modal::backdrop{background:#191f2880}
-.urgent-modal h2{font-size:1.22rem}
+.urgent-modal h2{font-size:1.25rem}
 .urgent-modal p{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:16px 0 22px}
 .urgent-modal .row button{display:grid;place-items:center;width:36px;height:36px}
 .urgent-modal>.btn,.urgent-modal>.link{width:100%}

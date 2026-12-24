@@ -1,52 +1,51 @@
-.apply-before .fare-prep{display:flex;align-items:flex-start;gap:12px;background:var(--mint);color:var(--navy);padding:17px;border-radius:14px}
+.apply-before .fare-prep{display:flex;align-items:flex-start;gap:12px;background:var(--mint);color:var(--navy);padding:17px;border-radius:12px}
 .fare-prep svg{color:var(--green)}
-.fare-prep p{font-size:.93rem;margin-top:4px}
+.fare-prep p{font-size:.9375rem;margin-top:4px}
 .claim-form{display:grid;gap:19px;grid-template-columns:minmax(0,1fr)}
-.claim-form p{font-size:.925rem;line-height:1.53}
+.claim-form p{font-size:.9375rem;line-height:1.53}
 .claim-form .error{color:var(--red)}
 .fare-event{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center}
 .fare-event p{grid-column:1/-1}
-.fare-event h2{font-size:1.16rem}
-.fare-event span{grid-column:2;grid-row:1;color:var(--green);font-size:.855rem;font-weight:700;display:flex;align-items:center;gap:5px}
+.fare-event span{grid-column:2;grid-row:1;color:var(--green);font-size:.875rem;font-weight:700;display:flex;align-items:center;gap:5px}
 .claim-form>div:not(:first-child){border-top:1px solid var(--line);padding-top:18px}
 .fare-gate,.fare-amounts,.fare-proof,.fare-submit{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
-.fare-gate .field{gap:5px;font-size:.95rem}
+.fare-gate .field{gap:5px;font-size:.9375rem}
 .fare-login,.fare-login a{display:flex;align-items:center;gap:7px}
-.fare-login a,a.fare-login{justify-content:center;padding:8px;min-height:44px;color:var(--green);background:var(--mint);border-radius:10px;font-size:.95rem;font-weight:700;flex:1}
+.fare-login a,a.fare-login{justify-content:center;padding:8px;min-height:44px;color:var(--green);background:var(--mint);border-radius:10px;font-size:.9375rem;font-weight:700;flex:1}
 .fare-login a:first-child{background:var(--primary);color:white}
-.fare-amounts>.row span,.fare-restored{color:var(--green);font-size:.89rem;font-weight:600}
+.fare-amounts>.row span,.fare-restored{color:var(--green);font-size:.875rem;font-weight:600}
 .fare-restored{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
 .fare-restored button{min-height:44px;text-decoration:underline;text-underline-offset:3px;font-weight:600}
 .fare-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .fare-fields.single{grid-template-columns:minmax(0,1fr)}
-.fare-entry{display:grid;gap:5px;font-size:.92rem;font-weight:600}
+.fare-entry{display:grid;gap:5px;font-size:.9375rem;font-weight:600}
 .fare-entry span{position:relative}
-.fare-entry span b{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:.9rem;color:var(--muted);font-weight:500}
-.fare-entry input[type=text]{text-align:right;padding:9px 32px 9px 6px;min-height:48px;font-size:1.06rem;font-weight:600;font-variant-numeric:tabular-nums}
+.fare-entry span b{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:.875rem;color:var(--muted);font-weight:500}
+.fare-entry input[type=text]{text-align:right;padding:9px 32px 9px 6px;min-height:48px;font-size:1.0625rem;font-weight:600;font-variant-numeric:tabular-nums}
 .claim-form input[aria-invalid=true]{border-color:var(--red)}
 .fare-copy,.fare-suggest button{
  display:inline-flex;gap:5px;align-items:center;justify-content:center;min-height:44px;padding:6px 12px;
- font-size:.93rem;font-weight:600;color:var(--green);background:#f9fafb;border:1px solid #e5e8eb;border-radius:10px;
+ font-size:.9375rem;font-weight:600;color:var(--green);background:#f9fafb;border:1px solid #e5e8eb;border-radius:10px;
 }
 .fare-copy:hover,.fare-suggest button:hover{background:#e8f3ff}
-.fare-total{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--mint);color:var(--green);padding:12px 16px;border-radius:14px;font-weight:600}
-.fare-total strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
-.fare-total small{display:block;font-size:.83rem;font-weight:500}
+.fare-total{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--mint);color:var(--green);padding:12px 16px;border-radius:12px;font-weight:600}
+.fare-total strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.fare-total small{display:block;font-size:.8125rem;font-weight:500}
 .fare-suggest{padding:15px;border-radius:12px;background:#f9fafb}
 .fare-suggest>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
 .fare-suggest button{background:white;flex:1}
 .fare-submit details{padding:0}
-.fare-submit summary{font-size:.94rem}
+.fare-submit summary{font-size:.9375rem}
 .fare-submit .btn{margin-top:5px}
 .fare-submit:has(input[type=checkbox]:checked) .fare-consent-error{display:none}
 .claim-form>.fare-submit{padding-top:7px!important}
 @media(max-width:560px){
  .claim-form{gap:15px;padding:17px}
  .claim-form>div:not(:first-child){padding-top:14px}
- .claim-form p{font-size:.89rem}
+ .claim-form p{font-size:.875rem}
  .fare-event{grid-template-columns:1fr}
  .fare-event span{grid-column:auto;grid-row:auto;margin-top:3px}
- .fare-amounts>.row span{font-size:.83rem}
+ .fare-amounts>.row span{font-size:.8125rem}
  .fare-fields{gap:9px}
  .fare-proof .note{padding:12px;gap:8px}
  .fare-suggest button{padding-inline:4px}
@@ -55,6 +54,6 @@
  .claim-form{padding:14px}
  .fare-entry span b{right:7px}
  .fare-entry input[type=text]{padding-right:24px}
- .fare-login a{font-size:.88rem;gap:3px}
+ .fare-login a{font-size:.875rem;gap:3px}
  .fare-total{padding-inline:12px}
 }
