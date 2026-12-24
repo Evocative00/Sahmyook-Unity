@@ -12,7 +12,16 @@
 *.secret
 *credentials*.json
 *serviceAccount*.json
+*service-account*.json
+*service_account*.json
 *firebase-adminsdk*.json
+cloudflare-private/
+worker-secrets.json
+owner-key.txt
+next-owner-key.txt
+firebase-web.json
+db-id.txt
+practice-db-id.txt
 .firebase/
 .firebaserc
 .openai/
