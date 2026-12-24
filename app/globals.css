@@ -106,9 +106,9 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 .copy-link .btn{flex-shrink:0;padding:10px 13px}.copy-link input[readonly]{font-size:.875rem}
 .kakao-config .field{margin-top:15px}.kakao-config p{font-size:.9375rem}
 .cheer{padding:16px 18px;border-radius:12px;background:#fff9e7}.cheer b{color:var(--warn);font-size:.9375rem;gap:7px}.cheer p{margin-top:6px;color:var(--warn)}
-.night{background:#102547;border-radius:16px;display:flex;color:white;align-items:center;justify-content:space-between;overflow:hidden}
+.night{background:#0b2047;border-radius:16px;display:flex;color:white;align-items:center;justify-content:space-between;overflow:hidden}
 .night div{padding:20px 0 20px 6%}.night h2{font-size:clamp(1.38rem,4.4vw,2rem);}.night p{margin-top:6px;color:var(--gold);font-size:.9375rem;font-weight:500}
-.night img{width:55%;mask-image:linear-gradient(90deg,transparent,#000 25%);align-self:flex-end}
+.night img{width:46%;max-width:320px;height:auto;margin-right:3%;mask-image:linear-gradient(90deg,transparent,#000 3%)}
 .taxi select{width:100%}.steps{counter-reset:step}.steps>div:not(.note){position:relative;padding-left:42px}
 .steps>div:not(.note):before{counter-increment:step;content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;border-radius:50%;width:29px;height:29px;background:var(--mint);color:var(--green);font-weight:700}
 .steps>div:has(+div:not(.note))::after{content:"";position:absolute;left:13px;top:33px;bottom:-15px;width:3px;background:#d1d6db}
@@ -124,7 +124,7 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
  .tabs{grid-template-columns:repeat(3,1fr)}.tabs button{font-size:.875rem;padding-inline:4px}
 }
 @media(max-width:520px){
- .night img{width:54%;min-height:135px;object-fit:cover;object-position:60% bottom}.night div{padding-left:5%}.night p{font-size:.875rem}
+ .night img{width:54%;margin-right:0}.night div{padding-left:5%}.night p{font-size:.875rem}
  .share-modal{padding:19px}.copy-link .btn{min-height:48px;font-size:.875rem}.boarding{padding:16px}.boarding .team{font-size:.9375rem}.team strong{font-size:1.0625rem}.seats span{width:30px;height:34px}
 }
 /* 학교 이메일 사전 인증 */
