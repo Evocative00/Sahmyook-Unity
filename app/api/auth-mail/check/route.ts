@@ -3,6 +3,7 @@ import {timingSafeEqual} from 'node:crypto'
 import {mailCredential,googleMailToken} from '../../../auth/google-mail'
 import {emailActionProject} from '../../../mail-server'
 import {publicSiteUrl} from '../../../site.mjs'
+import {isEmptyProbe} from '../../../auth/mail-probe'
 
 export const dynamic='force-dynamic'
 
@@ -27,13 +28,13 @@ export async function POST(request:Request){
   stage='renewal'
   const renewed=await googleMailToken(credential,token)
   stage='permission'
+  const email=crypto.randomUUID()+'@example.invalid'
   const check=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode',{
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
     headers:{Authorization:'Bearer '+renewed,'Content-Type':'application/json'},
-    body:JSON.stringify({requestType:'PASSWORD_RESET',email:crypto.randomUUID()+'@example.invalid',
+    body:JSON.stringify({requestType:'PASSWORD_RESET',email,
       targetProjectId:p.project,returnOobLink:true})})
-  const data=await check.json() as {error?:{message?:string}}
-  if(check.status===400&&['EMAIL_NOT_FOUND','USER_NOT_FOUND'].includes(data.error?.message||''))return reply('ready',200)
+  if(isEmptyProbe(check.status,await check.json(),email))return reply('ready',200)
   return reply('permission-'+check.status)
  }catch{return reply(stage)}
 }
