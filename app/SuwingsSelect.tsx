@@ -41,19 +41,18 @@ function cut(image:HTMLImageElement,[a,b]:Selection){
 }
 
 export function SuwingsSelect({file,onCancel,onSelect}:Props){
- // A new selection starts from scratch even if the new file has the same name.
- const [loaded,setLoaded]=useState<{file:File;src:string}|null>(null)
- useEffect(()=>{
-  const src=URL.createObjectURL(file)
-  setLoaded({file,src})
-  return ()=>URL.revokeObjectURL(src)
- },[file])
- return loaded?.file===file?<Picker key={loaded.src} src={loaded.src} onCancel={onCancel} onSelect={onSelect}/>:null
-}
-
-function Picker({src,onCancel,onSelect}:Omit<Props,'file'>&{src:string}){
+ // Enrollment keys this picker by selection, even for files with the same name.
+ // The full screenshot stays on this device. Only use a URL made from this File.
+ const original=useRef<HTMLImageElement>(null)
  const [image,setImage]=useState<HTMLImageElement|null>(null)
  const [failed,setFailed]=useState(false)
+ useEffect(()=>{
+  const element=original.current
+  if(!element)return
+  const url=URL.createObjectURL(file)
+  element.src=url
+  return ()=>URL.revokeObjectURL(url)
+ },[file])
  const [points,setPoints]=useState<Selection>([null,null])
  const [active,setActive]=useState<0|1>(0)
  const [zoom,setZoom]=useState(1)
@@ -99,7 +98,7 @@ function Picker({src,onCancel,onSelect}:Omit<Props,'file'>&{src:string}){
       const dir=moves[['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key)]
       if(dir){e.preventDefault();move(dir[1],dir[2],e.shiftKey?10:1)}
      }}>
-     <img alt="" src={src} draggable={false} onLoad={e=>setImage(e.currentTarget)} onError={()=>setFailed(true)}/>
+     <img alt="" ref={original} draggable={false} onLoad={()=>setImage(original.current)} onError={()=>setFailed(true)}/>
      {a&&b&&a.x<b.x&&a.y<b.y&&[0,6].map(k=><span className="su-strip" key={k} style={{
       left:a.x*100/w+'%',width:(b.x-a.x)*100/w+'%',top:(a.y+(b.y-a.y)*k/7)*100/h+'%',height:(b.y-a.y)*100/7/h+'%'
      }}/>)}

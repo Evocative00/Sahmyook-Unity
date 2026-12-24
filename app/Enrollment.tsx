@@ -124,7 +124,7 @@ function SuwingsForm({run}:{run:Run}){
 
  return <form method="post" className="suwings-form stack" onSubmit={submit} aria-busy={!!busy}>
   {selecting&&source?<div className="stack">
-   <SuwingsSelect file={source} onSelect={selected} onCancel={()=>{setSelecting(false);setError('')}}/>
+   <SuwingsSelect key={selection} file={source} onSelect={selected} onCancel={()=>{setSelecting(false);setError('')}}/>
    {error&&<p role="alert" className="suwings-error">{error}</p>}
   </div>:!capture?<><div>
    <h2>수윙스 학적 화면을 올려 주세요</h2>
