@@ -134,6 +134,8 @@ async function checkProofs(db, request, api, owner, session, rev) {
   const current = await api(student)
   assert.equal(current.mail.verified, true)
   assert.equal(current.admin, false)
+  const statuses = { automatic: 0, manual: 0, unsubmitted: 0, studentPending: 0, alumniPending: 0, rejected: 0, legacy: 0 }
+  assert.deepEqual((await api(owner)).enrollment.breakdown, { ...statuses, unsubmitted: 1 })
   const chunks = () => db.prepare('SELECT COUNT(*) n FROM proof_chunks').first('n')
   const jpeg = size => {
     const buf = randomBytes(size)
@@ -167,14 +169,48 @@ async function checkProofs(db, request, api, owner, session, rev) {
   const updated = await api({ ...student, 'x-ride-enrollment': 'suwings-v1' })
   assert.equal(updated.mail.verified,true)
   assert.equal(updated.config.urgent,'')
-  await api(student, { action: 'enroll', format: updated.enrollment.format, consent: true, suwings: image.toString('base64'), number })
-  const evidence = (await api(owner)).enrollment.queue[0].id
+  const submission = { action: 'enroll', format: updated.enrollment.format, consent: true, suwings: image.toString('base64'), number, reason: 'labels' }
+  // Quota failure must roll back the review count as well as the enrollment and image.
+  await db.prepare("INSERT INTO proof_chunks(path,seq,bytes,content) VALUES('full',0,?,X'00')").bind(256 * 1024 * 1024).run()
+  await api(student, submission, 503)
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM enrollments').first('n'), 0)
+  assert.deepEqual((await api(owner)).enrollment.reviewReasons, {})
+  await db.prepare("DELETE FROM proof_chunks WHERE path='full'").run()
+  await api(student, submission)
+  await api(student, submission, 409)
+  const pending = (await api(owner)).enrollment
+  assert.deepEqual(pending.breakdown, { ...statuses, studentPending: 1 })
+  assert.deepEqual(pending.reviewReasons, { status: 1 })
+  assert.equal(pending.queue.length, 1)
+  const [{ id: evidence, reason }] = pending.queue
+  assert.equal(reason, 'status')
+  for (const headers of [session, consoleView, student, { ...student, ...consoleView }]) {
+    const { enrollment } = await api(headers)
+    for (const field of ['queue', 'approvedStudents', 'approvedAlumni', 'breakdown', 'reviewReasons', 'reason']) {
+      assert.equal(Object.hasOwn(enrollment, field), false, 'Operator-only enrollment field: ' + field)
+    }
+    assert(!enrollment.note)
+  }
   assert.equal(await chunks(),1)
   await checkImage('evidence=' + evidence, image)
   await api(owner, { action: 'enrollApprove', id: evidence, number, academicStatus: '휴학' }, 400)
   await api(owner, { action: 'enrollApprove', id: evidence, number, academicStatus: '재학' })
   assert.equal(await chunks(), 0)
-  assert.equal((await api(student)).enrollment.state, 'approved')
+  const approved = (await api(student)).enrollment
+  assert.equal(approved.state, 'approved')
+  assert.equal(approved.note, '')
+  assert.equal(await db.prepare('SELECT note FROM enrollments WHERE id=?').bind(evidence).first('note'), '')
+  const reviewed = (await api(owner)).enrollment
+  assert.deepEqual(reviewed.queue, [])
+  assert.deepEqual(reviewed.breakdown, { ...statuses, manual: 1 })
+  assert.deepEqual(reviewed.reviewReasons, { status: 1 })
+  // A stale image reference after approval can only be queued for cleanup.
+  await db.prepare("UPDATE enrollments SET image='d1/enrollment/removed.png' WHERE id=?").bind(evidence).run()
+  const [cleanup] = (await api(owner)).enrollment.queue
+  assert.equal(cleanup.state, 'approved')
+  assert.equal(cleanup.reason, undefined)
+  await api(owner, { action: 'enrollClean', id: evidence })
+  assert.deepEqual((await api(owner)).enrollment.reviewReasons, { status: 1 })
 
   const photos = [jpeg(192 * 1024 + 1), jpeg(8192)]
   const bill = {

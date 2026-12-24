@@ -54,11 +54,17 @@ export function extractSuwings(data:Uint8ClampedArray,w:number,h:number){
    const tw=label ? 160:288,th=label ? 42:56
    // Keep all strokes in a cell, including prefixes/suffixes. Never isolate
    // a convenient match inside a longer value such as '재학예정'.
+   // Bilinear sampling preserves fine strokes between source pixels.
+   // Clamp to the interior of this cell, including at large zoom levels.
+   const tone=(pos:number)=>(3*data[pos]+6*data[pos+1]+data[pos+2])/10
    for(let j=0;j<th;j++){
-    const sy=start+Math.floor((j+.5)*(bottom-start)/th)
+    const y=Math.min(bottom-1,Math.max(start,start+(j+.5)*(bottom-start)/th-.5))
+    const sy=Math.floor(y),dy=y-sy,step=sy+1<bottom?w*4:0
     for(let i=0;i<tw;i++){
-     const sx=left+Math.floor((i+.5)*(right-left)/tw)
-     const pos=(sy*w+sx)*4,v=(3*data[pos]+6*data[pos+1]+data[pos+2])/10
+     const x=Math.min(right-1,Math.max(left,left+(i+.5)*(right-left)/tw-.5))
+     const sx=Math.floor(x),dx=x-sx,next=sx+1<right?4:0,pos=(sy*w+sx)*4
+     const v=(1-dy)*((1-dx)*tone(pos)+dx*tone(pos+next))+
+      dy*((1-dx)*tone(pos+step)+dx*tone(pos+step+next))
      const value=label ? (v-65)*1.88:(v-15)*1.12
      pixels[(cy-th/2+j)*320+160-tw/2+i]=Math.round(Math.max(0,Math.min(255,value)))
     }

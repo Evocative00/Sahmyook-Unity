@@ -56,10 +56,20 @@ const admin = 'organizer';
     const { fixture } = require('./suwings-fixture.cjs');
     const proof = { number: '2023987654', suwings: fixture(undefined, 'unclear').toString('base64'), consent: true, hint: 'match' };
     const org = () => send(admin), mine = async () => (await send('stu')).mine;
-    async function checkMemberCounts(students, alumni) {
-        const { enrollment } = await org();
-        assert.equal(enrollment.approvedStudents, students);
+    async function checkMemberCounts({ alumni = 0, statusReviews = 0, ...states } = {}) {
+        const { enrollment, mail } = await org();
+        const breakdown = { automatic: 0, manual: 0, unsubmitted: 0, studentPending: 0, alumniPending: 0, rejected: 0, legacy: 0, ...states };
+        assert.deepEqual(enrollment.breakdown, breakdown);
+        assert.equal(enrollment.approvedStudents, breakdown.automatic + breakdown.manual);
         assert.equal(enrollment.approvedAlumni, alumni);
+        assert.equal(mail.manager.total, Object.values(breakdown).reduce((total, n) => total + n, alumni));
+        assert.deepEqual(enrollment.reviewReasons, statusReviews ? { status: statusReviews } : {});
+        return enrollment;
+    }
+    function checkMemberPrivacy(enrollment) {
+        for (const field of ['approvedStudents', 'approvedAlumni', 'queue', 'breakdown', 'reviewReasons', 'reason']) {
+            assert.equal(Object.hasOwn(enrollment, field), false, 'Operator-only enrollment field: ' + field);
+        }
     }
     // The public board has no application IDs, payment details or per-donor records.
     async function checkBoard(waiting = [], progress = [], done = []) {
@@ -110,7 +120,7 @@ const admin = 'organizer';
     await send('stu', 'apply', bill, 403);
     await send(admin, 'mailToggle', { open: false, rev: (await org()).mail.manager.rev });
     await send('stu', 'enroll', proof, 403);
-    assert.equal((await org()).enrollment.queue.length, 0);
+    assert.equal((await checkMemberCounts({ unsubmitted: 1 })).queue.length, 0);
     assert.equal((await (await mf.getR2Bucket('BUCKET')).list({ prefix: 'enrollment/' })).objects.length, 0);
     await send(admin, 'mailToggle', { open: true, rev: (await org()).mail.manager.rev });
     // A tab left open across the original SU-WINGs deployment can still
@@ -142,12 +152,20 @@ const admin = 'organizer';
     await send('stu', 'enroll', { ...clear, suwings: 'invalid' }, 400);
     await send('stu', 'enroll', { ...clear, suwings: fixture(undefined,'portal').toString('base64'), approved: true }, 400);
     await send('stu', 'enroll', { ...clear, suwings: fixture(undefined,'inactive').toString('base64'), approved: true, academicStatus: '재학' }, 403);
-    assert.equal((await org()).enrollment.queue.length, 0);
-    // The server reads pixels again even if the client reports a perfect match.
-    assert.equal((await send('stu', 'enroll', { ...proof, approved: true })).state, 'pending');
-    await checkMemberCounts(0, 0);
-    assert.equal((await send('stu')).config.urgent, '');
-    const id = (await org()).enrollment.queue[0].id;
+    assert.equal((await checkMemberCounts({ unsubmitted: 1 })).queue.length, 0);
+    // Neither the approval flag nor the reason supplied by the browser is authoritative.
+    const unclear = { ...proof, approved: true, reason: 'digits' };
+    assert.equal((await send('stu', 'enroll', unclear)).state, 'pending');
+    await send('phone', 'enroll', unclear, 409);
+    const pendingMember = await checkMemberCounts({ studentPending: 1, statusReviews: 1 });
+    assert.equal(pendingMember.queue.length, 1);
+    assert.equal(pendingMember.queue[0].reason, 'status');
+    const id = pendingMember.queue[0].id;
+    const waitingMember = await send('stu');
+    assert.equal(waitingMember.config.urgent, '');
+    assert.equal(waitingMember.enrollment.state, 'pending');
+    assert(!waitingMember.enrollment.note);
+    checkMemberPrivacy(waitingMember.enrollment);
     await send('phone', 'apply', bill, 403);
     const evidence = async (who, proofId = id) => (await mf.dispatchFetch(base + '/api?evidence=' + proofId, { headers: identity(who) })).status;
     assert.equal(await evidence('stu'), 403);
@@ -165,7 +183,9 @@ const admin = 'organizer';
     await markEligible(true);
     assert.equal(await evidence(admin), 200);
     await send(admin, 'enrollApprove', review);
-    await checkMemberCounts(1, 0);
+    assert.deepEqual((await checkMemberCounts({ manual: 1, statusReviews: 1 })).queue, []);
+    assert.equal(await db.prepare('SELECT note FROM enrollments WHERE id=?').bind(id).first('note'), '');
+    assert(!(await send('stu')).enrollment.note);
     assert.equal(await evidence(admin), 404);
     await send('alt', 'mailConfirm', auth('u2'));
     await send('alt', 'enroll', clear, 409);
@@ -173,6 +193,14 @@ const admin = 'organizer';
     const id2 = (await org()).enrollment.queue[0].id;
     await send(admin, 'enrollApprove', { ...review, id: id2 }, 409);
     await send(admin, 'enrollReject', { id: id2, note: '다시 확인하세요' });
+    assert.equal((await send('alt')).enrollment.note, '다시 확인하세요');
+    await checkMemberCounts({ manual: 1, rejected: 1, statusReviews: 2 });
+    // A new submission after a rejection counts once more. Only the latest status counts per member.
+    await send('alt', 'enroll', unclear);
+    const retry = await checkMemberCounts({ manual: 1, studentPending: 1, statusReviews: 3 });
+    assert.equal(retry.queue[0].reason, 'status');
+    assert(!(await send('alt')).enrollment.note);
+    await send(admin, 'enrollReject', { id: retry.queue[0].id, note: '다시 확인하세요' });
     const fresh = '2024123456';
     const auto = {number: fresh, suwings: fixture(fresh).toString('base64'), consent: true, hint: 'manual'};
     const messages = outbox.length;
@@ -181,9 +209,9 @@ const admin = 'organizer';
     assert.equal(success.state, 'approved');
     assert.equal(outbox.length, messages);
     assert.equal((await send('fresh')).enrollment.state,'approved');
-    await checkMemberCounts(2, 0);
+    await checkMemberCounts({ automatic: 1, manual: 1, rejected: 1, statusReviews: 3 });
     await markEligible(false);
-    await checkMemberCounts(1, 0); // A legacy approval cannot receive aid.
+    await checkMemberCounts({ automatic: 1, legacy: 1, rejected: 1, statusReviews: 3 });
     await markEligible(true);
     assert.equal((await send('fresh')).config.urgent,'');
     assert.equal((await org()).enrollment.queue.length,0);
@@ -193,6 +221,7 @@ const admin = 'organizer';
     await send('repeat', 'mailConfirm', auth('repeat'));
     await send('repeat', 'enroll', auto, 409);
     assert.equal((await send('repeat')).enrollment.state,'none');
+    await checkMemberCounts({ automatic: 1, manual: 1, rejected: 1, unsubmitted: 1, statusReviews: 3 });
     console.log('SU-WINGs only, independent OCR, manual fallback, approval without storage, duplicates and notifications passed');
     console.log('Firebase auth, owner evidence access, number duplicate and erasure passed');
     let nextNumber = 2025000000;
@@ -223,9 +252,10 @@ const admin = 'organizer';
         assert.equal((await send('fresh')).enrollment.state, 'approved');
         assert.equal((await queue()).length, 0);
         await send('grad', 'enroll', diploma);
-        await checkMemberCounts(2, 0);
+        await checkMemberCounts({ automatic: 1, manual: 1, rejected: 1, unsubmitted: 1, alumniPending: 1, statusReviews: 3 });
         const [row] = await queue();
         assert.equal(row.kind, 'alumni');
+        assert.equal(row.reason, undefined);
         await send('grad', 'enrollApprove', { id: row.id, number: diploma.number }, 403);
         await send(admin, 'enrollApprove', { id: row.id, number: '20150002' }, 400);
         await send(admin, 'enrollApprove', { id: row.id, number: diploma.number });
@@ -262,13 +292,8 @@ const admin = 'organizer';
         console.log('Alumni signup, diploma review, duplicate number, queue cap and student-only benefits passed');
     }
     await checkAlumni();
-    await checkMemberCounts(2, 2);
-    for (const who of ['', 'stranger', 'fresh', 'grad']) {
-        const { enrollment } = await send(who);
-        for (const field of ['approvedStudents', 'approvedAlumni', 'queue']) {
-            assert.equal(Object.hasOwn(enrollment, field), false, 'Operator-only enrollment field: ' + field);
-        }
-    }
+    await checkMemberCounts({ automatic: 1, manual: 1, rejected: 2, unsubmitted: 1, alumni: 2, statusReviews: 3 });
+    for (const who of ['', 'stranger', 'fresh', 'grad', 'alt']) checkMemberPrivacy((await send(who)).enrollment);
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
     async function checkTaxiSchedule() {
         const scheduled = { ...tripForm, destination: '태릉입구역', region: '서울 동북권',
@@ -993,8 +1018,12 @@ const admin = 'organizer';
     const prior = 'guest:' + crypto.createHash('sha256').update('ride:v1:' + identity('oldPhone')['x-ride-receipt']).digest('base64');
     const fingerprintKey = crypto.hkdfSync('sha256', Buffer.from('d'.repeat(64), 'hex'), 'samyook-mail-v1', 'digest', 32);
     const address = crypto.createHmac('sha256', fingerprintKey).update('address:' + addr('prior')).digest('base64');
+    const priorCounts = (await org()).enrollment.breakdown;
     await db.prepare("INSERT INTO student_mail(student,address,code) VALUES (?,?,?)").bind(prior, address, 'mail:prior').run();
+    // A verified email predating Firebase account binding also counts while no enrollment exists.
+    assert.deepEqual((await org()).enrollment.breakdown, { ...priorCounts, unsubmitted: priorCounts.unsubmitted + 1 });
     await db.prepare("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) VALUES('prior',?,'fake','approved',NULL,'','',1)").bind(prior).run();
+    assert.deepEqual((await org()).enrollment.breakdown, { ...priorCounts, legacy: priorCounts.legacy + 1 });
     await db.prepare("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev) VALUES('ABCDABCDEF01',?,'mail:test',1450,0,1450,'rejected',1,1,NULL,1)").bind(prior).run();
     const old = await send('oldPhone');
     assert(old.mail.legacyKey);
@@ -1007,7 +1036,8 @@ const admin = 'organizer';
     assert.equal(await db.prepare("SELECT COUNT(*) n FROM student_mail WHERE student=? AND account IS NOT NULL").bind(prior).first('n'), 1);
     console.log('Legacy upgrade, two concurrent sign-ins and retired receipt passed');
     await send(admin, 'archive', { confirm: '마감 후 삭제' });
-    await checkMemberCounts(0, 0);
+    await checkMemberCounts();
+    assert.equal(await db.prepare("SELECT COUNT(*) n FROM suwings_review_counts").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM student_sessions").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM match_events").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM reconciliation_log").first('n'), 0);

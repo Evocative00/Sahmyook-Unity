@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {extractSuwings} from '../app/suwings-layout.ts'
 import {inspectSuwings} from '../app/suwings-ocr.ts'
+import {marksExtra,digitsExtra,inactiveExtra} from '../app/suwings-prototypes.js'
 import fixtures from './suwings-fixture.cjs'
 
 const {fixture}=fixtures
@@ -39,14 +40,33 @@ function screen({left=36,top=118,width=520,mode='clear',privateShade=38}={}){
  return {w,h,d}
 }
 const extract=({d,w,h})=>extractSuwings(d,w,h)
+test('다른 글꼴로 표시된 학번과 재학을 판독하고 비슷한 다른 단어를 승인하지 않는다',()=>{
+ for(const [a,b] of [[10,4],[28,10],[46,22],[84,32]]){
+  const crop=fixture(number,'clear',0,{labels:marksExtra[a],digits:digitsExtra[b]})
+  assert.deepEqual(inspectSuwings(crop),{state:'approved',number})
+ }
+ // Faint outer strokes can change the apparent word. Disagreement
+ // between the two bounds must lead to review, not an approval or denial.
+ for(const a of [48,70,71,102,106]){
+  const ambiguous=fixture(number,'clear',0,{labels:marksExtra[a]})
+  assert.equal(inspectSuwings(ambiguous).state,'review')
+ }
+ for(const i of inactiveExtra.keys()){
+  const other=fixture(number,'inactive',i,{others:inactiveExtra})
+  assert.notEqual(inspectSuwings(other).state,'approved')
+ }
+})
 test('개인정보가 있는 다른 행과 학적변동상태는 수집하지 않는다',()=>{
  const a=extract(screen()),b=extract(screen({privateShade:91}))
  assert.deepEqual(a,b)
  const result=inspectSuwings(a)
  assert.equal(result.state,'approved')
  assert.equal(result.number,number)
- // At this scale the status has lost stroke detail. The number alone never suffices.
- assert.equal(inspectSuwings(extract(screen({width:480}))).state,'review')
+ // Preserve the formerly lost strokes at the intermediate scale, but
+ // the correct ID alone must never suffice when the text really is unclear.
+ assert.deepEqual(inspectSuwings(extract(screen({width:480}))),{state:'approved',number})
+ assert.deepEqual(inspectSuwings(extract(screen({width:480,mode:'unclear'}))),{state:'review',number,reason:'status'})
+ assert.equal(inspectSuwings(extract(screen({width:480,mode:'inactive'}))).state,'ineligible')
 })
 test('압축으로 푸르게 번진 회색 구분선을 행 사이에서 구별한다',()=>{
  const s=screen()
@@ -65,13 +85,19 @@ test('학적기본 표가 없거나 잘린 사진은 전송하지 않는다',()=
  assert.throws(()=>extractSuwings(d.subarray(0,w*270*4),w,270),/수윙스/)
 })
 test('판독 불확실 건만 검토로 보내고 학적상태의 재학 두 글자를 모두 확인한다',()=>{
- assert.equal(inspectSuwings(fixture(number,'unclear')).state,'review')
+ assert.deepEqual(inspectSuwings(fixture(number,'unclear')),{state:'review',number,reason:'status'})
+ const labels=fixture(number)
+ for(let y=10;y<38;y++)labels.fill(255,y*320+113,y*320+131)
+ assert.deepEqual(inspectSuwings(labels),{state:'review',number,reason:'labels'})
+ const shifted=fixture(number)
+ for(let y=160;y<224;y++)shifted.copyWithin(y*320+32,y*320,y*320+288)
+ assert.deepEqual(inspectSuwings(shifted),{state:'review',number,reason:'position'})
  assert.equal(inspectSuwings(fixture(number,'portal')).state,'invalid')
  assert.equal(inspectSuwings(Buffer.alloc(320*224,0)).state,'invalid')
  for(let i=0;i<24;i++)assert.equal(inspectSuwings(fixture(number,'inactive',i)).state,'ineligible')
  const partial=fixture(number)
  for(let row=48;row<112;row++)partial.fill(255,row*320,row*320+76)
- assert.deepEqual(inspectSuwings(partial),{state:'review',number:''})
+ assert.deepEqual(inspectSuwings(partial),{state:'review',number:'',reason:'digits'})
  const extended=fixture(number)
  for(let row=181;row<202;row++)extended.fill(0,row*320+84,row*320+104)
  assert.equal(inspectSuwings(extended).state,'ineligible')

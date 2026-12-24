@@ -7,11 +7,22 @@
 .suwings-sample b{text-align:center;background:#f7f9fa;color:#202d3e}
 @media(max-width:560px){.suwings-guide{flex-direction:column;align-items:stretch}.suwings-sample{grid-template-columns:1fr 1.35fr}}
 .upload.suwings-upload{padding:21px 12px;font-weight:700;cursor:pointer;color:var(--green);border-color:#82a3c9;background:#fbfdff}
+.upload.suwings-replace{min-height:44px;background:none;padding:8px;color:var(--green)}
+.suwings-advice{padding:14px 16px;border-radius:12px;background:#fff6e8;color:var(--warn)}
+.suwings-advice p{font-size:.9375rem;margin-top:4px}
+.suwings-review-reason{font-size:.9375rem;color:var(--warn)}
+.suwings-actions{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.upload.suwings-retake{flex-direction:row;gap:9px;min-height:56px;background:var(--green);padding:12px 14px;color:white;line-height:1.4;font-size:1.0625rem}
+.upload.suwings-retake svg{color:inherit;width:21px;height:21px}
+.suwings-form .upload input[type=file]{min-height:0;padding:0}
+.suwings-actions .btn{padding-inline:12px}
+.suwings-actions .btn[aria-expanded=true] svg{transform:rotate(180deg)}
+.suwings-form .upload:focus-within{outline-offset:3px}
+.suwings-form .upload:has(input:disabled){opacity:.52}
 .suwings-form .suwings-private{align-items:flex-start;gap:8px}
 .suwings-private svg{margin-top:4px}
-.suwings-form .row .link{flex-shrink:0}
 .suwings-form h2[tabindex]{scroll-margin-top:90px}
-.suwings-crop{display:grid;place-items:center;background:#f1f5fa;border:1px solid var(--line);border-radius:12px;padding:12px}
+.suwings-crop{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;background:#f1f5fa;border:1px solid var(--line);border-radius:12px;padding:12px}
 .suwings-crop a{min-width:0}
 .suwings-crop img{display:block;max-width:100%;height:auto;background:white;border-radius:6px}
 .suwings-error{font-size:.9375rem;color:var(--red);font-weight:600}
@@ -20,5 +31,5 @@
 @media(max-width:390px){
  .suwings-guide{padding:13px 11px;gap:11px}
  .suwings-guide p{font-size:.875rem}
- .suwings-form .row .link{padding-inline:2px}
+ .upload.suwings-replace{padding-inline:2px}
 }

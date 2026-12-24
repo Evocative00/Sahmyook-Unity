@@ -4,7 +4,8 @@ import {mailState} from './mail-server'
 import {ProofUpload,deleteProofs} from './proof-store'
 import {inspectSuwings} from './suwings-ocr'
 import {decodeSuwings,suwingsPng} from './suwings-png'
-import {wingsHints,eligibleStudent,eligibleAccounts} from './eligibility-server'
+import {wingsHints,eligibleStudent,eligibleAccountWhere} from './eligibility-server'
+import {isReviewReason} from './suwings-reasons'
 const q=(s:string,...args:unknown[])=>env.DB!.prepare(s).bind(...args)
 const str=(x:unknown)=>typeof x==='string'?x.trim():''
 const json=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:error?status:200,headers:{'Cache-Control':'no-store'}})
@@ -18,18 +19,39 @@ async function fingerprint(no:string,kind:MemberKind){
  return hex(await crypto.subtle.sign('HMAC',key,enc.encode((kind==='alumni'?'alumni:':'enrollment:')+no)))
 }
 export async function enrollmentState(user:string|null,admin:boolean):Promise<EnrollmentState>{
- const my=user?await q("SELECT state,note,kind FROM enrollments WHERE student=? AND (state<>'approved' OR "+eligibleStudent('?')+")",user,user).first<EnrollmentState>():null
+ const my=user?await q("SELECT state,CASE WHEN state='rejected' THEN note ELSE '' END note,kind FROM enrollments WHERE student=? AND (state<>'approved' OR "+eligibleStudent('?')+")",user,user).first<EnrollmentState>():null
  const data:EnrollmentState={...(my||{state:'none'}),format:enrollmentFormat}
  if(admin){
   // Use the same eligibility criteria as applications. Never list approved members.
-  const [images,counts]=await env.DB!.batch<Record<string,unknown>>([
+  const [images,counts,reasons]=await env.DB!.batch<Record<string,unknown>>([
    q("SELECT id,state,updated,hint,note,kind FROM enrollments WHERE image IS NOT NULL ORDER BY updated"),
-   q(`SELECT (SELECT COUNT(*) FROM (${eligibleAccounts})) students,
-      (SELECT COUNT(*) FROM enrollments WHERE kind='alumni' AND state='alumni') alumni`)
+   q(`SELECT category, COUNT(*) AS n FROM (
+     SELECT CASE
+      WHEN en.id IS NULL THEN 'unsubmitted'
+      WHEN ${eligibleAccountWhere} THEN CASE WHEN en.hint='suwings-auto' THEN 'automatic' ELSE 'manual' END
+      WHEN en.kind='alumni' AND en.state='alumni' THEN 'alumni'
+      WHEN en.state='pending' THEN CASE WHEN en.kind='alumni' THEN 'alumniPending' ELSE 'studentPending' END
+      WHEN en.state='rejected' THEN 'rejected'
+      ELSE 'legacy' END category
+     FROM student_mail sm LEFT JOIN enrollments en ON en.student=sm.student
+   ) GROUP BY category`),
+   q('SELECT reason,hits FROM suwings_review_counts')
   ])
-  data.queue=images.results as unknown as Evidence[]
-  data.approvedStudents=Number(counts.results[0].students)
-  data.approvedAlumni=Number(counts.results[0].alumni)
+  data.queue=(images.results as unknown as Evidence[]).map(row=>{
+   if(row.state!=='pending'||row.hint!=='suwings')return row
+   return {...row,note:'',reason:isReviewReason(row.note)?row.note:undefined}
+  })
+  const byState=new Map(counts.results.map(r=>[r.category,Number(r.n)]))
+  const count=(key:string)=>byState.get(key)??0
+  data.breakdown={
+   automatic:count('automatic'),manual:count('manual'),unsubmitted:count('unsubmitted'),
+   studentPending:count('studentPending'),alumniPending:count('alumniPending'),
+   rejected:count('rejected'),legacy:count('legacy')
+  }
+  data.approvedStudents=data.breakdown.automatic+data.breakdown.manual
+  data.approvedAlumni=count('alumni')
+  data.reviewReasons={}
+  for(const {reason,hits} of reasons.results)if(isReviewReason(reason))data.reviewReasons[reason]=Number(hits)
  }
  return data
 }
@@ -87,9 +109,14 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   try{
    // Re-check registration at write time. The one_enrollment unique index
    // arbitrates simultaneous automatic and manual approvals for one number.
-   const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT ?,?,?,?,?,'',?,?,'student' FROM student_mail WHERE student=? AND account IS NOT NULL AND school=1 AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
-    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state=excluded.state,image=excluded.image,note='',hint=excluded.hint,updated=excluded.updated,kind=excluded.kind "+
-    "WHERE enrollments.image IS NULL AND (enrollments.state='rejected' OR (enrollments.state='approved' AND enrollments.kind='student' AND enrollments.hint NOT IN "+wingsHints+"))",id,user,numberKey,state,path,hint,now,user))
+   // The temporary review note is replaced on approval/rejection. Only a
+   // fixed category count survives, with no student or submission identifier.
+   const reason=reading.state==='review'?reading.reason:''
+   const increment=reason?q(`INSERT INTO suwings_review_counts(reason,hits)
+     SELECT ?,1 WHERE changes()=1 ON CONFLICT(reason) DO UPDATE SET hits=hits+1`,reason):undefined
+   const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT ?,?,?,?,?,?,?,?,'student' FROM student_mail WHERE student=? AND account IS NOT NULL AND school=1 AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
+    "ON CONFLICT(student) DO UPDATE SET id=excluded.id,numberKey=excluded.numberKey,state=excluded.state,image=excluded.image,note=excluded.note,hint=excluded.hint,updated=excluded.updated,kind=excluded.kind "+
+    "WHERE enrollments.image IS NULL AND (enrollments.state='rejected' OR (enrollments.state='approved' AND enrollments.kind='student' AND enrollments.hint NOT IN "+wingsHints+"))",id,user,numberKey,state,path,reason,hint,now,user),increment)
    if(!r.meta.changes){await upload.cancel();return json('접수가 닫혔거나 이미 제출한 증빙입니다. 새로고침해 주세요.',409)}
   }catch(e){
    await upload.cancel()
