@@ -1,7 +1,8 @@
 import {renderAccountMail} from './mail-template.ts'
+import {renderCodeMail} from './code-template.ts'
 import {publicSiteUrl} from '../site.mjs'
 
-type Kind = 'VERIFY_EMAIL' | 'PASSWORD_RESET'
+export type Kind = 'VERIFY_EMAIL' | 'PASSWORD_RESET'
 type Delivery = {
   kind: Kind
   email: string
@@ -44,25 +45,27 @@ function readCode(data:GoogleResult, mode:string, project:string) {
 export type MailResult = 'accepted'|'absent'|'firebase-error'|'resend-error'
 // Server only. The caller checks the allowlist and reserves a quota slot before issuing a code.
 // Do not log provider bodies, expose action links or retry a possibly accepted delivery.
-export async function deliverMail({kind,email,project,googleToken,resendKey}:Delivery):Promise<MailResult>{
-  if(!schoolAddress(email)||!project||!googleToken||!resendKey||
-      !['VERIFY_EMAIL','PASSWORD_RESET'].includes(kind))return 'firebase-error'
-  let message
+export async function issueAction({kind,email,project,googleToken}:Omit<Delivery,'resendKey'>){
+  if(!schoolAddress(email)||!project||!googleToken||
+      !['VERIFY_EMAIL','PASSWORD_RESET'].includes(kind))return null
   try{
     const response=await post('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode',
       googleToken,{requestType:kind,email,targetProjectId:project,returnOobLink:true})
     const data=await response.json() as GoogleResult
     if(!response.ok){
       const missing=['EMAIL_NOT_FOUND','USER_NOT_FOUND'].includes(data.error?.message||'')
-      return kind==='PASSWORD_RESET'&&missing?'absent':'firebase-error'
+      return kind==='PASSWORD_RESET'&&missing?{absent:true as const}:null
     }
-    if(data.email && data.email.toLowerCase()!==email)return 'firebase-error'
+    if(data.email && data.email.toLowerCase()!==email)return null
     const mode=kind==='VERIFY_EMAIL'?'verifyEmail':'resetPassword'
     const oobCode=readCode(data,mode,project)
-    if(!oobCode)return 'firebase-error'
-    const query=new URLSearchParams({mode,oobCode,lang:'ko'})
-    message=renderAccountMail(kind,publicSiteUrl+'auth/email?'+query)
-  }catch{return 'firebase-error'}
+    if(oobCode.length>1024||!/^[A-Za-z0-9_-]+={0,2}$/.test(oobCode))return null
+    return {mode,oobCode,absent:false as const}
+  }catch{return null}
+}
+
+async function sendMessage(email:string,resendKey:string,message:ReturnType<typeof renderAccountMail>):Promise<MailResult>{
+  if(!schoolAddress(email)||!resendKey)return 'resend-error'
   try{
     const sent=await post('https://api.resend.com/emails',resendKey,{
       from:'삼육동행 <noreply@sudonghaeng.kr>',to:[email],...message
@@ -71,4 +74,24 @@ export async function deliverMail({kind,email,project,googleToken,resendKey}:Del
     const result=await sent.json() as {id?:string}
     return result.id?'accepted':'resend-error'
   }catch{return 'resend-error'}
+}
+
+export async function deliverMail(request:Delivery):Promise<MailResult>{
+  if(!request.resendKey)return 'resend-error'
+  const action=await issueAction(request)
+  if(!action)return 'firebase-error'
+  if(action.absent)return 'absent'
+  const query=new URLSearchParams({mode:action.mode,oobCode:action.oobCode,lang:'ko'})
+  return sendMessage(request.email,request.resendKey,renderAccountMail(request.kind,publicSiteUrl+'auth/email?'+query))
+}
+
+// Rejection sampling keeps all six-digit strings equally likely, including leading zeroes.
+export function randomCode(){
+  const n=new Uint32Array(1)
+  do{crypto.getRandomValues(n)}while(n[0]>=4_294_000_000)
+  return String(n[0]%1_000_000).padStart(6,'0')
+}
+
+export function sendNumber(kind:Kind|'DELIVERY_TEST',email:string,resendKey:string,code:string){
+  return sendMessage(email,resendKey,renderCodeMail(kind,code))
 }

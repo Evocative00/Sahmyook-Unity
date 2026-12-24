@@ -12,5 +12,13 @@
 .guest-entry .link{justify-self:start;align-self:flex-start}
 .alumni-badge{display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:5px 11px;border-radius:8px;background:#fff3e0;color:var(--warn);font-size:.875rem;font-weight:700}
 .account-summary .alumni-badge{margin:10px 0 20px}
+.mail-pilot{background:var(--mint);border-radius:14px;padding:15px}
+.mail-pilot .small{margin-top:4px;color:var(--body)}
+.mail-code .code-address{display:block;margin-top:6px;color:var(--ink);word-break:break-all}
+.mail-code .code-time{font-size:.94rem;color:var(--green);font-variant-numeric:tabular-nums}
+.mail-code input#mail-otp{min-height:64px;text-align:center;letter-spacing:.28em;text-indent:.28em;font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
+.mail-code #mail-otp::placeholder{color:#a7b2bf}
+.mail-code .link{min-height:44px;font-size:.9375rem}
+.mail-code :disabled{cursor:not-allowed}
 .alumni-badge svg{width:17px;height:17px;flex:none}
 @media(max-width:380px){.join-row .btn{min-width:7rem}}

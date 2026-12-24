@@ -14,7 +14,7 @@ const schoolMail=/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/
 const personalMail=/^[a-z0-9][a-z0-9._%+-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/
 const keyReady=()=>!!env.MAIL_KEY&&/^[a-f0-9]{64}$/i.test(env.MAIL_KEY)
 // Preserve the existing address mapping so a second device cannot re-register an address.
-async function addressId(email:string){
+export async function addressId(email:string){
  const enc=new TextEncoder()
  const seed=await crypto.subtle.importKey('raw',Uint8Array.from(env.MAIL_KEY!.match(/../g)!,v=>parseInt(v,16)),'HKDF',false,['deriveKey'])
  const key=await crypto.subtle.deriveKey({name:'HKDF',salt:enc.encode('samyook-mail-v1'),info:enc.encode('digest'),hash:'SHA-256'},seed,{name:'HMAC',hash:'SHA-256',length:256},false,['sign'])
@@ -77,7 +77,7 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  const data:MailState={open,verified:school!==null}
  if(school!==null)data.school=!!school
  if(p&&keyReady())data.apiKey=p.apiKey
- if(p&&keyReady()&&pilotEnabled(p.project))data.pilot=true
+ if(p&&keyReady()&&pilotEnabled(p.project))data.pilot=env.MAIL_PILOT_FORMAT==='link'?'link':'code'
  if(admin){
   const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
   data.manager={connected:!!p,rev:cfg.rev,total:total||0,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
