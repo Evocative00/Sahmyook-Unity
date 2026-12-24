@@ -109,12 +109,8 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
  .credit{font-size:.8125rem}
 }
 /* 귀갓길 동행과 공유 */
-.ticket h2,.boarding p,.seats,.seats span,.cheer b,.share-preview,.copy-link{display:flex;align-items:center;gap:10px}
+.ticket h2,.boarding p,.seats,.seats span,.cheer b{display:flex;align-items:center;gap:10px}
 .talk{background:#fee500;color:#241f0d;min-height:50px;padding:12px 20px;border-radius:12px;flex-shrink:0}
-.share-modal{padding:25px;color:var(--ink);border:0;width:min(92vw,455px);border-radius:16px}.share-modal::backdrop{background:#191f2880}
-.share-modal .row button{display:grid;place-items:center;width:44px;height:44px}
-.share-preview{background:var(--mint);padding:15px;border-radius:12px;gap:18px}.share-preview img{width:22%}.share-preview p{color:var(--ink);font-size:.9375rem}
-.copy-link .btn{flex-shrink:0;padding:10px 13px}.copy-link input[readonly]{font-size:.875rem}
 .kakao-config .field{margin-top:15px}.kakao-config p{font-size:.9375rem}
 .cheer{padding:16px 18px;border-radius:12px;background:#fff9e7}.cheer b{color:var(--warn);font-size:.9375rem;gap:7px}.cheer p{margin-top:6px;color:var(--warn)}
 .night{background:#0b2047;border-radius:16px;display:flex;color:white;align-items:center;justify-content:space-between;overflow:hidden}
@@ -138,7 +134,7 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 }
 @media(max-width:520px){
  .night img{width:54%;margin-right:0}.night div{padding-left:5%}.night p{font-size:.875rem}
- .share-modal{padding:19px}.copy-link .btn{min-height:48px;font-size:.875rem}.boarding{padding:16px}.boarding .team{font-size:.9375rem}.team strong{font-size:1.0625rem}.seats span{width:30px;height:34px}
+ .boarding{padding:16px}.boarding .team{font-size:.9375rem}.team strong{font-size:1.0625rem}.seats span{width:30px;height:34px}
 }
 /* 학교 이메일 사전 인증 */
 .mail-entry{display:flex;align-items:center;gap:16px;padding:17px 2.5%;background:#fff;border-radius:16px;margin:14px 0}

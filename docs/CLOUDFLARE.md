@@ -131,7 +131,7 @@ node --input-type=module -e "import {schemaHash} from './deploy/guards.mjs'; con
 
 ## 공유 주소와 배포 주소
 
-카카오톡, 기기 공유, 링크 복사와 미리보기에는 `app/site.mjs`의 공개 주소를 사용합니다. 미리보기 이미지는 [수야](https://sudonghaeng.kr/suya.png)입니다. 기존 [Worker 주소](https://samyook-donghaeng.joony1024.workers.dev/)는 배포 대상 식별과 상태 점검에 사용하므로 `origin.txt`에는 그대로 둡니다. 새 주소로 처음 접속하면 다시 로그인해야 할 수 있습니다.
+카카오톡, 기기 공유, 링크 복사와 미리보기에는 `app/site.mjs`의 공개 주소를 사용합니다. 미리보기 문구와 이미지 주소는 `app/share-message.ts`에서 관리하며, 이미지는 `design/share-images.html`을 고친 뒤 `npm run share:images`로 다시 만듭니다. 외부 앱은 이전 이미지를 저장해 두므로 그림을 바꿀 때는 파일 이름도 바꾸는 편이 안전합니다. 기존 [Worker 주소](https://samyook-donghaeng.joony1024.workers.dev/)는 배포 대상 식별과 상태 점검에 사용하므로 `origin.txt`에는 그대로 둡니다. 새 주소로 처음 접속하면 다시 로그인해야 할 수 있습니다.
 
 ## 배포자용 명령
 

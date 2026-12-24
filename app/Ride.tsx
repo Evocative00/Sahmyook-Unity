@@ -116,7 +116,7 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
   <MailLink data={data}/>
   {!data.mail.verified&&!hasGuestRecords(data)&&<a className="menu-row" href="#me"><ReceiptText aria-hidden="true"/><div><strong>비회원 후원 내역 찾기</strong><span>이미 참여하셨다면 후원 내역을 확인해 보세요</span></div><ChevronRight aria-hidden="true"/></a>}
   <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':trips?'모집 중인 회차 '+trips+'개':data.taxi.slots.length?'지역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
-  <Share appKey={c.kakao}/>
+  <Share config={c}/>
   <Support contact={c.contact} mode="menu"/>
  </section>
  <section className="box stats"><div className="row"><h2>{view==='result'?'교통비 지원 결과':'교통비 지원 현황'}</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
