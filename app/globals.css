@@ -5,7 +5,7 @@
  --ink:#191f28;--navy:#191f28;--body:#4e5968;--muted:#6b7684;--line:#e5e8eb;--light:#f2f4f6;
  --primary:#3182f6;--green:#1b64da;--mint:#e8f3ff;--gold:#ffdd78;--red:#d22030;--warn:#a84300;
 }
-html{background:#f2f4f6;scroll-padding-top:1rem}
+html{background:#f2f4f6;--header-clearance:88px;scroll-padding-top:var(--header-clearance)}
 body{margin:0;font:1rem/1.6 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;color:var(--ink);word-break:keep-all;overflow-wrap:anywhere}
 h1,h2,h3,p{margin:0}h1,h2,h3,b,strong{line-height:1.4}h1{letter-spacing:-.02em}h2{letter-spacing:-.01em}h1,h2{text-wrap:balance}
 h1{font-size:1.875rem}h2{font-size:1.25rem}h3{font-size:1.0625rem}p,p.small{color:var(--body)}
@@ -15,7 +15,8 @@ button,a,summary,select{cursor:pointer}button:disabled{opacity:.52;cursor:wait}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 svg{flex-shrink:0;stroke-width:1.75}
 .wrap{width:min(1120px,92%);margin-inline:auto}
-header{background:white;border-bottom:1px solid var(--line);position:relative;z-index:5}
+/* The header stays on screen so the 112 button is always within reach. */
+header{background:white;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:51}
 .bar,nav,.brand,.personal,.row,.btn,.links,.refresh,.success,.codeform,.pills,.tabs,.bank,.total,.switch,.agree,.upload,.note,.proofs,.toast,.hamburger{display:flex;align-items:center;gap:12px}
 .row,.total,.switch{justify-content:space-between;flex-wrap:wrap}
 .bar{height:76px}.brand{font-size:1.5rem;font-weight:700;gap:9px;letter-spacing:-.03em}.badge{color:var(--muted);font-size:.875rem}.tag{background:var(--mint);color:var(--green);font-weight:600;font-size:.875rem;padding:4px 10px;border-radius:8px}
@@ -67,13 +68,16 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 .guide details{border-bottom:1px solid var(--line);padding:15px 0}.guide .note{margin-top:24px}
 .blank{text-align:center;padding:55px 22px;display:grid;justify-items:center;gap:18px}.blank svg{color:var(--green)}
 .toast,.working{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;color:white;background:#333d4b;max-width:min(95%,600px);width:max-content;padding:16px 23px;border-radius:16px}
-.toast button{color:inherit;display:flex;align-items:center}.alert{background:#d22030}.working{bottom:auto;top:20px}
+.toast button{color:inherit;display:flex;align-items:center}.alert{background:#d22030}
+.working{bottom:auto;top:var(--header-clearance);pointer-events:none}
 @media(max-width:900px){
  .badge{display:none}.bar{gap:10px}
 }
 @media(max-width:740px){
  .bar{height:66px;gap:9px}.brand{font-size:1.25rem}.brand img{width:32px;height:32px}.personal{margin-left:auto;padding:8px 10px}.hamburger{display:flex;width:40px;height:44px;justify-content:center}
- nav{display:none}nav.shown{display:flex;flex-direction:column;align-items:stretch;position:absolute;background:white;top:100%;right:0;left:0;padding:12px 6% 20px;border-bottom:1px solid var(--line);gap:5px}
+ html{--header-clearance:72px}
+ nav{display:none}nav.shown{max-height:calc(100dvh - var(--header-clearance) - var(--dock-height,0px));overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;align-items:stretch;position:absolute;background:white;top:100%;right:0;left:0;padding:12px 6% 20px;border-bottom:1px solid var(--line);gap:5px}
+ nav.shown a{flex:none}
  main{padding:16px 0 48px}
  h2{font-size:1.25rem}h1{font-size:1.625rem}
  .pair{grid-template-columns:1fr}
@@ -103,9 +107,9 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 .copy-link .btn{flex-shrink:0;padding:10px 13px}.copy-link input[readonly]{font-size:.875rem}
 .kakao-config .field{margin-top:15px}.kakao-config p{font-size:.9375rem}
 .cheer{padding:16px 18px;border-radius:12px;background:#fff9e7}.cheer b{color:var(--warn);font-size:.9375rem;gap:7px}.cheer p{margin-top:6px;color:var(--warn)}
-.night{background:#102547;border-radius:16px;display:flex;color:white;align-items:center;justify-content:space-between;overflow:hidden}
+.night{background:#0b2047;border-radius:16px;display:flex;color:white;align-items:center;justify-content:space-between;overflow:hidden}
 .night div{padding:20px 0 20px 6%}.night h2{font-size:clamp(1.38rem,4.4vw,2rem);}.night p{margin-top:6px;color:var(--gold);font-size:.9375rem;font-weight:500}
-.night img{width:55%;mask-image:linear-gradient(90deg,transparent,#000 25%);align-self:flex-end}
+.night img{width:46%;max-width:320px;height:auto;margin-right:3%;mask-image:linear-gradient(90deg,transparent,#000 3%)}
 .taxi select{width:100%}.steps{counter-reset:step}.steps>div:not(.note){position:relative;padding-left:42px}
 .steps>div:not(.note):before{counter-increment:step;content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;border-radius:50%;width:29px;height:29px;background:var(--mint);color:var(--green);font-weight:700}
 .steps>div:has(+div:not(.note))::after{content:"";position:absolute;left:13px;top:33px;bottom:-15px;width:3px;background:#d1d6db}
@@ -121,7 +125,7 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
  .tabs{grid-template-columns:repeat(3,1fr)}.tabs button{font-size:.875rem;padding-inline:4px}
 }
 @media(max-width:520px){
- .night img{width:54%;min-height:135px;object-fit:cover;object-position:60% bottom}.night div{padding-left:5%}.night p{font-size:.875rem}
+ .night img{width:54%;margin-right:0}.night div{padding-left:5%}.night p{font-size:.875rem}
  .share-modal{padding:19px}.copy-link .btn{min-height:48px;font-size:.875rem}.boarding{padding:16px}.boarding .team{font-size:.9375rem}.team strong{font-size:1.0625rem}.seats span{width:30px;height:34px}
 }
 /* 학교 이메일 사전 인증 */
@@ -205,7 +209,6 @@ p .link,.note .link{text-decoration:underline;text-underline-offset:3px}
 /* Phones: sections run edge to edge, separated by the grey page */
 @media(max-width:740px){
  main.wrap{--gut:20px;width:100%;padding-inline:var(--gut)}
- header{border-bottom:0}
  .bar,footer .wrap{width:calc(100% - 40px)}
  main.wrap:has(.heading){padding-top:0}
  main :is(.box,.heading,.account-summary,.account-tabs,.op-event,.st-list,.dd-list,.night,.stack>.mail-entry){margin-inline:calc(-1*var(--gut));border-radius:0}

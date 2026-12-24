@@ -24,9 +24,12 @@ async function page(head:boolean){
 <link rel="icon" href="/favicon.svg">
 <style nonce="${nonce}">
 *{box-sizing:border-box}
+html{scroll-padding-top:74px}
 body{margin:0;background:#f2f4f6;color:#191f28;font:16px/1.6 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;letter-spacing:-.02em;word-break:keep-all;overflow-wrap:anywhere}
 main{width:min(92%,460px);margin:clamp(30px,11vh,112px) auto 32px}
-header a{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:750;color:inherit;padding:0 4px 18px}
+header{position:sticky;top:0;z-index:1;background:#f2f4f6;display:flex;align-items:center;justify-content:space-between;padding:8px 4px 14px}
+header a{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:750;color:inherit}
+header .emergency-call{justify-content:center;gap:5px;min-width:44px;height:44px;padding:0 12px;border-radius:12px;background:#fdecee;color:#d22030;font-size:16px;font-weight:700}
 section{padding:clamp(22px,6vw,36px);background:white;border-radius:24px;box-shadow:0 6px 28px #17365a08}
 .intro{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 strong{font-size:14px;font-weight:700;color:#155dbb;background:#e8f3ff;padding:4px 10px;border-radius:8px}
@@ -47,7 +50,7 @@ small{display:block;text-align:center;color:#59677a;font-size:14px;margin:18px 0
 [hidden],#error:empty,#login[hidden]{display:none}
 @media(max-height:660px){main{margin-top:18px}}
 </style></head><body><main>
-<header><a href="/"><img width="36" height="36" alt="" src="/syu.png">삼육동행</a></header>
+<header><a href="/"><img width="36" height="36" alt="" src="/syu.png">삼육동행</a><a class="emergency-call" href="tel:112" aria-label="112 긴급 전화 걸기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>112</a></header>
 <section aria-labelledby="title">
 <div class="intro"><strong id="badge">계정 확인</strong><img width="76" height="76" alt="" src="/suya.png"></div>
 <div role="status" aria-live="polite" aria-atomic="true"><h1 id="title">이메일 확인 준비 중</h1><p id="message">잠시만 기다려 주세요.</p></div>

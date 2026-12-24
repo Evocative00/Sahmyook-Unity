@@ -1,0 +1,5 @@
+.emergency-call{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:5px;min-width:44px;height:44px;padding:0 12px;border-radius:12px;background:#fdecee;color:var(--red);font-size:1rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.emergency-call svg{width:18px;height:18px;stroke-width:2.2}
+.emergency-call:active{background:#fbd9dd}
+.emergency-call:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media(max-width:740px){.emergency-call{padding:0 10px}}
