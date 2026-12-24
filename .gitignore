@@ -48,6 +48,7 @@ tmp/
 !/public/suya.png
 !/public/suho.png
 !/public/syu.png
+!/public/taxi-station.webp
 # Dependencies, build directories and generated OCR models
 node_modules/
 dist/

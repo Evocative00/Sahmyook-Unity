@@ -42,6 +42,7 @@ async function exercise(configured) {
     const html = await (await request('/admin', headers)).text()
     assert.equal(html.includes('data-owner-login="true"'), !signedIn)
     assert.equal(html.includes('data-owner-console="true"'), signedIn)
+    assert.doesNotMatch(html, /href="tel:112"/, '운영자 화면에는 긴급 전화 링크를 표시하지 않음')
     assert(!html.includes(key) && !html.includes(digest(key)))
   }
   async function deniedLogin(headers, value, status) {
@@ -57,6 +58,9 @@ async function exercise(configured) {
         if (sql.trim()) await db.prepare(sql.trim()).run()
       }
     }
+    const home = await mf.dispatchFetch(origin + '/')
+    assert.equal(home.status, 200)
+    assert.doesNotMatch(await home.text(), /href="tel:112"/, '홈 상단에는 긴급 전화 링크를 표시하지 않음')
     await adminPage({}, false)
     assert.equal((await api(consoleView)).admin, false)
     const revoke = { action: 'revoke', code: hex(6).toUpperCase() }

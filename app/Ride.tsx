@@ -2,6 +2,7 @@
 import {useEffect,useState,useCallback,useRef, type ReactNode} from 'react';
 import {LogOut,CarTaxiFront,ChevronRight,Ticket,UserRound,Check,Menu,X,RefreshCw,ShieldCheck,House,Heart,Info,Route,LogIn,GraduationCap} from 'lucide-react';
 import {FundingBoard} from './FundingBoard'
+import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
 import {hasLiveActivity,refreshDelay,refreshGate} from './refresh-policy'
@@ -177,11 +178,16 @@ function Payment({r,run}:{r:RecordView,run:Run}){
  return <div className="bank"><span>받는 분　{pay.bank} · {pay.holder}</span><b>{pay.account}</b><button className="link" onClick={()=>setPay(undefined)}>계좌 숨기기</button></div>
 }
 type RecordFocus=Pick<RideNotice,'ref'|'role'|'amount'>&{kind:RideNotice['kind']|'submitted'}
-function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
+function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onTaxiVisible:(visible:boolean)=>void}){
  const signed=d.mail.verified,trip=d.taxi.current,settled=d.taxi.settlement
  const hasData=!!(d.inbox.length||d.mine.length||d.giving.length||d.disputes?.length||trip||settled)
  const initial=(alumniAccount(d)&&!d.mine.length)||d.giving.some(r=>active.includes(r.state))?'sponsor':trip?'taxi':d.mine.length?'apply':settled?'taxi':d.giving.length?'sponsor':'apply'
  const [tab,choose]=useState(initial)
+ const taxiVisible=!!(trip||settled)&&(!signed||tab==='taxi')
+ useEffect(()=>{
+  onTaxiVisible(taxiVisible)
+  return ()=>onTaxiVisible(false)
+ },[taxiVisible,onTaxiVisible])
  const target=focus?.role==='student'&&(!focus.ref.startsWith('P')||['expired','released','resolved'].includes(focus.kind))?'apply':'sponsor'
  useEffect(()=>{
   if(!focus)return
@@ -247,6 +253,26 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  const ownerConsole=consolePage&&logout==='/owner'
  const [d,set]=useState(empty), [page,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
  const [focus,setFocus]=useState<RecordFocus>()
+ const [historyTaxi,setHistoryTaxi]=useState(false)
+ const menuButton=useRef<HTMLButtonElement>(null)
+ const menuPanel=useRef<HTMLElement>(null)
+ useEffect(()=>{
+  if(!menu)return
+  const outside=(e:Event)=>{
+   if(e.target instanceof Node&&!menuButton.current?.contains(e.target)&&!menuPanel.current?.contains(e.target))toggle(false)
+  }
+  const escape=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'){toggle(false);menuButton.current?.focus()}
+  }
+  document.addEventListener('pointerdown',outside)
+  document.addEventListener('focusin',outside)
+  document.addEventListener('keydown',escape)
+  return ()=>{
+   document.removeEventListener('pointerdown',outside)
+   document.removeEventListener('focusin',outside)
+   document.removeEventListener('keydown',escape)
+  }
+ },[menu])
  const [draft,saveDraft]=useState<FareDraft>()
  const returnToForm=useRef(false)
  const [offset,setOffset]=useState(0)
@@ -411,20 +437,26 @@ export default function Ride({consolePage=false,logout}:{consolePage?:boolean,lo
  const inProgress=!!d.taxi.current||[...d.mine,...d.giving].some(r=>active.includes(r.state)||r.parts?.some(p=>active.includes(p.state)))
  const guest=hasGuestRecords(d)
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
+ const pinCall=!consolePage&&((page==='taxi'&&!studentsOnly)||(page==='me'&&historyTaxi))
+ const menuCall=!consolePage&&!pinCall&&page!=='login'&&page!=='verify'
+ const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
  return <>
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
- <nav className={menu?'shown':''}>{nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)}</nav>
+ <nav aria-label="주요 메뉴">{navLinks}</nav>
  {!consolePage&&!loading&&!d.mail.verified&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
  {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={n=>{setFocus({...n});toggle(false);jump('me')}}/>}
  {ownerConsole?<button className="personal" type="button" disabled={busy} onClick={signOutOwner} aria-label="운영자 로그아웃"><LogOut aria-hidden="true"/>로그아웃</button>:!consolePage&&(d.mail.verified||guest)&&<a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>{guest?'비회원 내역':'마이페이지'}{inProgress&&<i/>}</a>}
- <button className="hamburger" aria-label="메뉴" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button></div></header>
+ {pinCall&&<EmergencyCall/>}
+ <button ref={menuButton} className={menuCall?'hamburger all-menu':'hamburger'} type="button" aria-label="전체 메뉴" aria-expanded={menu} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button>
+ {menu&&<nav ref={menuPanel} className="shown" aria-label="전체 메뉴">{navLinks}{menuCall&&<EmergencyCall inMenu/>}</nav>}
+ </div></header>
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
  {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');sync()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
- <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?<div className="stack"><DonateForm {...props}/><FundingBoard data={d}/></div>:page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus}/></ServerOffset.Provider>}</fieldset>
+ <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft}/>:page==='give'?<div className="stack"><DonateForm {...props}/><FundingBoard data={d}/></div>:page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus} onTaxiVisible={setHistoryTaxi}/></ServerOffset.Provider>}</fieldset>
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
  <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p>{d.config.contact&&<p>운영 문의　{d.config.contact}</p>}<p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><a href="/#guide">이용 및 개인정보 안내</a>{consolePage&&d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>

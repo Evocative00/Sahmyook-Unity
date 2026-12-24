@@ -27,7 +27,6 @@ nav.mobile-nav{display:none}
  .mobile-nav+main{padding-top:0;padding-bottom:31px}
  .mobile-nav+main .toast{bottom:calc(var(--dock-height) + 10px);padding:9px 10px 9px 15px;font-size:.9375rem;gap:6px}
  .mobile-nav+main .toast button{min-width:44px;min-height:44px;justify-content:center}
- .mobile-nav+main .working{top:8px}
  .mobile-nav+main :is(input:not([type=checkbox]),textarea,select){font-size:max(16px,1rem)}
  .mobile-nav+main :is(summary,.agree){min-height:44px}
  .mobile-nav+main .agree{gap:10px;line-height:1.55}
