@@ -182,7 +182,6 @@ function AlumniForm({run,busy,wait}:{run:Run;busy:boolean;wait:(value:boolean)=>
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=new FormData(e.currentTarget)
-  const number=String(form.get('number')||'')
   if(busy||!image||!form.has('consent'))return
   wait(true);say('졸업 증빙 사진을 확인하고 있습니다.')
   try{
@@ -190,24 +189,23 @@ function AlumniForm({run,busy,wait}:{run:Run;busy:boolean;wait:(value:boolean)=>
    try{
     const text=(await (await import('./receipt-reader')).readText(image)).replace(/\s/g,'')
     if(/주민등록번호|\d{6}-?[1-8]\d{6}|휴대전화|계좌번호/.test(text)){say('민감한 항목이 보입니다. 가리거나 잘라 다시 선택하세요.');setImage('');return}
-    const school=text.includes(number)&&/삼육대|SAHMYOOK/i.test(text)
-    hint=/졸업예정|졸업유예|재학|휴학|제적|수료/.test(text)?'status':school&&/졸업|학위/.test(text)?'match':'manual'
+    if(/졸업예정|졸업유예|재학|휴학|제적|수료/.test(text))hint='status'
    }catch{ /* The reviewer checks the submitted photo if recognition fails. */ }
-   await run('enroll',{number,image,hint,kind:'alumni',consent:true},'졸업 증빙을 제출했습니다. 운영자 검토를 기다려 주세요.')
+   await run('enroll',{image,hint,kind:'alumni',consent:true},'졸업 증빙을 제출했습니다. 운영자 검토를 기다려 주세요.')
    say('')
   }finally{wait(false)}
  }
  return <form className="stack" method="post" onSubmit={submit} aria-busy={busy}>
   <h2>졸업 증빙 제출</h2>
-  <Note>삼육대학교 졸업증명서나 학위증에서 학교명·졸업 사실·학번 또는 학위번호만 남기세요. 사진과 이름, 생년월일, 주민번호, 주소, 연락처, QR코드는 미리 가려 주세요. 동문으로 인증되면 이 계정으로는 교통비 신청과 택시 동행을 이용할 수 없어요.</Note>
-  <Field label="학번 또는 학위번호"><input name="number" pattern="[0-9]{6,14}" autoComplete="off" inputMode="numeric" maxLength={14} required placeholder="증빙에 표시된 숫자만 입력"/></Field>
+  <Note>삼육대학교 졸업증명서나 학위증 한 장을 올려 주세요. 학교명과 졸업 또는 학위 수여 사실이 보이면 됩니다. 학번이나 학위번호가 없어도 괜찮아요.</Note>
+  <p className="small">이름, 얼굴 사진, 생년월일, 학번, 학위번호, 주민등록번호, 주소, 연락처와 QR코드는 미리 가려 주세요. 동문 인증 후에는 이 계정으로 교통비 신청과 택시 동행을 이용할 수 없어요.</p>
   <Field label="가린 증빙 사진"><span className="upload"><Upload/>사진 선택<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={async e=>{
    const f=e.target.files?.[0];e.target.value='';if(!f)return
    wait(true);say('');setImage('')
    try{setImage(await photo(f))}catch(err){say((err as Error).message)}finally{wait(false)}
   }}/></span></Field>
   {image&&<div className="preview"><img src={image} alt="제출할 졸업 증빙"/><button type="button" disabled={busy} onClick={()=>setImage('')}>삭제</button></div>}
-  <Agree>중복 확인을 위한 번호 처리와 운영자 확인용 사진 제출에 동의합니다. 사진은 검토 뒤 삭제하고, 번호를 변환한 값과 확인 결과는 마감 정리 때 삭제합니다. 동의하지 않아도 인증 없이 후원할 수 있습니다.</Agree>
+  <Agree key={image?'selected':'empty'}>운영자가 졸업 사실을 확인하고 같은 사진의 중복 사용을 확인하는 데 동의합니다. 사진은 검토 후 삭제하고, 사진의 중복 확인용 변환값과 인증 결과는 마감 정리 때 삭제합니다. 동의하지 않아도 후원할 수 있습니다.</Agree>
   {message&&<p role="status">{message}</p>}
   <button className="btn main" disabled={!image||busy}>{busy?'처리 중…':'동문 인증 요청'}</button>
  </form>
@@ -264,17 +262,17 @@ export function EnrollmentReview({data,run}:Props){
    <div className="row"><b>{r.id} <span className="tag">{alumni?'동문':suwings?'수윙스':'이전 증빙'}</span></b><span className="small">{time(r.updated)}</span></div>
    {r.state==='pending'?<>
     {suwings&&r.reason&&<p className="suwings-review-reason">자동 판독 보류 사유 · <strong>{reasonLabels[r.reason]}</strong></p>}
-    {alumni?<Note>{r.hint==='match'?'기기 판독에서 학교·번호·졸업 문구가 일치했습니다.':r.hint==='status'?'졸업 외 학적 문구가 감지됐습니다.':'직접 판독이 필요합니다.'} 삼육대학교 졸업 사실을 직접 확인하고, 사진에 표시된 학번이나 학위번호를 입력해 대조하세요. 졸업예정과 수료는 승인하지 마세요.</Note>:suwings?<Note>자동으로 읽기 어려운 수윙스 화면입니다. ‘학번’ 10자리와 ‘학적상태’의 값이 정확히 ‘재학’인지 확인하세요. ‘학적변동상태’나 다른 항목으로 승인할 수 없습니다. 불분명하거나 재학이 아니면 재제출을 요청하세요.</Note>:
+    {alumni?<Note>{r.hint==='status'&&'졸업 외 학적 문구가 감지됐습니다. '}삼육대학교 졸업 또는 학위 수여 사실을 확인한 뒤 승인하세요. 졸업예정과 수료는 승인할 수 없습니다.</Note>:suwings?<Note>자동으로 읽기 어려운 수윙스 화면입니다. ‘학번’ 10자리와 ‘학적상태’의 값이 정확히 ‘재학’인지 확인하세요. ‘학적변동상태’나 다른 항목으로 승인할 수 없습니다. 불분명하거나 재학이 아니면 재제출을 요청하세요.</Note>:
      <Note>이전 인증 방식으로 접수한 증빙입니다. 수윙스 학적 화면으로 재제출을 요청하세요.</Note>}
-    {(suwings||alumni)&&<div className={alumni?'proofs':'suwings-crop'}><a href={'/api?evidence='+r.id} target="_blank" rel="noreferrer"><img src={'/api?evidence='+r.id} alt={alumni?'졸업 증빙':'수윙스 학번과 학적상태'} loading="lazy"/></a></div>}
-    {alumni&&<form className="stack" method="post" onSubmit={e=>{
-     e.preventDefault()
-     const f=new FormData(e.currentTarget)
-     if(confirm('졸업 사실을 확인했나요? 검토가 끝나면 사진을 삭제합니다.'))run('enrollApprove',{id:r.id,number:f.get('number')},'동문으로 인증했습니다.')
-    }}>
-     <Field label="사진 속 학번 또는 학위번호"><input autoComplete="off" name="number" type="text" inputMode="numeric" pattern="[0-9]{6,14}" maxLength={14} required/></Field>
-     <button className="btn main">번호 대조 후 동문 승인</button>
-    </form>}
+    {(suwings||alumni)&&<div className={alumni?'proofs':'suwings-crop'}>
+     <a href={'/api?evidence='+r.id} target="_blank" rel="noreferrer">
+      <img src={'/api?evidence='+r.id} alt={alumni?'졸업 증빙':'수윙스 학번과 학적상태'} loading="lazy"/>
+      {alumni&&<span className="link">새 탭에서 크게 보기</span>}
+     </a>
+    </div>}
+    {alumni&&<button type="button" className="btn main" onClick={()=>{
+     if(confirm('삼육대학교 졸업을 확인했나요? 동문으로 승인하면 증빙 사진이 삭제됩니다.'))run('enrollApprove',{id:r.id},'동문으로 인증했습니다.')
+    }}>동문 승인</button>}
     {suwings&&<form className="stack" method="post" onSubmit={e=>{
      e.preventDefault()
      const f=new FormData(e.currentTarget)

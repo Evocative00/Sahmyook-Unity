@@ -18,7 +18,7 @@ import {onPaymentStop,stopPayment} from './payment-visibility'
 import {eligibility,type FareDraft} from './application-flow'
 import './mobile.css'
 import './home.css'
-import {alumniAccount,enrollmentFormat,phases,type Phase,empty,states,showCode,won,privacy, type Config,type RideNotice,type Dashboard,type RecordView} from './data';
+import {alumniAccount,alumniGuide,enrollmentFormat,phases,type Phase,empty,states,showCode,won,privacy, type Config,type RideNotice,type Dashboard,type RecordView} from './data';
 import {Administration} from './Administration';
 import {Taxi,MyTaxi} from './Taxi'
 import {Share} from './Share'
@@ -113,7 +113,7 @@ function Guide({c}:{c:Config}){
  ['재학 인증은 어떻게 하나요?','@syuin.ac.kr 학교 메일로 가입하세요. 메일로 받은 6자리 번호를 가입 화면에 입력하세요. 링크 방식이라면 메일의 링크를 열어 인증한 뒤 삼육동행으로 돌아오세요. 휴대폰이나 PC에서 수윙스(SU-WINGs) 학적정보조회 → 학적기본 화면을 캡처하세요. 학번 10자리와 학적상태 두 칸이 잘 보이는지 확인해 제출하세요. 학적상태가 정확히 ‘재학’이면 자동 승인됩니다. 학적변동상태는 사용하지 않아요. 글자를 읽기 어려울 때만 운영자가 검토해요.'],
  ['후원하는 사람도 인증해야 하나요?','후원은 가입이나 재학 인증 없이 참여할 수 있어요. 비회원 후원 내역은 이 브라우저에 저장된 개인 조회키로 확인하세요. 교통비를 지원받으려면 재학 인증이 필요해요.'],
  ['택시 동행은 어떻게 참여하나요?','재학 인증 후 방향과 세부 지역을 고르거나 역 이름으로 찾고 한국 시간 기준 모집 일정을 확인하세요. 도착지와 시간을 선택하면 같은 회차의 학생 2~4명이 한 조로 연결됩니다. 안내소에서 조와 일행을 확인하고 모두가 동의하면 함께 이동하세요. 동행은 선택이며, 택시 호출이나 교통비 신청은 따로 하셔야 해요.'],
- ['졸업한 동문도 인증할 수 있나요?','회원가입에서 동문을 선택하고 학교 메일이나 개인 메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 내면 운영자가 확인합니다. 인증된 동문이 로그인하고 후원하면 연결된 학생에게 동문 인증 표시가 보입니다. 인증하지 않아도 후원할 수 있습니다. 동문 계정으로는 교통비 신청과 택시 동행을 이용할 수 없습니다.'],
+ ['졸업한 동문도 인증할 수 있나요?','회원가입에서 동문을 선택하고 학교 메일이나 개인 메일로 가입하세요. '+alumniGuide+' 인증 후 로그인하고 후원하면 연결된 학생에게 동문 인증 표시가 보입니다. 인증하지 않아도 후원할 수 있습니다. 동문 계정으로는 교통비 신청과 택시 동행을 이용할 수 없습니다.'],
  ['여러 명이 함께 후원할 수 있나요?','분할 후원을 선택하면 남은 교통비 중 입력한 한도까지 한 건에 배정됩니다. 학생은 후원자마다 계좌 제공에 동의하고 실제 입금된 금액을 각각 확인합니다. 미입금 신고가 접수된 신청은 해결될 때까지 새 후원을 연결하지 않습니다.'],
  ['학생이 언제까지 동의해야 하나요?','새 연결은 '+c.responseMinutes+'분 안에 동의해 주세요. 내역에 표시된 마감 시각을 기준으로 미동의 금액만 다시 후원 대기로 돌아갑니다. 기존 신청 순서는 유지되며 후원자는 다시 연결을 요청할 수 있어요. 계좌를 제공한 건은 자동으로 해제되지 않습니다.'],
  ['후원 알림은 어디서 받나요?','참여 후 상단 종 아이콘을 누르면 신청 검토 결과와 후원 진행 상황을 볼 수 있어요. 마감 전 5분 안에 접속하면 동의 임박 알림이 표시됩니다. 브라우저 알림을 직접 켜면 해당 탭을 열어 둔 동안 새 소식을 알려 드려요.'],

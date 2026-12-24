@@ -3,11 +3,12 @@ const { Miniflare, Response: Resp } = require('miniflare'), assert = require('no
 // No customer credentials are read. The outbound handler below intercepts every fetch.
 const root = path.resolve("dist/server"), cfg = require('../dist/server/wrangler.json'), outbox = [];
 const sessions = {}, seconds = () => Math.floor(Date.now() / 1000);
+const mailKey = 'd'.repeat(64);
 const addr = uid => (uid === 'duplicate' ? 'u1' : uid) + (['outsider', 'grad', 'grad2'].includes(uid) ? '@example.test' : '@syuin.ac.kr');
 const makeToken = (uid = 'u1', extra = {}) => 'test.' + Buffer.from(JSON.stringify({ aud: 'demo-school', iss: 'https://securetoken.google.com/demo-school', sub: uid, email: addr(uid), exp: seconds() + 3600, auth_time: seconds(), firebase: { sign_in_provider: 'password' }, ...extra })).toString('base64url') + '.signature';
 let isVerified = true;
 const mf = new Miniflare({ compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
-    d1Databases: ['DB'], r2Buckets: ['BUCKET'], bindings: { TRUST_SITES_AUTH: '1', FIREBASE_PROJECT_ID: 'demo-school', FIREBASE_WEB_KEY: ['AI', 'za', 'f'.repeat(35)].join(''), MAIL_KEY: 'd'.repeat(64), PAYMENT_KEY: 'c'.repeat(64), ADMIN_EMAIL: 'organizer@example.test' },
+    d1Databases: ['DB'], r2Buckets: ['BUCKET'], bindings: { TRUST_SITES_AUTH: '1', FIREBASE_PROJECT_ID: 'demo-school', FIREBASE_WEB_KEY: ['AI', 'za', 'f'.repeat(35)].join(''), MAIL_KEY: mailKey, PAYMENT_KEY: 'c'.repeat(64), ADMIN_EMAIL: 'organizer@example.test' },
     modulesRoot: root, modules: ['index.js', ...fs.readdirSync(root, { recursive: true }).filter(x => x !== 'index.js' && x.endsWith('.js'))].map(file => ({ type: 'ESModule', path: path.join(root, file) })),
     outboundService: async (r) => {
         const u = new URL(r.url);
@@ -182,6 +183,8 @@ const admin = 'organizer';
     assert.match((await send('stu','enroll',{ ...clear, format: 'obsolete' },400)).error,/새로고침/);
     assert.equal((await (await mf.getR2Bucket('BUCKET')).list({prefix:'enrollment/'})).objects.length,0);
     await send('stu', 'enroll', { ...clear, consent: false }, 400);
+    for (const number of [undefined, '20239876', '20239876540'])
+        await send('stu', 'enroll', { ...clear, number }, 400);
     await send('stu', 'enroll', { ...clear, number: '2023987655' }, 400);
     await send('stu', 'enroll', { ...clear, image: fakePhoto }, 400);
     await send('stu', 'enroll', { ...clear, suwings: 'invalid' }, 400);
@@ -209,6 +212,8 @@ const admin = 'organizer';
     const markEligible = enabled => db.prepare('UPDATE enrollments SET hint=? WHERE id=?')
         .bind(enabled ? 'suwings' : 'legacy', id).run();
     await send('stu', 'enrollApprove', review, 403);
+    await send(admin, 'enrollApprove', { id }, 400);
+    await send(admin, 'enrollApprove', { id, academicStatus: '재학' }, 400);
     await send(admin, 'enrollApprove', { ...review, number: '1234567' }, 400);
     await send(admin, 'enrollApprove', { ...review, number: '2023987655' }, 400);
     for (const academicStatus of [undefined, '휴학', '졸업', '재학중'])
@@ -269,7 +274,10 @@ const admin = 'organizer';
     }
     async function checkAlumni() {
         const personal = uid => ({ ...auth(uid), kind: 'alumni' });
-        const diploma = { number: '20150001', image: jpeg(61), consent: true, hint: 'match', kind: 'alumni' };
+        const diploma = { image: jpeg(61), consent: true, kind: 'alumni' };
+        const hmac = value => require('node:crypto').createHmac('sha256', mailKey).update(value).digest('hex');
+        const documentKey = image => 'document:' + hmac(Buffer.from(image.split(',')[1], 'base64'));
+        const storedKey = id => db.prepare('SELECT numberKey FROM enrollments WHERE id=?').bind(id).first('numberKey');
         const queue = async () => (await org()).enrollment.queue.filter(r => r.state === 'pending');
         // A personal address needs the alumni path. School membership comes from the address, not the client.
         await send('grad', 'mailConfirm', auth('grad'), 403);
@@ -284,6 +292,9 @@ const admin = 'organizer';
         await send('grad', 'enroll', { ...capture, kind: 'student' }, 403);
         await send('grad', 'enroll', capture, 403);
         await send('grad', 'enroll', { ...diploma, kind: 'owner' }, 400);
+        await send('stranger', 'enroll', diploma, 403);
+        for (const invalid of [{ consent: false }, { consent: undefined }, { image: undefined }, { image: 'data:image/jpeg;base64,AAAA' }])
+            await send('grad', 'enroll', { ...diploma, ...invalid }, 400);
         await send('fresh', 'enroll', diploma, 409);
         assert.equal((await send('fresh')).enrollment.state, 'approved');
         assert.equal((await queue()).length, 0);
@@ -292,28 +303,53 @@ const admin = 'organizer';
         const [row] = await queue();
         assert.equal(row.kind, 'alumni');
         assert.equal(row.reason, undefined);
-        await send('grad', 'enrollApprove', { id: row.id, number: diploma.number }, 403);
-        await send(admin, 'enrollApprove', { id: row.id, number: '20150002' }, 400);
-        await send(admin, 'enrollApprove', { id: row.id, number: diploma.number });
+        assert.equal(row.hint, 'manual');
+        assert.equal(row.numberKey, undefined);
+        assert.equal(row.number, undefined);
+        assert.equal(await storedKey(row.id), documentKey(diploma.image));
+        const waiting = (await send('grad')).enrollment;
+        assert.equal(waiting.state, 'pending');
+        checkMemberPrivacy(waiting);
+        assert.equal(waiting.numberKey, undefined);
+        await send('grad', 'enroll', diploma, 409);
+        assert.equal(await evidence('grad', row.id), 403);
+        assert.equal(await evidence(admin, row.id), 200);
+        await send('grad', 'enrollApprove', { id: row.id }, 403);
+        await send('grad', 'enrollReject', { id: row.id, note: '재제출' }, 403);
+        await send(admin, 'enrollApprove', { id: row.id });
+        assert.equal(await evidence(admin, row.id), 404);
+        assert.equal(await storedKey(row.id), documentKey(diploma.image));
+        await send(admin, 'enrollApprove', { id: row.id }, 409);
+        await send('grad', 'enroll', { ...diploma, image: jpeg(60) }, 409);
         const graduate = await send('grad');
         assert.equal(graduate.enrollment.state, 'alumni');
         assert(!graduate.taxi.verified);
         // Alumni never gain student benefits. Old field codes are tested below.
         await send('grad', 'apply', { ...bill, photos: [jpeg(62)] }, 403);
-        // One diploma verifies one account.
+        // Older clients may still send a number or a positive OCR hint. Neither
+        // can bypass manual review or make a duplicate JPEG unique.
         await send('grad2', 'mailConfirm', personal('grad2'));
         await send('grad2', 'apply', { ...bill, photos: [jpeg(63)] }, 403);
-        await send('grad2', 'enroll', diploma);
+        await send('grad2', 'enroll', { ...diploma, number: '20150001', hint: 'match', approved: true });
         const [copy] = await queue();
-        await send(admin, 'enrollApprove', { id: copy.id, number: diploma.number }, 409);
-        await send(admin, 'enrollReject', { id: copy.id, note: '이미 인증된 번호입니다' });
+        assert.equal(copy.hint, 'manual');
+        assert.equal(await storedKey(copy.id), await storedKey(row.id));
+        await send(admin, 'enrollApprove', { id: copy.id }, 409);
+        assert.equal(await evidence(admin, copy.id), 200);
+        await send(admin, 'enrollReject', { id: copy.id }, 400);
+        const duplicateNote = '이미 인증된 증빙 사진입니다';
+        await send(admin, 'enrollReject', { id: copy.id, note: duplicateNote });
         assert.equal((await send('grad2')).enrollment.state, 'rejected');
+        assert.equal((await send('grad2')).enrollment.note, duplicateNote);
+        assert.equal(await evidence(admin, copy.id), 404);
         // A graduate who still has a school mailbox may choose the alumni path.
         await send('oldboy', 'mailConfirm', { ...auth('u9'), kind: 'alumni' });
         assert.equal((await send('oldboy')).mail.school, true);
-        await send('oldboy', 'enroll', { ...diploma, number: '20160001' });
+        await send('oldboy', 'enroll', { ...diploma, image: jpeg(65), hint: 'status', number: 'obsolete' });
         const [school] = await queue();
-        await send(admin, 'enrollApprove', { id: school.id, number: '20160001' });
+        assert.equal(school.hint, 'status');
+        assert.equal(await storedKey(school.id), documentKey(jpeg(65)));
+        await send(admin, 'enrollApprove', { id: school.id });
         assert.equal((await send('oldboy')).enrollment.state, 'alumni');
         await send('oldboy', 'apply', { ...bill, photos: [jpeg(64)] }, 403);
         await send('oldboy', 'enroll', capture, 409);
@@ -323,12 +359,42 @@ const admin = 'organizer';
         assert.equal((await send('gradPhone')).enrollment.state, 'alumni');
         // Pending diplomas are capped so open signup cannot fill the shared proof storage.
         await db.prepare("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100) INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT 'cap'||i,'cap'||i,'cap'||i,'pending','cap'||i,'','',1,'alumni' FROM n").run();
-        await send('grad2', 'enroll', { ...diploma, number: '20170001' }, 409);
+        await send('grad2', 'enroll', { ...diploma, image: jpeg(66) }, 409);
         await db.prepare("DELETE FROM enrollments WHERE id LIKE 'cap%'").run();
-        console.log('Alumni signup, diploma review, duplicate number, queue cap and student-only benefits passed');
+        // Recreate pre-upgrade pending rows with their original HMAC and hints.
+        // A duplicate old number must remain blocked even with a different photo.
+        async function legacyPending(uid, image, hint, number) {
+            await send(uid, 'enroll', { ...diploma, image });
+            const [{ id }] = await queue();
+            const key = hmac('alumni:' + number);
+            await db.prepare("UPDATE enrollments SET numberKey=?,hint=? WHERE id=? AND kind='alumni' AND state='pending'")
+                .bind(key, hint, id).run();
+            assert.equal(await storedKey(id), key);
+            assert.equal(await evidence(admin, id), 200);
+            return { id, key };
+        }
+        for (const [i, hint] of ['match', 'manual', 'status'].entries()) {
+            const uid = 'legacy-' + hint;
+            await send(uid, 'mailConfirm', personal(uid));
+            const { id, key } = await legacyPending(uid, jpeg(91 + i), hint, String(20170001 + i));
+            await send(admin, 'enrollApprove', { id });
+            assert.equal((await send(uid)).enrollment.state, 'alumni');
+            assert.equal(await storedKey(id), key);
+            assert.equal(await evidence(admin, id), 404);
+        }
+        const retry = await legacyPending('grad2', jpeg(66), 'manual', '20170001');
+        assert.notEqual(retry.id, copy.id);
+        assert(!(await send('grad2')).enrollment.note);
+        await send(admin, 'enrollApprove', { id: retry.id }, 409);
+        assert.equal(await evidence(admin, retry.id), 200);
+        await send(admin, 'enrollReject', { id: retry.id, note: '기존 인증과 중복됩니다' });
+        assert.equal(await evidence(admin, retry.id), 404);
+        assert.deepEqual(await queue(), []);
+        assert.equal((await (await mf.getR2Bucket('BUCKET')).list({ prefix: 'enrollment/' })).objects.length, 0);
+        console.log('Alumni photo review, document and legacy number duplicates, queue cap and student-only benefits passed');
     }
     await checkAlumni();
-    await checkMemberCounts({ automatic: 1, manual: 1, rejected: 2, unsubmitted: 1, alumni: 2, statusReviews: 3 });
+    await checkMemberCounts({ automatic: 1, manual: 1, rejected: 2, unsubmitted: 1, alumni: 5, statusReviews: 3 });
     for (const who of ['', 'stranger', 'fresh', 'grad', 'alt']) checkMemberPrivacy((await send(who)).enrollment);
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
     async function checkTaxiSchedule() {
@@ -404,7 +470,7 @@ const admin = 'organizer';
             await send(who, 'taxiJoin', { trip, consent: true });
             const { stamp } = await current(who);
             const student = await db.prepare('SELECT student FROM members WHERE trip=? AND stamp=?').bind(trip, stamp).first('student');
-            const diploma = { number: String(20140001 + offset + i), image: jpeg(71 + offset + i), consent: true, kind: 'alumni' };
+            const diploma = { image: jpeg(71 + offset + i), consent: true, kind: 'alumni' };
             crew[who] = { student, capture, diploma };
         }
         // Prior releases admitted riders by code before they submitted a diploma.
@@ -417,7 +483,7 @@ const admin = 'organizer';
             assert.equal(changed.meta.changes, 1);
             await send(who, 'enroll', diploma);
             const { id } = (await org()).enrollment.queue.find(r => r.state === 'pending' && r.kind === 'alumni');
-            const result = await send(admin, 'enrollApprove', { id, number: diploma.number }, settled ? 200 : 409);
+            const result = await send(admin, 'enrollApprove', { id }, settled ? 200 : 409);
             if (settled) {
                 assert.equal((await send(who)).enrollment.state, 'alumni');
             } else {
@@ -1109,7 +1175,7 @@ const admin = 'organizer';
     // Simulate a previously verified browser-only member without Firebase UID binding.
     const crypto = require('node:crypto');
     const prior = 'guest:' + crypto.createHash('sha256').update('ride:v1:' + identity('oldPhone')['x-ride-receipt']).digest('base64');
-    const fingerprintKey = crypto.hkdfSync('sha256', Buffer.from('d'.repeat(64), 'hex'), 'samyook-mail-v1', 'digest', 32);
+    const fingerprintKey = crypto.hkdfSync('sha256', Buffer.from(mailKey, 'hex'), 'samyook-mail-v1', 'digest', 32);
     const address = crypto.createHmac('sha256', fingerprintKey).update('address:' + addr('prior')).digest('base64');
     const priorCounts = (await org()).enrollment.breakdown;
     await db.prepare("INSERT INTO student_mail(student,address,code) VALUES (?,?,?)").bind(prior, address, 'mail:prior').run();
