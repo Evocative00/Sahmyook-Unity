@@ -113,7 +113,7 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 .talk{background:#fee500;color:#241f0d;min-height:50px;padding:12px 20px;border-radius:12px;flex-shrink:0}
 .share-modal{padding:25px;color:var(--ink);border:0;width:min(92vw,455px);border-radius:16px}.share-modal::backdrop{background:#191f2880}
 .share-modal .row button{display:grid;place-items:center;width:44px;height:44px}
-.share-preview{background:var(--mint);padding:15px;border-radius:12px;gap:18px}.share-preview img{width:22%}.share-preview p{color:var(--ink);font-size:.9375rem}
+.share-preview{background:var(--mint);padding:15px;border-radius:12px;gap:18px}.share-preview img{width:22%;height:auto}.share-preview p{color:var(--ink);font-size:.9375rem}
 .copy-link .btn{flex-shrink:0;padding:10px 13px}.copy-link input[readonly]{font-size:.875rem}
 .kakao-config .field{margin-top:15px}.kakao-config p{font-size:.9375rem}
 .cheer{padding:16px 18px;border-radius:12px;background:#fff9e7}.cheer b{color:var(--warn);font-size:.9375rem;gap:7px}.cheer p{margin-top:6px;color:var(--warn)}
