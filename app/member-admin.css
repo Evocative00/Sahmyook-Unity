@@ -79,6 +79,7 @@
 .mail-capacity {
   --capacity-color: var(--green);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
@@ -119,3 +120,37 @@
 .mail-capacity form p {margin: 0}
 .mail-capacity form button {justify-self: end}
 .mail-capacity form button:disabled {cursor: not-allowed}
+.mail-capacity .mail-control {padding-block: 8px; row-gap: 10px}
+.mail-control b {color: var(--ink)}
+.mail-history {margin: 0 0 8px}
+.mail-history figcaption {margin-bottom: 12px}
+.mail-history figcaption span {display: flex; align-items: center; gap: 6px}
+.mail-history figcaption i {width: 11px; height: 11px; border-radius: 2px}
+.mail-history figcaption i + i {margin-left: 8px}
+.mail-sent {background: var(--green)}
+.mail-blocked {background: repeating-linear-gradient(135deg, var(--warn) 0 3px, #ffddba 3px 5px)}
+.mail-plot {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: clamp(2px, .45vw, 6px);
+  height: 88px;
+  margin-bottom: 24px;
+  background: repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px 25%);
+}
+.mail-plot div {position: relative; display: flex; flex-direction: column; justify-content: end}
+.mail-plot i {min-height: 2px}
+.mail-plot i:first-child {border-radius: 3px 3px 0 0}
+.mail-plot span {
+  position: absolute;
+  top: calc(100% + 3px);
+  font-size: .8125rem;
+  white-space: nowrap;
+  color: var(--body);
+}
+.mail-plot > span {right: 0}
+.mail-hours {width: 100%; border-collapse: collapse; font-size: .9rem}
+.mail-hours caption {padding-block: 16px 6px; color: var(--body); text-align: left}
+.mail-hours :is(th,td) {padding-block: 5px; border-bottom: 1px solid var(--line); text-align: right}
+.mail-hours th:first-child {text-align: left}
+.mail-hours tbody th {font-weight: 500; color: var(--body)}

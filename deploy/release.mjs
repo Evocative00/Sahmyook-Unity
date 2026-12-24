@@ -40,6 +40,9 @@ const db=checkBindings(resources,{beforeUpgrade})
 const source=beforeUpgrade?inspect('9b4d7843-c0b2-4b5b-a4b6-4b27cdf52aa4'):resources
 assert.equal(checkBindings(source),db)
 const practiceId=practiceDatabase(source.bindings)
+if(live && mailBindings(resources.bindings).includes('SCHOOL_MAIL_MODE')){
+  assert(mailBindings(resources.bindings).includes('TURNSTILE_SECRET_KEY'),'학교 메일 보호 키 두 개를 먼저 연결하세요.')
+}
 const expected=homeAssets()
 const config=stageWorker({worker,url:publicUrl,name:'samyook-donghaeng-free',id:db,practiceId,
   forbidden:[db,practiceId,process.env.CLOUDFLARE_API_TOKEN,process.env.CF_API_TOKEN].filter(Boolean)})

@@ -2,7 +2,7 @@ import {env} from 'cloudflare:workers'
 import type {MailState} from './data'
 import {pilotAddresses} from './auth/deliver-mail'
 import {mailCredential} from './auth/google-mail'
-import {capacityState,saveCapacity} from './auth/limits-server'
+import {capacityState,saveCapacity,saveMailPause} from './auth/limits-server'
 import {addressId} from './auth/mail-digest'
 export {addressId}
 
@@ -92,9 +92,15 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
 }
 
 async function manage(b:Payload,cfg:Config){
- if(b.action==='mailCapacity'){
+ if(b.action==='mailCapacity'||b.action==='mailPause'){
   const p=provider(cfg)
   if(!p||!keyReady()||!schoolCodes(p.project))return response('학교 인증번호 설정을 먼저 확인하세요.',409)
+  if(b.action==='mailPause'){
+   const result=await saveMailPause(b)
+   if(result==='invalid')return response('발송 중지 설정을 확인하세요.')
+   if(result==='stale')return response('다른 창에서 설정이 변경됐어요. 새로고침하고 다시 확인해 주세요.',409)
+   return response()
+  }
   const result=await saveCapacity(b)
   if(result==='invalid')return response('발송 한도와 적용 기간을 확인하세요.')
   if(result==='stale')return response('발송 한도가 변경됐어요. 새로고침하고 다시 확인해 주세요.',409)
