@@ -25,7 +25,7 @@ nav.mobile-nav{display:none}
  .mobile-nav a:focus-visible{outline-offset:-3px}
  .mobile-nav~footer{padding-bottom:calc(var(--dock-height) + 24px)}
  .mobile-nav+main{padding-top:0;padding-bottom:31px}
- .mobile-nav+main .toast{bottom:calc(var(--dock-height) + 10px);padding:9px 10px 9px 15px;font-size:.92rem;gap:6px}
+ .mobile-nav+main .toast{bottom:calc(var(--dock-height) + 10px);padding:9px 10px 9px 15px;font-size:.9375rem;gap:6px}
  .mobile-nav+main .toast button{min-width:44px;min-height:44px;justify-content:center}
  .mobile-nav+main .working{top:8px}
  .mobile-nav+main :is(input:not([type=checkbox]),textarea,select){font-size:max(16px,1rem)}
@@ -34,7 +34,7 @@ nav.mobile-nav{display:none}
  .mobile-nav+main .agree input{height:22px;width:22px}
  .mobile-nav+main .account-tabs button{min-height:46px}
  .mobile-nav+main :is(.verify .pair,.account-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- .mobile-nav+main :is(.verify .pair,.account-actions) .btn{padding-inline:4px;font-size:.92rem}
+ .mobile-nav+main :is(.verify .pair,.account-actions) .btn{padding-inline:4px;font-size:.9375rem}
 }
 @media(max-width:740px) and (max-height:460px){
  html:has(.mobile-nav):has(:is(input,textarea,select):focus){--dock-height:0px}
@@ -43,5 +43,5 @@ nav.mobile-nav{display:none}
 @media(max-width:380px){
  .public-header .bar{gap:2px}
  .public-header .bar .signin-link{padding-inline:6px}
- .mobile-nav+main :is(.verify .pair,.account-actions) .btn{font-size:.84rem}
+ .mobile-nav+main :is(.verify .pair,.account-actions) .btn{font-size:.8125rem}
 }

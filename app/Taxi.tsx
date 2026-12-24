@@ -163,7 +163,7 @@ export function Taxi({data,run}:Props){
  }
  return <div className="stack taxi">
   {current||data.taxi.settlement?<MyTaxi data={data} run={run}/>:<>
-   <div className="night"><div><span>택시 동행 · 2~4명</span><h2>같은 역까지<br/>함께 가요</h2></div><img src="/ride-night.svg" alt=""/></div>
+   <div className="night"><div><h2>같은 역까지<br/>함께 가요</h2><p>2~4명이 한 조가 돼요</p></div><img src="/ride-night.svg" alt=""/></div>
    {!verified&&<MailLink data={data}/>}
    {!data.mail.verified&&data.mail.open&&data.mail.apiKey&&<a className="btn soft" href="#login">이미 가입했어요 · 로그인</a>}
    {visible.length?<section className="box stack">

@@ -28,7 +28,7 @@
 .donate-form .donate-amount b {
  position:absolute;
  right:2px;
- font-size:1.375rem;
+ font-size:1.5rem;
  top:50%;
  transform:translateY(-50%);
  pointer-events:none;
@@ -40,11 +40,11 @@
 }
 .donate-form .donate-presets button {
  border:1px solid transparent;
- border-radius:22px;
+ border-radius:10px;
  min-height:44px;
  color:var(--body);
  background:var(--light);
- font-size:.95rem;
+ font-size:.9375rem;
  font-weight:700;
  padding:5px 2px;
 }
@@ -57,7 +57,7 @@
 .donate-form .tabs.dual button {min-height:44px;padding:6px 2px;border-radius:10px}
 .donate-form .field {margin-top:5px;gap:6px}
 .donate-form details {padding:0}
-.donate-form summary {font-size:.94rem;min-height:44px;padding:10px 0}
+.donate-form summary {font-size:.9375rem;min-height:44px;padding:10px 0}
 .donate-form .donate-message summary {
  display:flex;
  align-items:center;
@@ -65,14 +65,14 @@
  color:var(--green);
 }
 .donate-form .donate-message summary::-webkit-details-marker {display:none}
-.donate-form .donate-message summary span {font-weight:500;color:var(--muted);font-size:.88rem}
+.donate-form .donate-message summary span {font-weight:500;color:var(--muted);font-size:.875rem}
 .donate-form .donate-message summary svg:last-child {margin-left:auto}
 .donate-form .donate-message[open] summary svg:last-child {transform:rotate(180deg)}
 .donate-form .donate-message .donate-presets {grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px}
-.donate-form .donate-message button {font-size:.88rem;font-weight:600}
+.donate-form .donate-message button {font-size:.875rem;font-weight:600}
 .donate-form .donate-message p {margin-top:6px}
 .donate-form .donate-message[open]+.donate-preview {display:none}
-.donate-form .donate-preview {margin-top:-8px;color:var(--green);font-size:.92rem}
+.donate-form .donate-preview {margin-top:-8px;color:var(--green);font-size:.9375rem}
 .donate-form .donate-notice {
  display:flex;
  align-items:flex-start;
@@ -83,17 +83,17 @@
  border-radius:12px;
 }
 .donate-form .donate-notice svg {margin-top:2px}
-.donate-form .donate-notice p {color:inherit;font-size:.91rem;line-height:1.55}
-.donate-form .agree {min-height:44px;gap:9px;font-size:.91rem}
+.donate-form .donate-notice p {color:inherit;font-size:.9375rem;line-height:1.55}
+.donate-form .agree {min-height:44px;gap:9px;font-size:.9375rem}
 .donate-form .btn {margin-top:5px;flex-wrap:wrap;gap:4px 9px;padding:13px 10px}
 @media(max-width:390px) {
  .donate-form .donate-presets {gap:5px}
- .donate-form .donate-presets button {font-size:.88rem}
+ .donate-form .donate-presets button {font-size:.875rem}
  .donate-form .donate-notice {padding:12px}
 }
 @media(max-width:360px) {
  .donate-form.box {padding:15px}
- .donate-form .tabs.dual button,.donate-form .donate-message button {font-size:.84rem}
+ .donate-form .tabs.dual button,.donate-form .donate-message button {font-size:.8125rem}
  .donate-form .donate-notice svg {display:none}
- .donate-form .btn {font-size:.94rem;padding-inline:6px}
+ .donate-form .btn {font-size:.9375rem;padding-inline:6px}
 }
