@@ -14,7 +14,7 @@ function surface(width:number,height:number){
   return ctx
 }
 
-export const wrongScreen='카카오 T 이용기록에서 택시 한 건을 눌러 ‘택시 이용 상세’ 화면을 캡처해 주세요.'
+export const wrongScreen='카카오 T 이용기록에서 택시 한 건을 눌러 ‘택시 이용 상세’ 또는 ‘Taxi Usage Details’ 화면을 캡처해 주세요.'
 export async function locateRows(file:File):Promise<Layout>{
   if(!/^image\/(png|jpeg|webp)$/.test(file.type)||!file.size||file.size>16*1024*1024)
     throw Error('16MB 이하 PNG, JPG 또는 WebP 캡처를 선택해 주세요.')

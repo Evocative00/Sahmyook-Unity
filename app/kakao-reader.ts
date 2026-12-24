@@ -1,7 +1,7 @@
 import {withLocalReader} from './receipt-reader'
 import {classifyCampus} from './kakao-campus'
 import {locateRows,cropLine,wrongScreen} from './kakao-layout'
-import {compact,payment,readDate,readTimes} from './kakao-parse'
+import {compact,conflictingPayment,matchesField,payment,readDate,readTimes,type ReceiptField,type ReceiptLanguage} from './kakao-parse'
 import {validTime,type KakaoTrip,type KakaoResult} from './kakao-rules'
 
 // Rebuild from the allowlisted fields, without any original pixels, filenames,
@@ -53,38 +53,43 @@ export async function readKakao(file:File,signal?:AbortSignal):Promise<KakaoResu
       return {text:compact(data.text),confidence:data.confidence}
     }
     const label=async(i:number,size=44)=>i>=0&&i<rows.length?(await read(i,'left',size)).text:''
-    const matches=async(i:number,name:string)=>{
-      // JPEG artifacts around the thin blue strokes can confuse one scale.
-      // Retry the crop, never loosen the meaning of a required label.
-      for(const size of [44,28,38])if(await label(i,size)===name)return true
-      return false
-    }
-    let head=-1
+    let head=-1,language:ReceiptLanguage='ko'
     for(const i of headers.slice(-4).reverse()){
-      if(await matches(i,'택시이용상세')){head=i;break}
+      for(const size of [44,28,38]){
+        const title=await label(i,size)
+        if(matchesField(title,'ko','title')){head=i;break}
+        if(matchesField(title,'en','title')){head=i;language='en';break}
+      }
+      if(head>=0)break
     }
     if(head<0)throw Error(wrongScreen)
-    if(!await matches(total,'결제금액'))throw Error('파란색 결제 금액 줄이 선명하게 나온 원본 캡처를 선택해 주세요.')
-    if(!await matches(head+1,'운행정보'))throw Error(wrongScreen)
+    const matches=async(i:number,name:ReceiptField)=>{
+      // JPEG artifacts around the thin blue strokes can confuse one scale.
+      // Retry the crop, never loosen the meaning of a required label.
+      for(const size of [44,28,38])if(matchesField(await label(i,size),language,name))return true
+      return false
+    }
+    if(!await matches(total,'total'))throw Error('파란색 결제 금액 줄이 선명하게 나온 원본 캡처를 선택해 주세요.')
+    if(!await matches(head+1,'ride'))throw Error(wrongScreen)
     const origin=head+2
-    if(!split(origin)||!await matches(origin,'출발'))throw Error(wrongScreen)
+    if(!split(origin)||!await matches(origin,'from'))throw Error(wrongScreen)
     // Long addresses may wrap. Anchor on labels, not on the row count.
-    const find=async(name:string,first:number,last:number)=>{
+    const find=async(name:ReceiptField,first:number,last:number)=>{
       for(let i=first;i<=last&&i<rows.length;i++){
         if(rows[i].left<w*.24&&await matches(i,name))return i
       }
       throw Error(wrongScreen)
     }
-    const destination=await find('도착',origin+1,origin+2)
-    const time=await find('운행시간',destination+1,destination+2)
+    const destination=await find('to',origin+1,origin+2)
+    const time=await find('time',destination+1,destination+2)
     if(!split(destination)||!split(time))throw Error(wrongScreen)
-    const taxi=await find('택시정보',time+1,Math.min(time+4,total-4))
-    const fare=await find('요금정보',taxi+2,total-2)
-    const paid=await find('결제일시',total+1,total+5)
+    const taxi=await find('taxi',time+1,Math.min(time+4,total-4))
+    const fare=await find('fare',taxi+2,total-2)
+    const paid=await find('paidAt',total+1,total+5)
     if(!split(paid))throw Error(wrongScreen)
     for(let i=fare+1;i<Math.min(rows.length,paid+3);i++){
       if(i===total||i===paid||rows[i].left>w*.35)continue
-      if(/취소|미결제|환불|실패|예상|결제대기|결제금액/.test(await label(i)))
+      if(conflictingPayment(await label(i)))
         throw Error('결제가 완료된 택시 한 건의 상세 화면을 선택해 주세요.')
     }
     const date=readDate((await read(head,'right')).text)||readDate((await read(head,'right',32)).text)

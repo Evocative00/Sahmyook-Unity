@@ -104,7 +104,8 @@ export function KakaoPractice({data,existing,run}:Props){
     </div>
     <div className="kakao-guide">
       <p>카카오 T → 내 정보 → 이용기록 → 해당 택시 선택 → <b>택시 이용 상세</b></p>
-      <p>목록 화면은 사용할 수 없어요. ‘택시 이용 상세’ 제목과 이용일, 출발·도착지, 운행 시간, 결제 금액, 결제 일시가 한 장에 보이게 캡처하세요.</p>
+      <p>영문 <b lang="en">Taxi Usage Details</b> 화면도 가능해요. 이용기록 목록은 사용할 수 없어요.</p>
+      <p>제목과 이용일, 출발·도착지, 운행 시간, 파란색 결제 금액과 결제 일시가 한 장에 보이게 캡처하세요.</p>
     </div>
     <div className="kakao-controls">
       <label className="field">연습 기준일

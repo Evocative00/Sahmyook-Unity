@@ -53,6 +53,30 @@ test('교통안내와 노원구 자료에 있는 도로명, 지번 및 공개 �
   ]) assert.notEqual(classifyCampus(input).state,'campus',input)
 })
 
+test('카카오 T 영문 주소와 삼육대 공식 영문 주소를 같은 학교로 인식한다',()=>{
+  const address='815, Hwarang-ro, Nowon-gu, Seoul'
+  for(const input of [
+    address,address.replaceAll(' ',''),'815HwarangroNowonguSeoul',
+    '８１５， HWARANG–RO， NOWON‑GU， SEOUL','815. Hwarang ro; Nowon.gu\nSeoul.',
+    '815, Hwa rang-ro, No won-gu, Seo ul','815 Hwarang-ro Nowon-gu Seoul 01795 Rep. of KOREA',
+    'Sahmyook University, '+address+', Republic of Korea','Seoul Nowon-gu Hwarang-ro 815 Sahmyook University',
+  ]) assert.deepEqual(classifyCampus(input),{state:'campus',label:'삼육대학교'},input)
+  assert.equal(classifyCampus('Sahmyook University Main Gate, '+address).label,'삼육대학교 정문')
+  assert.equal(classifyCampus(address+' (East Gate)').label,'삼육대학교 후문')
+  check('near',['Bus stop near '+address,address+' (opposite side)','Cafe, '+address])
+  check('outside',['Sahmyook University Hospital, '+address])
+})
+
+test('영문 주소에서 비슷한 번지와 도로명, 다른 지역, 빠진 주소 정보를 구분한다',()=>{
+  for(const input of [
+    '815-1, Hwarang-ro, Nowon-gu, Seoul','8150HwarangroNowonguSeoul','1815HwarangroNowonguSeoul',
+    'Seoul Nowon-gu Hwarang-ro 815-1','Seoul Nowon-gu Hwarang-ro 8150','8.15 Hwarang-ro Nowon-gu Seoul',
+    '815 Hwarang-ro 1-gil, Nowon-gu, Seoul','815 Hwarang-ro, Seongbuk-gu, Seoul',
+    '815 Hwarang-ro, Nowon-gu, Busan','815 Hwarang-ro','815 Hwarang-ro, Seoul',
+    '815 Hwarang-ro, Nowon-gu, Seoul 01796','Sahmyook University 815-1, Hwarang-ro, Nowon-gu, Seoul',
+  ]) assert.notEqual(classifyCampus(input).state,'campus',input)
+})
+
 test('학교 부근의 정류장, 상가, 불확실한 표기 및 교명 없는 건물은 검토 대상으로 둔다',()=>{
   check('near',[
     '삼육대앞','삼육대학교 입구','삼육대 정문 맞은편','삼육대 정문 건너편 택시승강장',
