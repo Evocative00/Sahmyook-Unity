@@ -183,7 +183,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    <button type="button" aria-pressed={useCode} onClick={()=>chooseDelivery(true)}>6자리 인증번호</button>
    <button type="button" aria-pressed={!useCode} onClick={()=>chooseDelivery(false)}>Firebase 링크</button>
   </div>
-  <p className="small">{useCode?resendNotice:'Google Firebase에서 이메일로 링크를 보내요. 메일의 링크를 열어 진행하세요.'}</p>
+  {(mode!=='signup'||!!token)&&<p className="small">{useCode?resendNotice:'Google Firebase에서 이메일로 링크를 보내요. 메일의 링크를 열어 진행하세요.'}</p>}
  </div>:<label className="agree mail-pilot">
   <input type="checkbox" checked={preferResend} onChange={e=>chooseDelivery(e.target.checked)}/>
   <span><strong>{pilot==='code'?'팀원용 6자리 인증번호 받기':'팀원용 테스트 메일 받기'}</strong>
@@ -264,7 +264,6 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <span id="mail-address-hint" className="muted">{typed&&!typed.includes('@')?'사용할 주소 · '+address:alumni&&pilot==='school'?'학교 메일은 아이디만 입력해도 돼요. 개인 메일은 전체 주소를 입력하면 인증 링크를 보내요.':mode==='signup'&&!alumni?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
    </Field>
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
-   {mode==='signup'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
    {mode!=='login'&&pilotChoice}
    {mode==='reset'&&useCode&&pilot==='school'&&<p className="small">가입 후 이메일 인증이나 첫 로그인을 마치지 않았다면 Firebase 링크를 선택하세요.</p>}
    <Agree key={mode+kind+(mode!=='login'&&useCode?'code':'link')}>Google Firebase의 계정 및 이메일 인증 처리{mode!=='login'&&useCode?'와 Resend의 학교 이메일 주소 및 인증번호 처리':''}에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
