@@ -94,7 +94,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
  {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'예시 영수증의 금액과 추가 확인 항목을 검토했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
- {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed})}{action('reject','반려',{},true)}</div>}
+ {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
  {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"

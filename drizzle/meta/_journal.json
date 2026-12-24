@@ -134,6 +134,13 @@
       "when": 1798118805851,
       "tag": "0018_repeat_donation",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798119948218,
+      "tag": "0019_directional_claims",
+      "breakpoints": true
     }
   ]
 }

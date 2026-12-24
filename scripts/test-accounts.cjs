@@ -554,6 +554,8 @@ const admin = 'organizer';
     await send('phone', 'apply', bill, 403);
     await markEligible(true);
     const personal = await send('stu', 'apply', bill);
+    const priorReview = (await org()).queue.find(row => row.id === personal.id);
+    assert.equal(priorReview.taxiOverlap, false);
     await send('phone', 'apply', { ...taxiReq, photos: bill.photos, scan: [] }, 409);
     const group = await send('stu', 'apply', taxiReq);
     await send('stu', 'apply', taxiReq, 409);
@@ -561,10 +563,21 @@ const admin = 'organizer';
     const q0 = (await org()).queue;
     await checkBoard();
     const pending = q0.find(x => x.id === personal.id);
+    const pendingTaxi = q0.find(x => x.id === group.id);
+    for (const request of [pending, pendingTaxi]) {
+        assert.equal(request.taxiOverlap, true);
+        assert(request.risk.some(warning => warning.includes('합승') && warning.includes('중복')));
+    }
+    // A new shared claim changed the review even though the personal revision stayed put.
+    assert.equal(pending.rev, priorReview.rev);
+    await send(admin, 'approve', { ...ref(priorReview), taxiOverlap: priorReview.taxiOverlap, riskConfirmed: true }, 409);
+    await send(admin, 'approve', { ...ref(priorReview), riskConfirmed: true }, 409);
+    await send(admin, 'approve', ref(pendingTaxi), 409);
     assert(pending.warnings.some(x => x.includes('비슷한 사진')));
     assert(pending.warnings.some(x => x.includes('예상')));
     assert(Array.isArray(pending.risk) && pending.risk.length > 0);
     assert.equal((await mine()).find(x => x.id === personal.id).risk, undefined);
+    assert.equal((await mine()).find(x => x.id === personal.id).taxiOverlap, undefined);
     await send(admin, 'approve', ref(pending), 409);
     assert.equal((await mine()).find(x => x.id === personal.id).state, 'pending');
     console.log('Team settlement after closure, no passenger or duplicate, cap, OCR flags and digest comparison passed');
@@ -572,7 +585,7 @@ const admin = 'organizer';
     await send(admin, 'approve', { ...ref(pending), riskConfirmed: true }, 403);
     await markEligible(true);
     assert.equal((await publicSummary('')).stats.waiting,0);
-    await send(admin, 'approve', { ...ref(pending), riskConfirmed: true });
+    await send(admin, 'approve', { ...ref(pending), riskConfirmed: true, taxiOverlap: pending.taxiOverlap });
     assert.equal((await publicSummary('')).stats.waiting,1);
     await send(admin, 'reject', { id: group.id, rev: 1, note: '테스트 종료' });
     await checkBoard([4000]);
@@ -1163,6 +1176,17 @@ const admin = 'organizer';
     async function checkUnresponsiveDonations() {
         const baseline = await openEvent(5), previous = [4000, 3000, 9000, 3000, fullGift];
         const student = 'missing-student', donor = 'missing-donor';
+        // An unconfirmed fare reserves its full amount, even during a dispute.
+        // Once it closes as partial, only the actual receipt counts toward the cap.
+        async function checkReturnBudget(who, used) {
+            const { cap, rev: configRev } = (await org()).config;
+            const fare = { ...bill, photos: [jpeg(97)], configRev, inbound: 0, outbound: cap };
+            await send(who, 'apply', { ...fare, inbound: 1000, outbound: 0 }, 409);
+            const { id } = await send(who, 'apply', fare);
+            const row = (await send(who)).mine.find(r => r.id === id);
+            assert.equal(row.amount, cap - used);
+            await send(who, 'cancel', ref(row));
+        }
         const claim = await approvedClaim(student, 93);
         const share = async id => (await claim()).parts.find(p => p.id === id);
         const release = row => ({ ...ref(row), confirm: true, note: '후원자 연락 후 미열람 확인' });
@@ -1281,6 +1305,7 @@ const admin = 'organizer';
         await send('another', 'match', match, 409);
         const terminal = await claim();
         assert.deepEqual([terminal.state, terminal.received, terminal.remaining], ['unconfirmed', 3000, 0]);
+        await checkReturnBudget(student, 4000);
         assert.equal((await org()).stats.total, baseline.stats.total + 3000);
         await checkBoard([], [], [...previous, 3000]);
         const check = reconcile(terminal);
@@ -1337,12 +1362,14 @@ const admin = 'organizer';
         for (const row of [await shortfall(), (await send('manual-close')).mine[0]]) {
             assert.deepEqual([row.state, row.remaining, row.parts[0].state], ['ready', 0, 'hold']);
         }
+        await checkReturnBudget('manual-close', 3000);
         await checkBoard([], [1000], [...previous, 4000]);
         await send('another', 'match', match, 409);
         const late = await answer(await findCase(small.id), 'late-donor', 'paid');
         await finish(await answer(late, 'manual-close', 'paid'), 'paid');
         const corrected = await shortfall();
         assert.deepEqual([corrected.state, corrected.received, corrected.remaining], ['partial', 1000, 0]);
+        await checkReturnBudget('manual-close', 1000);
         await send(admin, 'reconcile', reconcile(corrected));
         await send('another', 'match', match, 409);
         console.log('Manual closure preserved the shortfall after a late partial receipt');
@@ -1408,6 +1435,129 @@ const admin = 'organizer';
         console.log('Legacy direct consent, unknown disclosure history and unconfirmed archival passed');
     }
     await checkUnresponsiveDonations();
+
+    async function checkDirectionalClaims() {
+        const baseline = await openEvent(30);
+        const student = 'directions', phone = 'directions-phone', donor = 'directions-donor';
+        await verifyStudent(student);
+        await send(phone, 'mailConfirm', auth(student));
+        assert.notEqual(sessions[student], sessions[phone]);
+        const { cap, rev: configRev } = (await org()).config;
+        const fare = (photo, inbound, outbound, expectedUsed) =>
+            ({ ...bill, photos: [jpeg(photo)], inbound, outbound, expectedUsed, configRev });
+        const claim = async id => (await org()).queue.find(row => row.id === id);
+        const cancel = async id => send(phone, 'cancel', ref(await claim(id)));
+        const approve = async id => send(admin, 'approve', { ...ref(await claim(id)), riskConfirmed: true });
+        const bucket = await mf.getR2Bucket('BUCKET');
+        const proofs = async () => (await bucket.list({ prefix: 'proof/' })).objects.length;
+        const initialProofs = await proofs();
+        async function race(first, second) {
+            const results = await Promise.all([first, second].map(async (form, i) => {
+                const res = await dispatch(i ? phone : student, 'apply', form);
+                return { status: res.status, form, ...await res.json() };
+            }));
+            assert.deepEqual(results.map(row => row.status).sort(), [200, 409]);
+            assert.equal(await proofs(), initialProofs + 1);
+            return results.sort((a, b) => a.status - b.status);
+        }
+
+        for (const form of [fare(120, 0, 0), fare(120, -1, 1), fare(120, 0, 1.5), fare(120, 1, 0, -1)])
+            await send(student, 'apply', form, 400);
+        const roundTrip = fare(120, 2500, 1500);
+        const [both] = await race(roundTrip, roundTrip);
+        assert.equal((await claim(both.id)).amount, 4000);
+        for (const form of [fare(121, 2000, 0), fare(122, 0, 2000)])
+            await send(phone, 'apply', form, 409);
+        await cancel(both.id);
+        const [overlap] = await race(roundTrip, fare(121, 2000, 0));
+        await cancel(overlap.id);
+        const [sharedPhoto] = await race(fare(122, 2000, 0), fare(122, 0, 2000));
+        await cancel(sharedPhoto.id);
+
+        // Older clients omit expectedUsed. Both directions can commit in either
+        // order, preserving the actual fares and capping the second reservation.
+        const inbound = fare(123, 21000, 0), outbound = fare(124, 0, 22000);
+        const [to, from] = await Promise.all([send(student, 'apply', inbound), send(phone, 'apply', outbound)]);
+        const incoming = await claim(to.id), outgoing = await claim(from.id);
+        assert.deepEqual([incoming.inbound, incoming.outbound, outgoing.inbound, outgoing.outbound], [21000, 0, 0, 22000]);
+        assert.equal(incoming.amount + outgoing.amount, cap);
+        assert(incoming.amount === 21000 || outgoing.amount === 22000);
+        await send(admin, 'save', { ...cfg, cap: cap - 1, rev: configRev }, 409);
+        const unchanged = (await org()).config;
+        assert.deepEqual([unchanged.cap, unchanged.rev], [cap, configRev]);
+        await cancel(to.id);
+        await cancel(from.id);
+
+        // A newer client must reconfirm a changed balance before resubmitting.
+        const [winner, stale] = await race({ ...inbound, expectedUsed: 0 }, { ...outbound, expectedUsed: 0 });
+        const reserved = (await claim(winner.id)).amount;
+        assert.equal(reserved, winner.form.inbound + winner.form.outbound);
+        await send(phone, 'apply', stale.form, 409);
+        const retried = await send(phone, 'apply', { ...stale.form, expectedUsed: reserved });
+        assert.equal((await claim(retried.id)).amount, cap - reserved);
+        await cancel(winner.id);
+        await cancel(retried.id);
+        const exhausted = await send(student, 'apply', fare(125, cap + 1000, 0));
+        assert.equal((await claim(exhausted.id)).amount, cap);
+        await send(phone, 'apply', outbound, 409);
+        // A stale Worker writing the opposite direction cannot exceed the budget either.
+        const oldWorker = await db.prepare(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev)
+            SELECT 'ABCDABCDEF02',student,'mail:stale',0,1000,1000,'pending',1,1,1 FROM requests WHERE id=?`)
+            .bind(exhausted.id).run();
+        assert.equal(oldWorker.meta.changes, 0);
+        await cancel(exhausted.id);
+
+        // Different photos cannot bypass the direction lock. The winning
+        // receipt also cannot be reused for the opposite direction after cleanup.
+        const [first] = await race(fare(126, 0, 11000), fare(127, 0, 11000));
+        const reused = { ...inbound, photos: first.form.photos, scan: [] };
+        await send(phone, 'apply', reused, 409);
+        await send(student, 'apply', roundTrip, 409);
+        await approve(first.id);
+        assert.equal(await proofs(), initialProofs);
+        await send(student, 'apply', reused, 409);
+        const rejected = await send(phone, 'apply', inbound);
+        await send(admin, 'reject', { ...ref(await claim(rejected.id)), note: '영수증 재확인' });
+        await send(phone, 'apply', outbound, 409);
+        const cancelled = await send(student, 'apply', inbound);
+        await cancel(cancelled.id);
+        await send(student, 'apply', outbound, 409);
+        const second = await send(phone, 'apply', { ...inbound, expectedUsed: 11000 });
+        assert.equal((await claim(second.id)).amount, 19000);
+        const active = (await send(student)).mine.filter(row => ['ready', 'pending'].includes(row.state));
+        assert.deepEqual(active.map(row => row.id).sort(), [first.id, second.id].sort());
+        assert.equal(await proofs(), initialProofs + 1);
+
+        // A sent transfer blocks an offer to the same student across both
+        // directions. Each claim gets its own receipt and reconciliation.
+        async function transfer(id, amount) {
+            const { matchVersion } = await send(donor);
+            const gift = await send(donor, 'match', { ...match, max: cap, matchVersion });
+            const part = async () => (await claim(id)).parts.find(p => p.id === gift.id);
+            assert.equal((await part()).amount, amount);
+            await send(student, 'accept', { ...ref(await part()), ...creds });
+            await send(donor, 'send', ref(await part()));
+            return part();
+        }
+        const sent = await transfer(first.id, 11000);
+        await approve(second.id);
+        await send(donor, 'match', { ...match, matchVersion: (await send(donor)).matchVersion }, 409);
+        await send(phone, 'receive', ref(sent));
+        await send(admin, 'reconcile', reconcile(await claim(first.id)));
+        assert.equal((await claim(second.id)).reconciliation, undefined);
+        await send(student, 'receive', ref(await transfer(second.id, 19000)));
+        await send(admin, 'reconcile', reconcile(await claim(second.id)));
+        const final = await org();
+        assert.deepEqual(final.reconciliationLog.map(row => row.amount).sort(), [11000, 19000]);
+        assert.equal(final.stats.total, baseline.stats.total + cap);
+        assert.equal(final.stats.done, baseline.stats.done + 2);
+        assert.equal(await proofs(), initialProofs);
+        await send(admin, 'mailToggle', { open: false, rev: final.mail.manager.rev });
+        await send(admin, 'save', { ...cfg, rev: configRev, accepting: 0, funding: 0, stage: 'closed' });
+        await send(admin, 'archive', { confirm: '마감 후 삭제' });
+        console.log('Directional claims, concurrent devices, shared cap, receipt locks, independent payments and reconciliation passed');
+    }
+    await checkDirectionalClaims();
 
     async function checkRepeatDonations() {
         const baseline = await openEvent(30);
@@ -1598,6 +1748,28 @@ const admin = 'organizer';
         assert(restored.every(p => p.state === 'done'));
         assert.deepEqual((await org()).stats, { waiting: 1, progress: 0, done: baseline.stats.done + 9, total: baseline.stats.total + 21000 });
         console.log('Cross-device repeat offers, mixed direct/share cap, late reports, reopen and reconciliation passed');
+
+        // Both students have a paid inbound fare. Only the leader used part of
+        // their cap for the shared taxi, and either return fare merits review.
+        const { cap, rev: configRev } = (await org()).config;
+        for (const [who, used, photo] of [['repeat-a', 5400, 128], ['repeat-b', 2100, 129]]) {
+            const fare = { ...bill, photos: [jpeg(photo)], scan: [{ hash: photo.toString(16).repeat(8), flags: [] }],
+                inbound: 0, outbound: cap, expectedUsed: used, configRev };
+            await send(who, 'apply', { ...fare, inbound: 1000, outbound: 0 }, 409);
+            await send(who, 'apply', { ...fare, inbound: 1000 }, 409);
+            const { id } = await send(who, 'apply', fare);
+            const row = async () => (await org()).queue.find(r => r.id === id);
+            const pending = await row();
+            assert.equal(pending.amount, cap - used);
+            assert.equal(pending.risk.length, 1);
+            assert.match(pending.risk[0], /합승.*중복/);
+            await send(admin, 'approve', ref(pending), 409);
+            await send(admin, 'approve', { ...ref(pending), riskConfirmed: true }, 409);
+            await send(admin, 'approve', { ...ref(pending), riskConfirmed: true, taxiOverlap: pending.taxiOverlap });
+            assert((await row()).riskCheckedAt > 0);
+            await send(who, 'cancel', ref(await row()));
+        }
+        console.log('Paid direction lock, taxi leader cap, passenger overlap and explicit review passed');
     }
     await checkRepeatDonations();
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => mf.dispose());

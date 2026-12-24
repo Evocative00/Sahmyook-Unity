@@ -22,7 +22,7 @@ export function validDisputeText(text:string){
  const v=text.normalize('NFKC').trim()
  return v.length>=2&&v.length<=160&&!/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f]|@|(?:https?:|www\.|[a-z0-9-]+\.(?:com|kr|net|org|me|io|app|site|co|ly|gg|link)\b)|\d(?:[\s.()+-]*\d){6}/i.test(v)
 }
-export type RecordView = {accountOpenedAt?:number|null;paused?:boolean;risk?:string[];riskCheckedAt?:number;reconciliation?:Reconciliation;expiresAt?:number;id:string; created:number; changed:number; state:State; amount:number; rev:number; inbound?:number; outbound?:number; proof?:number; note?:string; sender?:string;verifiedCode?:boolean;byMail?:boolean;cheer?:string;alumni?:boolean;settlement?:string;warnings?:string[];received?:number;remaining?:number;parts?:RecordView[];parent?:string;fullAmount?:number}
+export type RecordView = {taxiOverlap?:boolean;accountOpenedAt?:number|null;paused?:boolean;risk?:string[];riskCheckedAt?:number;reconciliation?:Reconciliation;expiresAt?:number;id:string; created:number; changed:number; state:State; amount:number; rev:number; inbound?:number; outbound?:number; proof?:number; note?:string; sender?:string;verifiedCode?:boolean;byMail?:boolean;cheer?:string;alumni?:boolean;settlement?:string;warnings?:string[];received?:number;remaining?:number;parts?:RecordView[];parent?:string;fullAmount?:number}
 export type MailCapacityState={
  used:number;limit:number;until:number;pausedUntil:number;resetAt:number
  manualPaused:boolean;pauseRevision:number;signupUsed:number;signupLimit:number;recent:number;turnstile:boolean

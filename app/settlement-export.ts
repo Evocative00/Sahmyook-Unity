@@ -1,12 +1,12 @@
 import {states,type Dashboard} from './data'
-import {koreaStamp,statusFilters,totals,type LedgerFilter,type LedgerRow} from './ledger'
+import {claimKind,claimKinds,koreaStamp,statusFilters,totals,type LedgerFilter,type LedgerRow} from './ledger'
 import {writeWorkbook} from './excel-writer'
 
 // Explicit column allowlist. Never serialize a raw record, an operator note, or a search string.
 export function settlementWorkbook(data:Dashboard,rows:LedgerRow[],filter:LedgerFilter){
   if(!data.admin || !data.reconciliationLog)throw Error('운영자 전용입니다.')
   const s=totals(rows),ids=new Set(rows.map(row=>row.request.id))
-  const scope=[filter.kind==='taxi'?'택시':filter.kind?'개인':'전체 유형',statusFilters[filter.status],
+  const scope=[claimKinds[filter.kind as keyof typeof claimKinds]||'전체 유형',statusFilters[filter.status],
     filter.from||'처음','~',filter.to||'최근',filter.term.trim()?'번호 검색 적용':''].join(' ').trim()
   const logs=data.reconciliationLog.filter(e=>ids.has(e.id))
   return writeWorkbook([{
@@ -16,7 +16,7 @@ export function settlementWorkbook(data:Dashboard,rows:LedgerRow[],filter:Ledger
       ['조회 시각',koreaStamp(data.serverNow),'모든 시각은 한국 시각입니다. 금액 단위는 원입니다.'],
       ['조회 조건','접수일 기준',scope],
       ['신청 건수',s.count,'조회 조건에 해당하는 신청 전체입니다. 반려·취소도 포함할 수 있습니다.'],
-      ['개인 신청',rows.filter(v=>!v.request.settlement).length,'건'],
+      ['개인 신청',rows.filter(v=>!v.request.settlement).length,'편도 두 번은 2건, 왕복 일괄 신청은 1건입니다.'],
       ['택시 신청',rows.filter(v=>v.request.settlement).length,'조 대표의 신청 건수입니다.'],
       ['승인 금액',s.approved,'수령 확인액 + 연결 진행액 + 후원 대기액 + 배정 보류액 + 입금 미확인액 + 마감 잔액'],
       ['수령 확인액',s.received,'학생이 수령을 확인한 금액입니다. 진행 중인 신청의 일부 수령액도 포함합니다.'],
@@ -36,9 +36,9 @@ export function settlementWorkbook(data:Dashboard,rows:LedgerRow[],filter:Ledger
   },{
     name:'신청별 정산',
     headers:['신청 번호','유형','택시 정산 번호','접수 시각','신청 상태','신청액','승인 금액','수령 확인액','연결 진행액','후원 대기액','배정 보류액','입금 미확인액','마감 잔액','정산 대조','최종 대조 변경','신청 변경 시각'],
-    widths:[20,12,21,24,24,16,16,16,16,16,16,18,16,19,24,24],money:[5,6,7,8,9,10,11,12],
+    widths:[20,19,21,24,24,16,16,16,16,16,16,18,16,19,24,24],money:[5,6,7,8,9,10,11,12],
     rows:rows.map(({request:r,label,approved,received,active,waiting,blocked,unconfirmed,shortfall,review})=>[
-      r.id,r.settlement?'택시':'개인',r.settlement||'',koreaStamp(r.created),label,
+      r.id,claimKinds[claimKind(r)],r.settlement||'',koreaStamp(r.created),label,
       r.amount,approved,received,active,waiting,blocked,unconfirmed,shortfall,review,koreaStamp(r.reconciliation?.at||0),koreaStamp(r.changed)
     ])
   },{

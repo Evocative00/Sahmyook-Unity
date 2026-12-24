@@ -54,7 +54,9 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    <div className="pair">
     <Field label="총회 날짜"><input name="date" type="date" required={opening} value={draft.date} onChange={e=>change('date',e.target.value)}/></Field>
     <Field label="장소"><input name="place" required={opening} maxLength={100} placeholder="행사 장소" value={draft.place} onChange={e=>change('place',e.target.value)}/></Field>
-    <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/></Field>
+    <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/>
+     <span className="muted">오는 길·귀갓길·대표 택시비를 합산합니다. 이미 배정한 개인별 금액보다 낮게 설정할 수 없습니다.</span>
+    </Field>
     <Field label="후원 연결 후 학생 동의 기한 (분)">
      <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
      <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용하며 학생이 동의하기 전까지만 자동 해제됩니다.</span>
