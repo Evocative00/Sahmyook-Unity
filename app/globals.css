@@ -15,7 +15,9 @@ button,a,summary,select{cursor:pointer}button:disabled{opacity:.52;cursor:wait}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 svg{flex-shrink:0;stroke-width:1.75}
 .wrap{width:min(1120px,92%);margin-inline:auto}
-header{background:white;border-bottom:1px solid var(--line);position:relative;z-index:5}
+/* The header stays on screen so the 112 button is always within reach. */
+html{scroll-padding-top:88px}
+header{background:white;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .bar,nav,.brand,.personal,.row,.btn,.links,.refresh,.success,.codeform,.pills,.tabs,.bank,.total,.switch,.agree,.upload,.note,.proofs,.toast,.hamburger{display:flex;align-items:center;gap:12px}
 .row,.total,.switch{justify-content:space-between;flex-wrap:wrap}
 .bar{height:76px}.brand{font-size:1.5rem;font-weight:700;gap:9px;letter-spacing:-.03em}.badge{color:var(--muted);font-size:.875rem}.tag{background:var(--mint);color:var(--green);font-weight:600;font-size:.875rem;padding:4px 10px;border-radius:8px}
@@ -73,7 +75,8 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 }
 @media(max-width:740px){
  .bar{height:66px;gap:9px}.brand{font-size:1.25rem}.brand img{width:32px;height:32px}.personal{margin-left:auto;padding:8px 10px}.hamburger{display:flex;width:40px;height:44px;justify-content:center}
- nav{display:none}nav.shown{display:flex;flex-direction:column;align-items:stretch;position:absolute;background:white;top:100%;right:0;left:0;padding:12px 6% 20px;border-bottom:1px solid var(--line);gap:5px}
+ html{scroll-padding-top:72px}
+ nav{display:none}nav.shown{max-height:calc(100dvh - 66px);overflow-y:auto;display:flex;flex-direction:column;align-items:stretch;position:absolute;background:white;top:100%;right:0;left:0;padding:12px 6% 20px;border-bottom:1px solid var(--line);gap:5px}
  main{padding:16px 0 48px}
  h2{font-size:1.25rem}h1{font-size:1.625rem}
  .pair{grid-template-columns:1fr}
@@ -205,7 +208,6 @@ p .link,.note .link{text-decoration:underline;text-underline-offset:3px}
 /* Phones: sections run edge to edge, separated by the grey page */
 @media(max-width:740px){
  main.wrap{--gut:20px;width:100%;padding-inline:var(--gut)}
- header{border-bottom:0}
  .bar,footer .wrap{width:calc(100% - 40px)}
  main.wrap:has(.heading){padding-top:0}
  main :is(.box,.heading,.account-summary,.account-tabs,.op-event,.st-list,.dd-list,.night,.stack>.mail-entry){margin-inline:calc(-1*var(--gut));border-radius:0}

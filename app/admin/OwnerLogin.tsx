@@ -2,6 +2,7 @@
 
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {ArrowLeft,ArrowRight,ShieldCheck} from 'lucide-react'
+import {EmergencyCall} from '../EmergencyCall'
 import './owner-login.css'
 
 export default function OwnerLogin(){
@@ -40,6 +41,7 @@ export default function OwnerLogin(){
  }
 
  return <main className="owner-login">
+  <EmergencyCall/>
   <div className="owner-login-panel">
    <a className="brand" href="/#home"><img src="/syu.png" width="36" height="36" alt="삼육대학교"/>삼육동행</a>
    <section aria-labelledby="owner-title">
