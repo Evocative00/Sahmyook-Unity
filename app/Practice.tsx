@@ -3,6 +3,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,CheckCircle2,ClipboardCheck,GraduationCap,HandHeart,RefreshCw,RotateCcw,ShieldCheck} from 'lucide-react'
 import {Application} from './Application'
+import {KakaoPractice} from './KakaoPractice'
 import {DonateForm} from './DonateForm'
 import {Card,type Run} from './Ride'
 import {Review} from './Administration'
@@ -20,8 +21,8 @@ const roles=[
 ] as const
 type Role=typeof roles[number]['key']
 const steps=[
-  {role:'student',title:'교통비 신청',tip:'예시 영수증을 첨부하면 귀갓길 12,300원이 입력돼요. 금액을 확인하고 신청하세요.'},
-  {role:'admin',title:'영수증 검토',tip:'예시 영수증과 신청 금액을 비교하고 승인하세요.'},
+  {role:'student',title:'교통비 신청',tip:'카카오 T 캡처 또는 귀갓길 12,300원 예시 영수증 중 하나를 골라 신청하세요.'},
+  {role:'admin',title:'영수증 검토',tip:'제출된 증빙과 신청 금액을 비교하고 승인하세요.'},
   {role:'donor',title:'후원 연결',tip:'후원 한도와 표시명을 확인하고 연결을 요청하세요. 분할 후원도 가능해요.'},
   {role:'student',title:'계좌 제공 동의',tip:'가상 계좌를 확인하고 연습 후원자에게 송금 정보를 전달하세요.'},
   {role:'donor',title:'가상 송금 알림',tip:'송금 정보를 확인하고 실제 이체 없이 ‘보냈어요’를 누르세요.'},
@@ -30,6 +31,10 @@ const steps=[
   {role:'admin',title:'연습 완료',tip:'교통비 신청부터 수령액 대조까지 모두 마쳤어요. 다시 연습하려면 연습 내역을 초기화하세요.'},
 ] as const
 type Snapshot={role:Role;data:Dashboard;step:number;remaining:number;offset:number}
+
+function newClaim(data:Dashboard){
+  return !eligibility(data).complete&&!data.mine.some(r=>!['cancelled','rejected'].includes(r.state))
+}
 
 // The operator view is the only one containing review and reconciliation states.
 function progress(admin:Dashboard){
@@ -65,7 +70,7 @@ function RoleView({view,run}:{view:Snapshot;run:Run}){
   const {data,role,remaining}=view
   const [draft,save]=useState<FareDraft>()
   if(role==='admin'){
-    if(!data.queue.length)return <p className="box">학생이 교통비를 신청하면 이곳에서 예시 영수증을 확인할 수 있어요.</p>
+    if(!data.queue.length)return <p className="box">학생이 교통비를 신청하면 이곳에서 증빙을 확인할 수 있어요.</p>
     const final=data.queue.filter(r=>r.state==='done'||r.state==='partial')
     return <div className="stack">
       {!!final.length&&<section className="st-area st-book">
@@ -84,7 +89,7 @@ function RoleView({view,run}:{view:Snapshot;run:Run}){
   const canGive=!student&&data.stats.waiting>0&&!records.some(r=>['offered','authorized','sent','hold'].includes(r.state))
   return <ServerOffset.Provider value={view.offset}>
     <div className="stack">
-      {student&&!eligibility(data).complete&&!data.mine.some(r=>!['cancelled','rejected'].includes(r.state))&&<Application data={data} run={run} draft={draft} save={save}
+      {student&&newClaim(data)&&<Application data={data} run={run} draft={draft} save={save}
         practiceReceipt={()=>sampleReceipt(data.config.date)}/>}
       {canGive&&<DonateForm data={data} run={run} practiceLimit={remaining}/>}
       {!student&&!canGive&&!records.length&&<p className="box">운영자가 영수증을 승인하면 후원을 연결할 수 있어요.</p>}
@@ -114,6 +119,7 @@ export function Practice(){
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [notice,setNotice]=useState('')
+  const [round,setRound]=useState(0)
   const pending=useRef<AbortController|null>(null)
   // Capture one role for the entire write and refresh. Commit both role and
   // dashboard together, including when a second tab resets the practice data.
@@ -132,7 +138,7 @@ export function Practice(){
       }
       const admin=await request('admin',signal)
       if(signal.aborted)return
-      if(admin.ready===false)setView(null)
+      if(admin.ready===false){setView(null);setRound(n=>n+1)}
       else{
         const {step,remaining}=progress(admin)
         const selected=action==='start'||!role?steps[step].role:role
@@ -168,6 +174,8 @@ export function Practice(){
   const run:Run=(action,values,message)=>change(view!.role,action,values,message)
   const next=steps[view?.step??0]
   const complete=view?.step===steps.length-1
+  const existing=view?.role==='student'&&!newClaim(view.data)
+  const panel=view&&<RoleView key={view.role} view={view} run={run}/>
   return <main className="wrap practice">
     <div className="row practice-bar">
       <a href="/admin"><ArrowLeft size={18} aria-hidden="true"/>운영 관리로 돌아가기</a>
@@ -182,16 +190,16 @@ export function Practice(){
     <p className="practice-safety"><ShieldCheck size={19} aria-hidden="true"/>운영과 분리된 연습입니다. 실제 송금과 개인정보 입력은 하지 마세요.</p>
     {error&&<p role="alert" className="error">{error}</p>}
     {view===undefined&&!error&&<p role="status">연습 내역을 확인하고 있어요…</p>}
-    {view===null&&<section className="box stack practice-intro">
+    {view!==undefined&&<fieldset className="practice-room" disabled={busy} aria-busy={busy}>
+    {view===null?<section className="box stack practice-intro">
       <h2>한 화면에서 세 역할을 맡아 보세요</h2>
-      <p>귀갓길 택시비 12,300원으로 신청부터 정산까지 연습해요. 진행 내역은 연습을 초기화할 때까지 남아요.</p>
+      <p>예시 영수증이나 카카오 T 이용 내역으로 신청부터 정산까지 연습해요. 연습 내역은 초기화할 때까지 남아요.</p>
       <ol>{roles.map(({key,name,icon:Icon},i)=><li key={key}>
         <Icon aria-hidden="true"/><strong>{name}</strong>
-        <span>{['예시 영수증으로 신청하고 수령을 확인해요.','영수증을 승인하고 정산 금액을 대조해요.','신청과 연결한 뒤 가상 송금을 알려요.'][i]}</span>
+        <span>{['교통비를 신청하고 수령을 확인해요.','영수증을 승인하고 정산 금액을 대조해요.','신청과 연결한 뒤 가상 송금을 알려요.'][i]}</span>
       </li>)}</ol>
       <button type="button" className="btn main" disabled={busy} onClick={()=>void change('admin','start')}>연습 시작<ArrowRight aria-hidden="true"/></button>
-    </section>}
-    {view&&<fieldset className="practice-room" disabled={busy} aria-busy={busy}>
+    </section>:<>
       <div className="practice-tabs" role="group" aria-label="연습 역할">
         {roles.map(({key,name,icon:Icon})=><button key={key} type="button" aria-pressed={key===view.role} onClick={()=>void change(key)}>
           <Icon size={19} aria-hidden="true"/>{name}
@@ -207,7 +215,10 @@ export function Practice(){
         <p>{next.tip}</p>
       </section>
       {notice&&<p className="success" role="status">{notice}</p>}
-      <RoleView key={view.role} view={view} run={run}/>
+    </>}
+      {existing&&panel}
+      {(view===null||view.role==='student')&&<KakaoPractice key={round+'-'+existing} data={view?.data} existing={existing} run={run}/>}
+      {!existing&&panel}
     </fieldset>}
   </main>
 }

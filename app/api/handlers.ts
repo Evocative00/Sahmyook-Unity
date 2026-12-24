@@ -2,7 +2,8 @@ import {env} from 'cloudflare:workers';
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
-import {mark,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
+import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
+import {practiceMark} from '../kakao-rules'
 import {ProofUpload,ProofStorageError,deleteProofs,readProof} from '../proof-store'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
@@ -170,7 +171,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
     const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
     queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,taxiOverlap:!!r.overlap,riskCheckedAt:r.riskCheckedAt||undefined})
    }
-   else if(r.student===user)mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
+   else if(r.student===user){
+    if(practice==='student')info.practiceTrip=parseScan(r.scan)[0]?.practiceTrip
+    mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
+   }
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
   }
  }
@@ -291,9 +295,15 @@ export async function performAction(req:Request,practice?:PracticeRole){
   const res=await sql("DELETE FROM tickets WHERE code=? AND NOT EXISTS(SELECT 1 FROM requests WHERE code=?) AND NOT EXISTS(SELECT 1 FROM members WHERE code=?)",c,c,c).run();check(res.meta.changes,stale,409)
  }else if(a==='apply'){
 
+  const hasKakao=Object.hasOwn(b,'kakao')
+  if(hasKakao)check(practice==='student','카카오 T 판독은 운영자 연습에서만 사용할 수 있어요.',403)
   check(cfg.accepting&&cfg.rev===b.configRev,'신청이 닫혔거나 기준이 바뀌었습니다. 새로고침해 주세요.',409)
   const settlement=str(b.settlement??'',12,false)||null
   const inbound=integer(b.inbound),outbound=integer(b.outbound)
+  const ride=hasKakao?practiceMark(b.kakao,inbound,outbound):null
+  if(hasKakao)check(ride&&Array.isArray(b.photos)&&b.photos.length===1,'카카오 T 상세 한 건의 이용일, 학교 위치, 방향과 금액을 다시 확인해 주세요.')
+  const sameRide="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.student=? AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.practiceTrip')=?"
+  if(ride)check(!await sql(sameRide,user,ride.practiceTrip).first(),duplicate,409)
   check((practice==='student'||req.headers.has('x-ride-session'))&&await sql("SELECT 1 WHERE "+eligibleStudent('?'),user).first(),'학교 이메일과 수윙스 재학 인증을 먼저 마쳐 주세요.',403)
   const code=settlement?'taxi:'+settlement+':'+rng():'mail:'+crypto.randomUUID()
   check(inbound+outbound>0&&b.consent===true,'실부담액과 동의 항목을 확인해 주세요.')
@@ -324,6 +334,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
     const buf=bytes(photo.slice(23))
     check(buf[0]===255&&buf[1]===216&&buf[buf.length-2]===255&&buf[buf.length-1]===217,'사진을 다시 선택하세요.')
     const fingerprint=await mark(buf,b.scan?.[marks.length])
+    if(ride)Object.assign(fingerprint,ride,{hash:''})
     check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)
     marks.push(fingerprint)
     await upload.add(buf)
@@ -336,9 +347,9 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan)
     SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,? FROM settings CROSS JOIN (${usedSql})
     WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
-      AND ${gate} AND NOT EXISTS(${sameProof})`,
+      AND ${gate} AND NOT EXISTS(${sameProof})${ride?' AND NOT EXISTS('+sameRide+')':''}`,
     id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),
-    user,cfg.rev,expected,expected,...args,...digests))
+    user,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
    if(!res.meta.changes){
     if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
     if(await conflict())throw new Alert(alreadyClaimed,409)

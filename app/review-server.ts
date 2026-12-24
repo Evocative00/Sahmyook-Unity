@@ -166,7 +166,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
 }
 
 const flags={unpaid:'미결제·취소 문구',estimate:'예상 요금 가능성',amount:'신청액과 영수증 금액 대조 필요',unclear:'결제 내역 확인 필요',unreadable:'직접 판독 필요',duplicate:'같은 사진 반복'}
-type ImageMark={digest:string;hash:string;checks:string[]}
+type ImageMark={digest:string;hash:string;checks:string[];practiceTrip?:string}
 export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flags?:string[]}):Promise<ImageMark>{
  const digest=hex(await crypto.subtle.digest('SHA-256',buf))
  const hash=/^[a-f0-9]{16}$/.test(str(entry?.hash))?str(entry?.hash):''

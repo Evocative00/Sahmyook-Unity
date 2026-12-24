@@ -1,5 +1,6 @@
 type Reader = {
-  recognize(image: string): Promise<{data:{text:string}}>
+  recognize(image: string|HTMLCanvasElement): Promise<{data:{text:string,confidence:number}}>
+  setParameters(options:Record<string,string>):Promise<unknown>
   terminate(): Promise<void>
 }
 type Engine = { createWorker(languages:string, oem:number, options:Record<string,unknown>):Promise<Reader> }
@@ -27,6 +28,12 @@ function loadEngine() {
 // Only local, already decoded photos are accepted. Never send document text to a service.
 export async function readText(dataUrl:string,signal?:AbortSignal):Promise<string>{
   if (!/^data:image\/(?:jpeg|png|webp);base64,/i.test(dataUrl) || signal?.aborted) throw new Error('이미지를 확인하세요.')
+  return withLocalReader(async worker=>(await worker.recognize(dataUrl)).data.text,signal)
+}
+
+// The Kakao T reader reuses one local worker across its independent field crops.
+export async function withLocalReader<T>(read:(worker:Reader)=>Promise<T>,signal?:AbortSignal,languages='kor+eng'):Promise<T>{
+  if(signal?.aborted)throw new Error('판독이 취소됐어요.')
   let worker:Reader|undefined
   let closed=false
   let timer:number|undefined
@@ -40,14 +47,13 @@ export async function readText(dataUrl:string,signal?:AbortSignal):Promise<strin
     const engine=await Promise.race([loadEngine(),failure])
     const path=location.origin+dir
     // OEM 1 selects the LSTM model and automatically chooses the SIMD-capable core.
-    const init=engine.createWorker('kor+eng',1,{
+    const init=engine.createWorker(languages,1,{
       workerPath:path+'/worker.min.js',corePath:path,langPath:path,
       workerBlobURL:false,cachePath:'samyook-model-v6',errorHandler:stop,
     })
     void init.then(w=>{if(closed)void w.terminate();else worker=w},stop)
     const active=await Promise.race([init,failure])
-    const result=await Promise.race([active.recognize(dataUrl),failure])
-    return result.data.text
+    return await Promise.race([read(active),failure])
   } finally {
     closed=true
     window.clearTimeout(timer)

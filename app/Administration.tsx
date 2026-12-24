@@ -93,7 +93,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  <div className="proofs">{Array.from({length:r.proof||0},(_,i)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>)}</div><p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
- {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'예시 영수증의 금액과 추가 확인 항목을 검토했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
+  {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
  {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
