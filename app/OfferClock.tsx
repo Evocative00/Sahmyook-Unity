@@ -21,7 +21,7 @@ export function OfferClock({expiresAt,children}:{expiresAt:number;children:React
   <div className={'offer-clock'+(left<=300?' urgent':'')}>
    <div><Clock3 size={18}/><b>동의 마감까지</b>
     <strong role="timer" aria-label="남은 시간">{Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</strong></div>
-   <p>한국 시간 {localTime.format(expiresAt)}까지 동의하지 않으면 이 금액만 다시 후원 대기로 돌아가요.</p>
+   <p>한국 시간 {localTime.format(expiresAt)}까지 동의하지 않으면 이 금액만 다시 후원 대기 상태로 돌아가요.</p>
   </div>
   {children}
  </>

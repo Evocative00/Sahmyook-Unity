@@ -68,7 +68,7 @@ export function AccountCode({challenge,pilot,address,cooldown,confirmWait,onConf
   <div>
    {failed?<div role="alert" className="mail-warning delivery-failed">
     <MailWarning aria-hidden="true"/><div><strong>인증 메일을 전달하지 못했어요.</strong>
-     <p>Outlook에서 학교 메일 주소를 확인하고 틀린 부분을 고쳐 주세요. 주소가 맞다면 Firebase 링크를 요청해 보세요.</p></div>
+     <p>Outlook에서 학교 이메일 주소를 확인하고 틀린 부분을 고쳐 주세요. 주소가 맞다면 Firebase 링크를 요청해 보세요.</p></div>
    </div>:<p>{reset?'가입한 계정이면 아래 주소로 인증번호를 보내드려요.':'아래 주소로 보낸 인증번호를 입력해 주세요.'}</p>}
    <MailRecipient address={address} onEdit={onEdit}/>
   </div>
@@ -86,7 +86,7 @@ export function AccountCode({challenge,pilot,address,cooldown,confirmWait,onConf
    <button type="button" className="link" onClick={onCancel}>로그인으로 돌아가기</button>
    <button type="button" className="link" disabled={cooldown>0} onClick={onResend}>인증번호 다시 받기{cooldown>0?' ('+waitLabel(cooldown)+')':''}</button>
   </div>
-  {reset&&<p className="small">첫 로그인 전에는 번호가 오지 않을 수 있어요. 아래에서 Firebase 링크 방식으로 바꾼 뒤 재설정 메일을 요청하세요.</p>}
+  {reset&&<p className="small">첫 로그인 전에는 번호가 오지 않을 수 있어요. 아래에서 Firebase 링크 방식으로 바꾼 뒤 재설정 메일을 요청해 주세요.</p>}
   <button type="button" className="btn soft" onClick={onLink}>Firebase 링크 방식으로 전환</button>
   {!failed&&<Note>받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 가장 최근에 받은 번호만 사용할 수 있어요. 다른 사람과 공유하지 마세요.</Note>}
  </form>
