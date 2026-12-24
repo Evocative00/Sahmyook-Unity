@@ -19,7 +19,6 @@ const dist = path.resolve(__dirname, '../dist/server')
 const cfg = require(path.join(dist, 'wrangler.json'))
 const project = 'demo-mail-e2e'
 const webKey = 'AIza' + 'x'.repeat(35)
-const email = 'test-' + randomUUID() + '@syuin.ac.kr'
 const origin = 'http://127.0.0.1'
 
 async function seed(db) {
@@ -34,7 +33,9 @@ async function seed(db) {
   await db.prepare("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,rev,stage) VALUES(1,'테스트','','',30000,'',1,1,1,'event')").run()
 }
 
-async function exercise(local) {
+async function exercise(local, signupKind) {
+  const email = signupKind + '-' + randomUUID() + '@syuin.ac.kr'
+  const label = signupKind === 'alumni' ? '학교 메일 동문' : '재학생'
   const { jwtVerify } = await import('jose')
   // 실제 키를 읽지 않고 이 프로세스에서만 쓰는 가상 서비스 계정을 만든다.
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -184,8 +185,8 @@ async function exercise(local) {
     assert.equal(issued.at(-1), payload.requestType)
     return result
   }
-  const login = (token, status) => request('/api', {
-    action: 'mailConfirm', idToken: forWorker(token), consent: true, kind: 'student',
+  const login = (token, status, kind = signupKind) => request('/api', {
+    action: 'mailConfirm', idToken: forWorker(token), consent: true, kind,
   }, status)
   async function checkEnrollment(session) {
     assert(session)
@@ -211,13 +212,19 @@ async function exercise(local) {
     const credentials = { email, password: randomBytes(16).toString('hex'), returnSecureToken: true }
     const account = await firebase('signUp', credentials)
     await login(account.idToken, 403)
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM student_mail').first('n'), 0)
     const verified = await challenge({ requestType: 'VERIFY_EMAIL', idToken: forWorker(account.idToken) })
     assert(verified.ok && !verified.oobCode)
     assert.deepEqual(attempts, [['VERIFY_EMAIL', 1], ['VERIFY_EMAIL', 2]])
-    console.log('미가입 주소 외부 발송 차단, 서비스 계정 서명·권한 범위·401 응답 후 토큰 1회 갱신 확인')
+    if (signupKind === 'student') console.log('미가입 주소 외부 발송 차단, 서비스 계정 서명·권한 범위·401 응답 후 토큰 1회 갱신 확인')
     const first = await login(account.idToken)
+    // school은 주소의 소속만 표시한다. 동문으로 가입해도 학교 메일로 재설정할 수 있어야 한다.
+    const member = () => db.prepare('SELECT student FROM student_mail WHERE school=1 AND account IS NOT NULL').first('student')
+    const student = await member()
+    assert(student)
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM enrollments').first('n'), 0)
     await checkEnrollment(first.session)
-    console.log('로컬 가입 → 번호 확인 → 삼육동행 로그인 성공, 수윙스 승인 전 교통비·택시 신청 차단 확인')
+    console.log(label + ' 가입 → 번호 확인 → 삼육동행 로그인 성공, 수윙스 승인 전 교통비·택시 신청 차단 확인')
 
     const { oobCode } = await challenge({ requestType: 'PASSWORD_RESET', email })
     assert(oobCode)
@@ -229,12 +236,15 @@ async function exercise(local) {
     await firebase('signInWithPassword', credentials, 400)
     const changed = await firebase('signInWithPassword', { ...credentials, password: newPassword })
     assert.equal(changed.localId, account.localId)
-    const second = await login(changed.idToken)
+    // 일반 로그인은 가입 유형을 다시 묻지 않고 학교 주소에서 유형을 추론한다.
+    const second = await login(changed.idToken, 200, 'student')
     assert.notEqual(first.session, second.session)
     await checkEnrollment(second.session)
+    assert.equal(await member(), student)
     assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM student_mail').first('n'), 1)
     assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM mail_challenges').first('n'), 0)
-    console.log('재설정 번호 확인 → 비밀번호 변경 → 새 비밀번호 로그인 성공, 이전 비밀번호·코드 재사용 차단 확인')
+    console.log(label + ' 재설정 번호 확인 → 비밀번호 변경 → 새 비밀번호 로그인 성공, 이전 비밀번호·코드 재사용 차단 확인')
+    if (signupKind === 'alumni') return
     const primary = 'https://sudonghaeng.kr'
     const route = primary + '/api/auth-mail'
     assert.deepEqual(await (await mf.dispatchFetch(route)).json(), {delivery:'school'})
@@ -274,7 +284,11 @@ async function main() {
   const app = await createApp(project)
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  try { await exercise(origin + ':' + server.address().port) }
+  try {
+    const local = origin + ':' + server.address().port
+    await exercise(local, 'student')
+    await exercise(local, 'alumni')
+  }
   finally { server.close() }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

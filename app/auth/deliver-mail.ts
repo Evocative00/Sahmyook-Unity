@@ -1,6 +1,8 @@
 import {renderAccountMail} from './mail-template.ts'
 import {renderCodeMail} from './code-template.ts'
 import {publicSiteUrl} from '../site.mjs'
+import {schoolAddress} from './mail-choice.ts'
+export {schoolAddress}
 
 export type Kind = 'VERIFY_EMAIL' | 'PASSWORD_RESET'
 type Delivery = {
@@ -10,9 +12,6 @@ type Delivery = {
   googleToken: string
   resendKey: string
 }
-export const schoolAddress = (email: string) =>
-  /^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/.test(email) && !email.includes('..') && !email.includes('.@')
-
 export function pilotAddresses(list?: string) {
   const addresses = list?.split(',').map(v=>v.trim().toLowerCase()) || []
   return addresses.length <= 10 && addresses.every(schoolAddress) ? addresses : []

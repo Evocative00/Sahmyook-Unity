@@ -4,11 +4,11 @@ import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen} from 'lucide
 import {Agree,Field,Note,type Run} from './Ride'
 import {resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
+import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
 import {AccountCode,ChangePassword,MailRequestError,requestPilot,useRemaining,waitLabel,type MailChallenge,type PilotRequest} from './AccountCode'
 import './login.css'
 
 type Props={data:Dashboard;run:Run}
-type Mode='signup'|'login'|'reset'
 export function MailLink({data:d}:{data:Dashboard}){
  const {verified,open}=d.mail
  const state=d.enrollment.state
@@ -17,7 +17,7 @@ export function MailLink({data:d}:{data:Dashboard}){
   state==='pending'?[d.enrollment.kind==='alumni'?'졸업 증빙 검토 중':'학적 증빙 검토 중','운영자가 제출한 자료를 확인하고 있어요.','진행 상황']:
   state==='rejected'?['증빙을 다시 확인해 주세요','검토 의견을 확인하고 자료를 보완해 주세요.','의견 보기']:
   verified&&!d.mail.school?['이메일 확인됨 · 졸업 증빙 필요','졸업증명서를 제출하면 동문 인증을 받을 수 있어요.','증빙 제출']:
-  verified?['학교 메일 확인 완료',open?'수윙스 학적 화면으로 재학을 확인해 주세요.':'지금은 수윙스 인증 접수가 닫혀 있어요.',open?'재학 인증':'안내 보기']:
+  verified?['학교 메일 확인 완료',open?'재학생은 수윙스 화면을, 동문은 졸업 증빙을 제출하세요.':'지금은 재학·동문 인증 접수가 닫혀 있어요.',open?'증빙 제출':'안내 보기']:
   !open&&d.mail.apiKey?['로그인','기존 회원은 마이페이지에서 내역을 확인하세요.','로그인']:
   ['회원가입하고 미리 인증하기',open?'재학생은 학교 메일, 동문은 개인 메일로도 가입할 수 있어요.':'재학생은 @syuin.ac.kr 학생 메일을 미리 준비해 주세요.',open?'가입하기':'준비 중']
  return <a className="mail-entry" href={verified&&(state==='approved'||state==='alumni')?'#me':!verified&&!open&&d.mail.apiKey?'#login':'#verify'}>
@@ -28,7 +28,7 @@ export function MailLink({data:d}:{data:Dashboard}){
 
 type Reply={idToken?:string;users?:{emailVerified?:boolean}[];error?:{message?:string}}
 const errors:Record<string,string>={
- EMAIL_EXISTS:'이미 가입한 이메일입니다. 로그인하거나 비밀번호를 재설정하세요.',
+ EMAIL_EXISTS:'이미 가입한 주소예요. 가입할 때 정한 비밀번호로 로그인하면 이메일 인증을 이어갈 수 있어요.',
  INVALID_EMAIL:'이메일 주소를 확인하세요.',
  USER_DISABLED:'사용이 중지된 계정입니다. 운영자에게 문의해 주세요.',
  OPERATION_NOT_ALLOWED:'운영자가 Firebase 이메일 가입 설정을 확인해야 합니다.',
@@ -57,7 +57,6 @@ async function firebase(key:string,action:'signUp'|'signInWithPassword'|'sendOob
  }
  return j
 }
-const schoolMail=/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/
 const personalMail=/^[a-z0-9][a-z0-9._%+-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/
 function KindPicker({kind,onPick}:{kind:MemberKind;onPick:(kind:MemberKind)=>void}){
  return <div className="kind-picker" role="group" aria-label="가입 유형">
@@ -75,11 +74,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  const [retryAt,setRetryAt]=useState<Record<string,number>>({})
  const [confirmAt,setConfirmAt]=useState(0)
  const alumni=mode==='signup'&&kind==='alumni'
- const typed=email.trim().toLowerCase()
- const address=typed.includes('@')||alumni?typed:typed+'@syuin.ac.kr'
- const offerPilot=!!pilot&&!alumni&&(schoolMail.test(address)||(pilot==='school'&&mode==='signup'&&!typed))
- const usePilot=offerPilot&&preferResend
- const useCode=usePilot&&pilot!=='link'
+ const {typed,address,school,offerPilot,usePilot,useCode}=mailChoice(email,mode,pilot,preferResend)
  // A Resend limit must not block the separate Firebase route or another address.
  const slot=[address,mode==='reset'?'reset':'verify',usePilot?'resend':'firebase'].join(':')
  const seconds=useRemaining(retryAt[slot]||0)
@@ -137,7 +132,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   }
   setChallenge(null)
   if(request.requestType==='VERIFY_EMAIL'){
-   return complete(request.idToken,address)
+   return complete(request.idToken)
   }
   if(typeof result.oobCode!=='string'||!result.oobCode)throw Error('재설정 인증을 확인할 수 없어요. 처음부터 다시 시작해 주세요.')
   setResetCode(result.oobCode)
@@ -147,11 +142,9 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   show('login')
   say('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
  }
- async function complete(idToken:string,address:string){
-  const fresh=mode==='signup'
-  // Only a school address can belong to a current student. The server checks this again.
-  const member:MemberKind=fresh?kind:schoolMail.test(address)?'student':'alumni'
-  if(fresh)joining.kind=member
+ async function complete(idToken:string){
+  const {joining:fresh,member}=evidenceChoice(school,kind,mode,!!token)
+  joining.kind=member
   try{
    await run('mailConfirm',{idToken,consent:true,kind:member},fresh?(member==='alumni'?'이메일 확인을 마쳤습니다. 졸업 증빙을 제출하세요.':'학교 이메일을 확인했습니다. 수윙스 학적정보조회 화면을 제출하세요.'):'로그인했습니다.',fresh?'verify':'me')
   }finally{
@@ -176,8 +169,8 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   const form=e.currentTarget
   if(mode==='signup'&&!open)return fail('지금은 회원가입을 받지 않습니다. 기존 회원만 로그인할 수 있어요.')
   const strange=address.includes('..')||address.includes('.@')
-  if(mode==='signup'&&!alumni&&(!schoolMail.test(address)||strange))return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다. 졸업했다면 동문을 선택하세요.')
-  if(strange||!schoolMail.test(address)&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
+  if(mode==='signup'&&!alumni&&!school)return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다. 졸업했다면 동문을 선택하세요.')
+  if(strange||!school&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
   handle(async()=>{
    if(mode==='reset'){
     if(seconds>0)return
@@ -191,7 +184,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    const idToken=result.idToken
    if(mode==='login'){
     const user=await firebase(apiKey,'lookup',{idToken})
-    if(user.users?.[0]?.emailVerified===true)return complete(idToken,address)
+    if(user.users?.[0]?.emailVerified===true)return complete(idToken)
     if(!open)return fail('이메일 확인을 마친 기존 회원만 로그인할 수 있어요. 운영자에게 문의하세요.')
     setToken(idToken)
     say(useCode?'이메일 인증을 마쳐야 로그인할 수 있어요.':'아직 이메일 인증 전입니다. 이전에 받은 링크를 열거나 인증 메일을 다시 받으세요.');return
@@ -212,6 +205,13 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    onCancel={()=>show(mode==='reset'?'reset':'login')}/>:
   resetCode?<ChangePassword onSave={password=>handle(()=>resetPassword(password))} onCancel={()=>show('login')}/>:
   token?<><h2>이메일 인증</h2>
+   {mode==='login'&&school&&<div className="stack">
+    <p className="small">인증 후 제출할 증빙을 선택하세요.</p>
+    <div className="tabs dual" role="group" aria-label="증빙 유형">
+     <button type="button" aria-pressed={kind==='student'} onClick={()=>setKind('student')}>재학생 · 수윙스</button>
+     <button type="button" aria-pressed={kind==='alumni'} onClick={()=>setKind('alumni')}>동문 · 졸업 증빙</button>
+    </div>
+   </div>}
    {useCode?<p>{address}로 6자리 인증번호를 받아 이 화면에서 인증해 주세요.</p>:
     schoolChoice&&!linkSent?<p>{address}로 인증 링크를 요청하세요. 이미 받은 링크가 있다면 그 링크를 열고 이 탭으로 돌아오세요.</p>:
     <p>{address}로 받은 가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>}
@@ -223,7 +223,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     </button>
    </form>
    {!useCode&&<>
-    <button className={schoolChoice&&!linkSent?'btn soft':'btn main'} onClick={()=>handle(()=>complete(token,address))}>메일 확인 후 계속하기</button>
+    <button className={schoolChoice&&!linkSent?'btn soft':'btn main'} onClick={()=>handle(()=>complete(token))}>메일 확인 후 계속하기</button>
     <Note>메일이 보이지 않으면 정크 메일함에서 noreply@sudonghaeng.kr을 찾아보세요.</Note>
     <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
     <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. 교통비를 신청하려면 수윙스 재학 인증도 필요해요.</p></>}
@@ -233,8 +233,8 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    {mode==='signup'&&<><KindPicker kind={kind} onPick={pick}/>
     <p className="small">{alumni?'가입 후 졸업증명서를 제출하면 운영자가 확인하고 동문으로 인증해 드려요. 동문 계정으로는 후원에 참여할 수 있어요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
    <Field label={mode==='signup'&&!alumni?'삼육대 학생 이메일':'이메일'}>
-    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} placeholder={alumni?'name@example.com':'아이디 또는 이메일 주소'} aria-describedby="mail-address-hint" onChange={e=>{setEmail(e.target.value);fail('');say('')}}/>
-    <span id="mail-address-hint" className="muted">{alumni?'자주 쓰는 개인 이메일을 전체 주소로 입력하세요.':typed&&!typed.includes('@')?'사용할 주소 · '+address:mode==='signup'?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
+    <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} placeholder={alumni?'학교 메일 아이디 또는 개인 이메일 주소':'아이디 또는 이메일 주소'} aria-describedby="mail-address-hint" onChange={e=>{setEmail(e.target.value);fail('');say('')}}/>
+    <span id="mail-address-hint" className="muted">{typed&&!typed.includes('@')?'사용할 주소 · '+address:alumni&&pilot==='school'?'학교 메일은 아이디만 입력해도 돼요. 개인 메일은 전체 주소를 입력하면 인증 링크를 보내요.':mode==='signup'&&!alumni?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
    </Field>
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
    {mode!=='reset'&&<Note>학교 포털이나 메일 비밀번호를 입력하지 마세요. 삼육동행 전용 비밀번호는 브라우저에서 Firebase로 직접 전송됩니다.</Note>}
@@ -278,7 +278,7 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
   </section>
   <GuestEntry/>
   <section className="box guide">
-   <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 개인 이메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 제출하면 운영자가 확인합니다. 인증된 동문이 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않습니다. 인증하지 않아도 후원할 수 있어요.</p></details>
+   <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 학교 메일이나 개인 메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 제출하면 운영자가 확인합니다. 인증된 동문이 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않습니다. 인증하지 않아도 후원할 수 있어요.</p></details>
    <details><summary>학교 메일은 어디서 만드나요?</summary><p>SU-WINGs의 학생 서비스에서 기타 → 오피스365를 찾아 가입한 뒤 <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer">Outlook</a>에서 메일을 확인하세요.</p></details>
    <details><summary>다른 기기에서도 확인할 수 있나요?</summary><p>가입한 이메일과 삼육동행 비밀번호로 <a href="#login">로그인</a>하면 회원 내역을 확인할 수 있습니다. 로그인은 현재 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 마이페이지의 로그아웃을 이용하세요. 비회원 내역은 별도 조회키로 관리합니다.</p></details>
    <details><summary>재학 인증이 꼭 필요한가요?</summary><p>교통비 신청과 택시 동행에는 학교 메일 인증과 수윙스 재학 확인이 필요합니다. 학적정보조회 → 학적기본 탭에서 학적상태가 ‘재학’인 학생만 참여할 수 있어요. 후원은 가입이나 인증 없이 할 수 있어요.</p></details>
