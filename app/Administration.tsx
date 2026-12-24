@@ -5,6 +5,8 @@ import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
 import {Alerts} from './Alerts'
 import {archiveTasks,inReview,matchStatus} from './operations'
+import {canReleaseUnopened} from './unresponsive'
+import {OperatorNote} from './OperatorNote'
 import './operations.css'
 import {OperationsHome} from './OperationsHome'
 import {Settlement} from './Settlement'
@@ -12,7 +14,7 @@ import {ReportForm} from './Dispute'
 import {DisputeDesk} from './DisputeDesk'
 import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
-import {states,won,type Dashboard,type RecordView} from './data';
+import {showCode,states,won,type Dashboard,type RecordView} from './data';
 import {type Run,Field,Note,RecordHead} from './Ride';
 
 const koreaTime=new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'})
@@ -38,7 +40,7 @@ function Matches({data:d,filter,select}:{data:Dashboard;filter:string;select:(va
   <p className="small">분할 후원은 연결별로 셉니다. 동의 기한이 5분 이내인 건만 만료 임박으로 표시합니다. 계좌 제공 이후에는 자동 재배정하지 않습니다.</p>
  </div>
 }
-function MatchTime({r,now}:{r:RecordView;now:number}){
+function MatchTime({r,now,practice}:{r:RecordView;now:number;practice:boolean}){
  if(r.parts?.length||r.state==='pending')return null
  const {remaining,elapsed,soon,late}=matchStatus(r,now)
  if(r.state==='offered')return <div className={'ops-time'+(soon?' ops-due':'')}>
@@ -47,25 +49,31 @@ function MatchTime({r,now}:{r:RecordView;now:number}){
    <strong>{remaining===0?'기한 경과 · 해제 처리 확인 중':(soon?'만료 임박 · ':'')+remainingText(remaining)}</strong>
    <span>동의 기한 {mark(r.expiresAt!)}</span></>}
  </div>
- const event={ready:'후원 대기',authorized:'계좌 제공',sent:'송금 알림',hold:'신고 접수',done:'수령 확인',partial:'일부 수령 마감',cancelled:'취소',rejected:'반려'}[r.state]
+ const event={ready:'후원 대기',authorized:'계좌 제공 동의',sent:'송금 알림',hold:'신고 접수',done:'수령 확인',partial:'일부 수령 마감',unconfirmed:'미확인 종료',cancelled:'취소',rejected:'반려'}[r.state]
+ const access=r.accountOpenedAt===0?'계좌 미열람':r.accountOpenedAt&&r.accountOpenedAt>0?'계좌 최초 열람 '+mark(r.accountOpenedAt):'계좌 열람 여부 불명'
  return <div className={'ops-time'+(late?' ops-due':'')}>
   <span>{event} {mark(r.changed)}</span>
-  {(r.state==='authorized'||r.state==='sent')&&<><strong>{Math.floor(elapsed/60000)}분 경과{late?' · 수동 확인 필요':''}</strong>
-   {late&&<p>{r.state==='authorized'?'후원자의 실제 송금 여부':'학생의 실제 수령 여부'}를 확인하세요. 추가 송금이나 자동 재배정은 진행하지 않습니다.</p>}</>}
+  {(r.state==='authorized'||r.state==='sent')&&<strong>{Math.floor(elapsed/60000)}분 경과{late?' · 수동 확인 필요':''}</strong>}
+  {!practice&&['authorized','sent','hold','unconfirmed'].includes(r.state)&&<p>{access}</p>}
+  {!practice&&(r.state==='authorized'||r.state==='sent')&&(r.state==='authorized'&&r.accountOpenedAt===0
+    ?!late&&<p>학생 동의 후 30분이 지나도 계좌를 열지 않으면 운영자가 해제할 수 있습니다.</p>
+    :<p>경과 시간만으로 해제할 수 없습니다. 응답이 없으면 추가 송금 중단을 안내하고 아래에서 신고해 양측에 거래 확인을 요청하세요.</p>)}
  </div>
 }
 export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now:number,desk?:(id:string)=>void,practice?:boolean}){
  const [riskConfirmed,confirmRisk]=useState(false)
  const [note,setNote]=useState('')
+ const unconfirmed=r.parts?.length?ledger(r).unconfirmed:0
  const proof=(i:number)=>(practice?'/api/practice?role=admin&':'/api?')+'proof='+encodeURIComponent(r.id)+'&n='+i
  const action=(action:string,label:string,extra={},danger=false)=><button type="button"
   disabled={action==='approve'&&!!r.risk?.length&&!riskConfirmed||action==='reject'&&!note.trim()}
   className={'btn '+(danger?'soft':'main')} onClick={()=>{
-   if(confirm(won(r.amount)+' · '+r.id+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
+   const amounts=action==='closePartial'&&unconfirmed?'\n수령 '+won(r.received||0)+'만 집계하고 미확인액 '+won(unconfirmed)+'은 다시 배정하지 않습니다.':''
+   if(confirm(won(r.amount)+' · '+r.id+amounts+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
   }}>{label}</button>
  const s=r.state;
  return <article className="box stack"><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
- <MatchTime r={r} now={now}/>
+ <MatchTime r={r} now={now} practice={practice}/>
  {s==='pending'&&<div className={'proof-check'+(r.risk?.length?' flagged':'')}>
   <strong>{r.risk?.length?'추가 확인이 필요한 신청':'영수증 검토'}</strong>
   {r.risk?.length?<><ul>{r.risk.map(t=><li key={t}>{t}</li>)}</ul>
@@ -74,9 +82,12 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  </div>}
  {!!r.riskCheckedAt&&<span className="small">추가 확인 후 승인 · {mark(r.riskCheckedAt)}</span>}
  {!!r.parts?.length&&<>
- <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>{s==='ready'&&<span>미배정 {won(r.remaining||0)}</span>}</div>
+ <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>
+ {unconfirmed>0&&<span>입금 미확인 {won(unconfirmed)} · 재배정 제외</span>}
+ {s==='ready'&&<span>미배정 {won(r.remaining||0)}</span>}</div>
  {r.parts.map(p=><Review key={p.id+p.rev} r={p} run={run} now={now} desk={desk} practice={practice}/>)}
- {s==='ready'&&r.parts.every(p=>p.state==='done')&&action('closePartial','추가 후원 없이 수령액으로 마감',{},true)}
+ {s==='ready'&&r.parts.every(p=>p.state==='done'||p.state==='unconfirmed')&&
+  action('closePartial',unconfirmed?'추가 후원 없이 미확인 종료':'추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
  <div className="proofs">{Array.from({length:r.proof||0},(_,i)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>)}</div><p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
@@ -86,9 +97,15 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
+ {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"
+   context={'연결 '+showCode(r.id)+' · '+won(r.amount)}
+   description="학생 동의 후 30분 이상 계좌 미열람 상태입니다. 연결을 해제하면 계좌 정보를 삭제하고 이번 금액만 후원 대기로 돌립니다."
+   onConfirm={note=>void run('releaseUnopened',{id:r.id,rev:r.rev,note,confirm:true},'미열람 연결을 해제했습니다.')}/>}
  {!practice&&['authorized','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
  {s==='hold'&&desk&&<><Note>신고가 접수되어 이 연결은 보류 중입니다. 양측 답변과 처리 결과를 신고 관리에서 확인하세요.</Note>
  <button className="btn soft" type="button" onClick={()=>desk(r.id)}>신고 관리 열기</button></>}
+ {s==='unconfirmed'&&!r.parts?.length&&desk&&<><Note>수령 집계와 재배정에서 제외된 금액입니다. 뒤늦게 입금 제보가 오면 신고 관리에서 재검토하세요.</Note>
+ <button className="btn soft" type="button" onClick={()=>desk(r.id)}>미확인 종료 내역 보기</button></>}
  </article>
 }
 export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;run:Run;practiceAvailable?:boolean}){
@@ -135,6 +152,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  <button className="link" type="button" onClick={()=>go('settle')}>정산 확인 및 엑셀 다운로드</button></div>
  {!!remaining.length&&<section className="op-blockers"><h3>삭제 전 남은 일</h3>{remaining.map(t=><button key={t.label} type="button" className="link" onClick={()=>go(t.tab,t.filter)}>{t.label} ›</button>)}</section>}
  <p>삭제하면 신고·답변·처리 이력과 신청별 정산 및 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
+ {checks.unconfirmed>0&&<Note>입금 미확인액 {won(checks.unconfirmed)}이 있습니다. 삭제하면 뒤늦은 입금 제보를 재검토할 수 없습니다. 제보와 정정이 끝났는지 확인하세요.</Note>}
  <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
  <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>

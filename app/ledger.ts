@@ -11,7 +11,7 @@ export function matchesId(r:RecordView, query:string) {
 
 export const statusFilters = {
   all:'전체 상태', unchecked:'미대조', checked:'대조 완료', progress:'후원 진행 중',
-  waiting:'후원 대기액 있음', hold:'입금 문제 신고', partial:'일부 수령 마감',
+  waiting:'후원 대기액 있음', hold:'입금 문제 신고', unconfirmed:'입금 미확인액 있음', partial:'일부 수령 마감',
   done:'전액 수령', pending:'증빙 검토 중', excluded:'반려·취소', mismatch:'금액 불일치'
 }
 export type LedgerFilter={term:string; kind:string; from:string; to:string; status:keyof typeof statusFilters}
@@ -22,34 +22,38 @@ export function ledger(request:RecordView) {
   const {state,amount,parts=[],reconciliation}=request
   const approved=['pending','cancelled','rejected'].includes(state)?0:amount
   const received=state==='done'?amount:request.received||0
-  const final=state==='done'||state==='partial'
-  const connections=parts.length?parts:['offered','authorized','sent','hold','done'].includes(state)?[request]:[]
+  const final=state==='done'||state==='partial'||state==='unconfirmed'
+  const connections=parts.length?parts:['offered','authorized','sent','hold','done','unconfirmed'].includes(state)?[request]:[]
   const hold=connections.some(p=>p.state==='hold')
-  let active=0, paid=0
+  let active=0, paid=0, unconfirmed=0
   for(const p of connections){
     if(p.state==='done')paid+=p.amount
+    else if(p.state==='unconfirmed')unconfirmed+=p.amount
     else active+=p.amount
   }
-  const rest=approved-received-active
+  // Closed, unconfirmed transfers remain assigned even while other shares are live.
+  const rest=approved-received-active-unconfirmed
   const waiting=state==='ready'&&!hold?rest:0
   const blocked=state==='ready'&&hold?rest:0
-  const shortfall=state==='partial'?approved-received:0
+  const shortfall=state==='partial'||state==='unconfirmed'?rest:0
   const mismatch=received!==paid || rest<0 || rest!==waiting+blocked+shortfall ||
-    (final&&(active!==0 || !received || (state==='partial' && !shortfall)))
-  const eligible=final&&!mismatch
+    (final&&active!==0) || (state==='done'&&received<=0) ||
+    (state==='partial'&&(received<=0||shortfall<=0||unconfirmed!==0)) ||
+    (state==='unconfirmed'&&unconfirmed<=0)
+  const eligible=final&&received>0&&!mismatch
   const checked=eligible&&!!reconciliation?.checked
   const unchecked=eligible&&!checked
-  const label=hold?'입금 문제 신고':state==='ready'&&parts.length?(active?'후원 진행 중':'일부 수령 · 후원 대기'):states[state]
-  const review=mismatch?'금액 불일치':checked?'대조 완료':unchecked?'미대조':!approved?'대상 외':'마감 전'
-  return {request,connections,approved,received,active,waiting,blocked,shortfall,hold,checked,unchecked,eligible,mismatch,label,review}
+  const label=hold?'입금 문제 신고':state==='ready'&&active?'후원 진행 중':state==='ready'&&received?'일부 수령 · 후원 대기':states[state]
+  const review=mismatch?'금액 불일치':checked?'대조 완료':unchecked?'미대조':final||!approved?'대상 외':'마감 전'
+  return {request,connections,approved,received,active,waiting,blocked,unconfirmed,shortfall,hold,checked,unchecked,eligible,mismatch,label,review}
 }
 export type LedgerRow=ReturnType<typeof ledger>
 
 export function totals(rows:LedgerRow[]) {
-  const sum={count:rows.length,approved:0,received:0,active:0,waiting:0,blocked:0,shortfall:0,
+  const sum={count:rows.length,approved:0,received:0,active:0,waiting:0,blocked:0,unconfirmed:0,shortfall:0,
     checked:0,unchecked:0,eligible:0,checkedAmount:0,uncheckedAmount:0,mismatch:0}
   for(const r of rows){
-    for(const k of ['approved','received','active','waiting','blocked','shortfall'] as const)sum[k]+=r[k]
+    for(const k of ['approved','received','active','waiting','blocked','unconfirmed','shortfall'] as const)sum[k]+=r[k]
     if(r.checked){sum.checked++;sum.checkedAmount+=r.received}
     if(r.unchecked){sum.unchecked++;sum.uncheckedAmount+=r.received}
     if(r.eligible)sum.eligible++
@@ -69,6 +73,7 @@ export function filterLedger(rows:LedgerRow[],f:LedgerFilter) {
       case 'all':return true
       case 'progress':return row.active>0
       case 'waiting':return row.waiting>0
+      case 'unconfirmed':return row.unconfirmed>0
       case 'excluded':return ['rejected','cancelled'].includes(r.state)
       case 'partial':case 'pending':case 'done':return r.state===f.status
       default:return row[f.status]

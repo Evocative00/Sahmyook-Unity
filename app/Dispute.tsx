@@ -11,6 +11,19 @@ import type {Run} from './Ride'
 import {Support} from './Support'
 import './dispute.css'
 
+// Multiple reports can share a connection after a late correction. The current
+// review is listed first. Expand the history only for a closed report.
+export function focusDispute(ref:string){
+  const section=document.getElementById('my-disputes')
+  const target=Array.from(section?.querySelectorAll<HTMLElement>('[data-dispute-ref]')||[]).find(el=>el.dataset.disputeRef===ref)
+  if(!target)return false
+  const details=target.closest('details')
+  if(details)details.open=true
+  target.focus({preventScroll:true})
+  target.scrollIntoView({block:'start'})
+  return true
+}
+
 export function ReportForm({r,run}:{r:RecordView;run:Run}){
   const [open,setOpen]=useState(false)
   const [error,setError]=useState('')
@@ -36,8 +49,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
     if(saved){
       setNote('');setOpen(false)
       requestAnimationFrame(()=>{
-        const section=document.getElementById('my-disputes')
-        section?.focus({preventScroll:true});section?.scrollIntoView({block:'start'})
+        focusDispute(r.id)
       })
     }
   }
@@ -67,7 +79,8 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
   </form>
 }
 
-const labels={open:'신고 접수',review:'운영자 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소'}
+const labels={open:'신고 접수',review:'운영자 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
+export const disputeTitle=(c:Dispute)=>c.state==='released'&&!c.reviewed?'운영자 연결 해제':disputeCategories[c.category]
 const isOpen=(c:Dispute)=>c.state==='open'||c.state==='review'
 const when=(ms:number)=>koreaStamp(ms).slice(0,16)
 const answerLabel=(answer:Answer,student:boolean)=>{
@@ -79,7 +92,8 @@ const answerLabel=(answer:Answer,student:boolean)=>{
 function nextStep(c:Dispute){
   if(c.state==='paid')return '전액 수령으로 처리가 끝났어요. 다시 송금하지 마세요.'
   if(c.state==='cancelled')return '신청이 취소됐어요. 이 연결로는 송금하지 마세요.'
-  if(c.state==='released')return '미송금 확인 후 연결이 해제됐어요. 이 연결로는 송금하지 마세요.'
+  if(c.state==='released')return '연결이 해제됐어요. 이 연결로는 송금하지 마세요.'
+  if(c.state==='unconfirmed')return '입금 여부를 확인하지 못해 수령액에서 제외했고 다시 배정하지 않아요. 추가 송금하지 마세요. 뒤늦게 입금이나 이체가 확인되면 운영진에게 신고 번호만 알려 주세요.'
   const mine=c.mine==='student'?c.studentAnswer:c.donorAnswer
   if(!mine)return '은행 앱에서 실제 거래 내역을 확인하고 아래에서 답변해 주세요.'
   if(c.studentAnswer==='issue'||c.donorAnswer==='issue'||(c.studentAnswer&&c.donorAnswer&&c.studentAnswer!==c.donorAnswer)){
@@ -87,7 +101,7 @@ function nextStep(c:Dispute){
   }
   if(!c.studentAnswer||!c.donorAnswer)return '상대방의 답변을 기다리고 있어요. 처리가 끝나기 전까지 답변을 바꿀 수 있어요.'
   if(mine==='paid')return '양쪽 모두 전액 송금과 수령을 확인했어요. 운영자가 확인하면 수령 완료로 처리돼요.'
-  return '양쪽 모두 거래가 없다고 확인했어요. 운영자가 검토 후 연결을 해제하면 다시 배정할 수 있어요.'
+  return '양쪽 모두 거래가 없다고 확인했어요. 운영자가 검토 후 연결을 해제할 수 있어요.'
 }
 
 function AnswerButtons({c,run}:{c:Dispute;run:Run}){
@@ -116,14 +130,14 @@ function AnswerButtons({c,run}:{c:Dispute;run:Run}){
   </div>
 }
 
-function Case({c,run}:{c:Dispute;run:Run}){
+function Case({c,run,superseded=false}:{c:Dispute;run:Run;superseded?:boolean}){
   const active=isOpen(c)
-  return <article className="dr-case" id={'dispute-'+c.id} tabIndex={-1}>
+  return <article className="dr-case" id={'dispute-'+c.id} data-dispute-ref={c.ref} tabIndex={-1}>
     <div className="row">
       <span className={'tag '+(active?'hold':'off')}>{labels[c.state]}</span>
       <strong>{won(c.amount)}</strong>
     </div>
-    <h3>{disputeCategories[c.category]} · 신고 {showCode(c.id)}</h3>
+    <h3>{disputeTitle(c)} · 신고 {showCode(c.id)}</h3>
     <div className="small">연결 {showCode(c.ref)} · {when(c.opened)} 접수
       {!!c.reviewed&&<div>{when(c.reviewed)} 검토 시작</div>}
       {!!c.closed&&<div>{when(c.closed)} 처리 완료</div>}
@@ -131,15 +145,16 @@ function Case({c,run}:{c:Dispute;run:Run}){
     <dl className="dr-status">
       {(['student','donor'] as const).map(who=>{
         const student=who==='student',at=student?c.studentAt:c.donorAt
+        const answer=student?c.studentAnswer:c.donorAnswer
         return <div key={who}>
           <dt>{student?'학생':'후원자'}{c.mine===who?' (나)':''}</dt>
-          <dd><b>{answerLabel(student?c.studentAnswer:c.donorAnswer,student)}</b>
+          <dd><b>{!active&&!answer?'답변 없음':answerLabel(answer,student)}</b>
             {!!at&&<span className="small">{when(at)}</span>}</dd>
         </div>
       })}
     </dl>
     {!!c.resolution&&<p><strong>운영자 처리 내용</strong>　{c.resolution}</p>}
-    <p>{nextStep(c)}</p>
+    <p>{superseded?'재검토 전 기록입니다. 이 연결의 최신 신고에서 진행 상황을 확인하세요. 추가 송금하지 마세요.':nextStep(c)}</p>
     {active&&<AnswerButtons c={c} run={run}/>}
   </article>
 }
@@ -147,13 +162,15 @@ function Case({c,run}:{c:Dispute;run:Run}){
 export function MyDisputes({data,run}:{data:Dashboard;run:Run}){
   const cases=(data.disputes||[]).filter(c=>c.mine==='student'||c.mine==='donor')
   if(!cases.length)return null
-  const active=cases.filter(isOpen),closed=cases.filter(c=>!isOpen(c))
+  const active=cases.filter(isOpen),closed=cases.filter(c=>!isOpen(c)).sort((a,b)=>b.closed-a.closed)
+  const latest=new Map<string,string>()
+  for(const c of [...active,...closed])if(!latest.has(c.ref))latest.set(c.ref,c.id)
   return <section id="my-disputes" tabIndex={-1} className="box dr-panel" aria-label="신고 내역">
     <div className="row"><h2>신고 내역</h2><span className="small">한국 시각 기준</span></div>
     {!!active.length&&<p className="dr-stop"><AlertCircle size={19} aria-hidden="true"/>처리 중인 {active.length}건은 추가 송금을 멈춰 주세요.</p>}
     {active.map(c=><Case c={c} key={c.id} run={run}/>)}
     {!!closed.length&&<details><summary>처리 완료 {closed.length}건</summary>
-      {closed.map(c=><Case c={c} key={c.id} run={run}/>)}
+      {closed.map(c=><Case c={c} key={c.id} run={run} superseded={c.state==='unconfirmed'&&latest.get(c.ref)!==c.id}/>)}
     </details>}
     {data.config.contact&&<div className="small dr-contact"><Support contact={data.config.contact} mode="link"/></div>}
   </section>

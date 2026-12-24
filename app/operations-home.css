@@ -95,7 +95,7 @@
   margin: 15px 0 12px;
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .op-funds dt {color: var(--muted)}
 .op-funds i {width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0}

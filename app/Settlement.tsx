@@ -21,7 +21,7 @@ export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['
   return <details className="st-item">
     <summary>
       <span className="st-id"><b>{showCode(r.id)}</b><small>{r.settlement?'택시':'개인'} · {clock(r.created)}</small></span>
-      <span className="st-state">{label}</span>
+      <span className="st-state">{label}{row.unconfirmed>0&&<small>미확인 {won(row.unconfirmed)}</small>}</span>
       <span className="st-amount"><b>{won(received)}</b><small>신청 {won(r.amount)}</small></span>
       <span className="st-badge" data-kind={row.mismatch?'error':checked?'ok':eligible?'due':'other'}>{badge}</span>
       <ChevronDown size={18} aria-hidden="true"/>
@@ -32,7 +32,7 @@ export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['
         <button type="button" className="link" onClick={()=>review(r.id)}>신청 내역 보기</button>
       </div>
       <p className="small">{koreaStamp(r.created)} 접수 · 한국 시각</p>
-      <dl>{[['승인 금액',row.approved],['수령 확인',received],['연결 진행',row.active],['후원 대기',row.waiting],['배정 보류',row.blocked],['마감 잔액',row.shortfall]].map(([k,v])=>
+      <dl>{[['승인 금액',row.approved],['수령 확인',received],['연결 진행',row.active],['후원 대기',row.waiting],['배정 보류',row.blocked],['입금 미확인',row.unconfirmed],['마감 잔액',row.shortfall]].map(([k,v])=>
         <div key={k}><dt>{k}</dt><dd>{won(Number(v))}</dd></div>)}</dl>
       {connections.length>0&&<div>
         <h3>후원 연결 {connections.length}건</h3>
@@ -51,13 +51,13 @@ export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['
           <button type="button" className={'btn '+(checked?'soft':'main')} onClick={reconcile}>
             {checked?<RotateCcw/>:<CheckCheck/>}{checked?'대조 취소':'대조 완료 처리'}
           </button>
-        </div>:!!row.approved&&<p className="small">전액 수령 또는 일부 수령 마감 후에 대조할 수 있습니다.</p>}
+        </div>:!!row.approved&&<p className="small">{r.state==='unconfirmed'?'수령 확인액이 없어 대조 대상에서 제외됩니다.':'신청을 마감한 뒤 수령 확인액만 대조할 수 있습니다.'}</p>}
     </div>
   </details>
 }
 
 export function Settlement({data,run,initial,review}:Props){
-  const [filter,setFilter]=useState<LedgerFilter>({...defaultFilter,status:initial==='unchecked'||initial==='mismatch'?initial:'all'})
+  const [filter,setFilter]=useState<LedgerFilter>({...defaultFilter,status:initial==='unchecked'||initial==='mismatch'||initial==='unconfirmed'?initial:'all'})
   const [page,setPage]=useState(1),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
   const invalid=!!(filter.from&&filter.to&&filter.to<filter.from)
   const all=data.queue.map(ledger),rows=filterLedger(all,filter),s=totals(rows)
@@ -121,6 +121,7 @@ export function Settlement({data,run,initial,review}:Props){
         <div><span>미대조 {s.unchecked}건</span><b>{won(s.uncheckedAmount)}</b></div>
         <div><span>대조 완료 {s.checked}건</span><b>{won(s.checkedAmount)}</b></div>
       </div>
+      {s.unconfirmed>0&&<p className="small">입금 미확인액 <b>{won(s.unconfirmed)}</b>은 수령액과 정산 대조에서 제외됩니다. 이 금액은 다시 배정하지 않습니다.</p>}
       <p className="small">엑셀에 {filtered?'검색 결과':'전체 신청'} <b>{s.count}건</b>을 모두 담습니다. 신청 번호와 금액이 포함되니 파일은 운영자만 보관하세요.</p>
       {message&&<p role="status" className="st-message">{message}</p>}
     </div>

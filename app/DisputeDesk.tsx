@@ -2,30 +2,49 @@
 
 import {useState} from 'react'
 import {ChevronDown, LockKeyhole, Search} from 'lucide-react'
-import {disputeCategories, showCode, validDisputeText, won, type Dashboard, type Dispute} from './data'
+import {showCode, validDisputeText, won, type Dashboard, type Dispute} from './data'
+import {disputeTitle} from './Dispute'
 import {koreaStamp} from './ledger'
+import {canCloseUnconfirmed,unansweredDelay} from './unresponsive'
+import {OperatorNote} from './OperatorNote'
 import type {Run} from './Ride'
 import './dispute-desk.css'
 
 type Props={data:Dashboard;run:Run;review:(id:string)=>void;initial:string}
-type CaseProps={item:Dispute;run:Run}
-type Result='paid'|'released'|'cancelled'
+type CaseProps={item:Dispute;run:Run;data:Dashboard}
+type Result='paid'|'released'|'cancelled'|'unconfirmed'
 
-const stateNames={open:'신고 접수',review:'검토 중',paid:'수령 확인',released:'연결 해제',cancelled:'신청 취소'}
+const stateNames={open:'신고 접수',review:'검토 중',paid:'수령 확인',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
+const decisionNames={paid:'수령 확인 후 종결',released:'연결 해제 후 종결',cancelled:'신청 취소 후 종결',unconfirmed:'미확인 종료'}
+const closedLabel=(c:Dispute)=>stateNames[c.state]+(c.state==='unconfirmed'?'':' 종결')
 const roles={student:'학생',donor:'후원자',operator:'운영자',legacy:'이전 신고 · 역할 미확인'}
 const outcomes={
   paid:'학생이 확인한 전액을 수령액에 반영하고 신고를 종결합니다.',
-  released:'이 연결을 해제하고 해당 금액을 후원 대기로 돌립니다. 다른 신고가 남아 있으면 추가 연결은 계속 보류됩니다.',
-  cancelled:'신청 전체를 취소합니다. 해당 금액을 다시 배정하지 않습니다.'
+  released:'이 연결을 해제합니다. 신청이 열려 있고 다른 신고가 없으면 해당 금액을 후원 대기로 돌립니다.',
+  cancelled:'신청 전체를 취소합니다. 해당 금액을 다시 배정하지 않습니다.',
+  unconfirmed:'입금 여부를 확인하지 못한 이 금액은 수령액에 포함하지 않고 다른 후원자에게도 배정하지 않습니다.'
 }
 const active=(c:Dispute)=>c.state==='open'||c.state==='review'
 const ready=(c:Dispute)=>c.studentAnswer===c.donorAnswer && (c.studentAnswer==='none'||c.studentAnswer==='paid')
 const issue=(c:Dispute)=>c.studentAnswer==='issue'||c.donorAnswer==='issue'||
   !!(c.studentAnswer&&c.donorAnswer&&c.studentAnswer!==c.donorAnswer)
 
-function Decision({item:c,run}:CaseProps){
+function Reopen({item:c,run,data}:CaseProps){
+  const request=data.queue.find(r=>r.id===c.parent)
+  const connection=c.parent===c.ref?request:request?.parts?.find(p=>p.id===c.ref)
+  const later=data.disputes?.some(d=>d.ref===c.ref&&d.id!==c.id&&(active(d)||d.closed>c.closed))
+  if(later)return <p className="small">재검토 이력이 있습니다. 같은 연결의 최신 신고를 확인하세요.</p>
+  if(!request||!['unconfirmed','ready'].includes(request.state)||connection?.state!=='unconfirmed')return null
+  if(request.reconciliation?.checked)return <p className="small">대조가 끝난 신청입니다. 입금 제보를 재검토하려면 정산 관리에서 먼저 대조를 취소하세요.</p>
+  return <OperatorNote label="재검토 사유" action="재검토 시작" context={'신고 '+showCode(c.id)+' · '+won(c.amount)}
+    description="뒤늦게 입금 제보가 들어오면 기존 기록을 남기고 양측에 다시 확인을 요청합니다. 검토 중에는 이 신청의 추가 후원 연결이 중단됩니다."
+    onConfirm={note=>void run('reopenDispute',{id:c.id,version:c.version,note,confirm:true},'새 신고로 재검토를 시작했습니다.')}/>
+}
+
+function Decision({item:c,run,data}:CaseProps){
   const [reason,setReason]=useState('')
   const [error,setError]=useState('')
+  const [contacted,setContacted]=useState(false)
   if(c.state==='open'){
     return <div className="row dd-action">
       <span>검토를 시작해도 추가 후원 연결은 보류됩니다.</span>
@@ -35,26 +54,48 @@ function Decision({item:c,run}:CaseProps){
       }}>검토 시작</button>
     </div>
   }
-  if(c.state!=='review')return <div className="dd-resolution">
-    <b>처리 사유 · 양측 공개</b><p>{c.resolution||'기록된 처리 사유가 없습니다.'}</p>
-  </div>
-  if(!ready(c))return <div className="dd-pause">
+  if(c.state!=='review')return <>
+    <div className="dd-resolution">
+      <b>처리 사유 · 양측 공개</b><p>{c.resolution||'기록된 처리 사유가 없습니다.'}</p>
+    </div>
+    {c.state==='unconfirmed'&&<Reopen item={c} run={run} data={data}/>}
+  </>
+  const unanswered=canCloseUnconfirmed(c,data.serverNow)
+  if(!ready(c)&&!unanswered)return <div className="dd-pause">
     <strong>{issue(c)?'추가 확인 필요':'양측 답변 대기'}</strong>
     <p>{issue(c)?'양측의 답변이 다르거나 해결되지 않은 문제가 있습니다.':'학생과 후원자가 각각 입금 내역과 송금 여부를 확인해야 합니다.'} 양측이 같은 결과를 확인할 때까지 수령 처리와 재배정을 보류합니다.</p>
+    {!issue(c)&&c.reviewed>0&&(!c.studentAnswer||!c.donorAnswer)&&
+      <p>검토 시작 24시간 후({koreaStamp(c.reviewed+unansweredDelay)})에도 답변이 없으면 양측에 연락을 시도한 뒤 미확인 종료할 수 있습니다.</p>}
   </div>
-
-  const allowed:Result[]=c.studentAnswer==='paid'?['paid']:c.legacyDirect?['released','cancelled']:['released']
+  const parent=data.queue.find(r=>r.id===c.parent)
+  const closedBalance=!!(parent?.parts?.length&&parent.remaining===0&&
+    parent.parts.reduce((sum,p)=>sum+p.amount,0)<parent.amount)
+  const allowed:Result[]=unanswered?['unconfirmed']:c.studentAnswer==='paid'?['paid']:c.legacyDirect?['released','cancelled']:
+    closedBalance&&parent?.parts?.length===1?['cancelled']:['released']
+  const explanation=(result:Result)=>result==='released'&&closedBalance?
+    '이 연결만 해제하고 이전에 마감한 잔액은 다시 배정하지 않습니다.':outcomes[result]
   function finish(result:Result){
+    if(result==='unconfirmed'&&!contacted)return
     const resolution=reason.normalize('NFKC').trim()
     if(resolution.length<2||resolution.length>160){setError('처리 사유를 2~160자로 입력하세요.');return}
     if(!validDisputeText(resolution)){
       setError('계좌번호, 연락처, 링크를 제외하고 입력하세요.');return
     }
-    if(!confirm(['신고 '+showCode(c.id)+' · '+won(c.amount),outcomes[result],
+    if(!confirm(['신고 '+showCode(c.id)+' · '+won(c.amount),explanation(result),
       '학생과 후원자에게 전달할 사유',resolution,'이 내용으로 처리할까요?'].join('\n')))return
-    void run('finishDispute',{id:c.id,version:c.version,result,resolution,confirm:true},stateNames[result]+' 처리로 신고를 종결했습니다.')
+    void run('finishDispute',{id:c.id,version:c.version,result,resolution,confirm:true,
+      ...(result==='unconfirmed'?{contacted:true}:{})},stateNames[result]+' 처리로 신고를 종결했습니다.')
   }
   return <div className="dd-end">
+    {unanswered&&<>
+      <div className="dd-pause">
+        <strong>검토 시작 후 24시간 경과 · 답변 누락</strong>
+        <p>한쪽 이상이 답변하지 않았습니다. 양측에 추가 송금 중단을 안내하고 거래 내역을 확인해 주세요.</p>
+      </div>
+      <label className="agree"><input type="checkbox" checked={contacted} onChange={e=>setContacted(e.target.checked)}/>
+        <span>학생과 후원자 모두에게 연락을 시도했지만 입금 여부를 확인하지 못했습니다.</span>
+      </label>
+    </>}
     <label className="field">
       처리 사유 · 학생과 후원자에게 공개
       <input value={reason} required minLength={2} maxLength={160} autoComplete="off" aria-invalid={!!error}
@@ -63,20 +104,21 @@ function Decision({item:c,run}:CaseProps){
     </label>
     {error&&<p className="error" role="alert">{error}</p>}
     {allowed.map(result=><div key={result} className="row dd-action">
-      <span>{outcomes[result]}</span>
-      <button type="button" className={result==='cancelled'?'btn soft danger':'btn main'} onClick={()=>finish(result)}>
-        {result==='paid'?'수령 확인 후 종결':result==='released'?'연결 해제 후 종결':'신청 취소 후 종결'}
+      <span>{explanation(result)}</span>
+      <button type="button" className={result==='cancelled'||unanswered?'btn soft danger':'btn main'}
+        disabled={unanswered&&!contacted} onClick={()=>finish(result)}>
+        {decisionNames[result]}
       </button>
     </div>)}
   </div>
 }
 
-function CaseRow({item:c,run,review}:CaseProps&Pick<Props,'review'>){
-  const badge=!active(c)?'closed':issue(c)?'issue':ready(c)?'ready':'waiting'
-  const labels=badge==='closed'?stateNames[c.state]+' 종결':badge==='issue'?'추가 확인':badge==='ready'?'양측 일치':'답변 대기'
+function CaseRow({item:c,run,review,data}:CaseProps&Pick<Props,'review'>){
+  const badge=!active(c)?'closed':canCloseUnconfirmed(c,data.serverNow)?'unanswered':issue(c)?'issue':ready(c)?'ready':'waiting'
+  const labels=badge==='closed'?closedLabel(c):badge==='unanswered'?'24시간 무응답':badge==='issue'?'추가 확인':badge==='ready'?'양측 일치':'답변 대기'
   return <details className="dd-case">
     <summary>
-      <span className="dd-main"><strong>{disputeCategories[c.category]}</strong><small>신고 {showCode(c.id)}</small></span>
+      <span className="dd-main"><strong>{disputeTitle(c)}</strong><small>신고 {showCode(c.id)}</small></span>
       <span className="dd-when">{active(c)?stateNames[c.state]:'처리 완료'}<small>{koreaStamp(c.opened).slice(0,16)} 접수</small></span>
       <strong className="dd-amount">{won(c.amount)}</strong>
       <span className="dd-status" data-tone={badge}>{labels}</span>
@@ -96,7 +138,7 @@ function CaseRow({item:c,run,review}:CaseProps&Pick<Props,'review'>){
           const student=role==='student'
           const answer=student?c.studentAnswer:c.donorAnswer
           const at=student?c.studentAt:c.donorAt
-          const words={'':'답변 대기',paid:student?'전액 수령 확인':'전액 송금 확인',
+          const words={'':active(c)?'답변 대기':'답변 없음',paid:student?'전액 수령 확인':'전액 송금 확인',
             none:student?'미수령 · 이체 중단 확인':'미송금 · 이체 중단 확인',issue:'문제 미해결'}
           return <div key={role}><span>{roles[role]} 답변</span><b>{words[answer]}</b>
             {at>0&&<small>{koreaStamp(at)}</small>}
@@ -108,16 +150,16 @@ function CaseRow({item:c,run,review}:CaseProps&Pick<Props,'review'>){
         <ol className="dd-history">
           <li>신고 접수 <span>{koreaStamp(c.opened)}</span></li>
           {c.reviewed>0&&<li>검토 시작 <span>{koreaStamp(c.reviewed)}</span></li>}
-          {c.closed>0&&<li>{stateNames[c.state]} 종결 <span>{koreaStamp(c.closed)}</span></li>}
+          {c.closed>0&&<li>{closedLabel(c)} <span>{koreaStamp(c.closed)}</span></li>}
         </ol>
       </div>
-      <Decision key={c.version} item={c} run={run}/>
+      <Decision key={c.version} item={c} run={run} data={data}/>
     </div>
   </details>
 }
 
 export function DisputeDesk({data,run,review,initial}:Props){
-  const [filter,setFilter]=useState(initial==='open'?'active':initial==='ready'?'ready':'all')
+  const [filter,setFilter]=useState(initial==='open'?'active':['ready','unanswered','unconfirmed'].includes(initial)?initial:'all')
   const [query,setQuery]=useState(initial.startsWith('ref:')?initial.slice(4):'')
   const [limit,setLimit]=useState(20)
   if(!data.admin)return null
@@ -131,6 +173,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
       case 'closed':return !active(c)
       case 'issue':return active(c)&&issue(c)
       case 'ready':return c.state==='review'&&ready(c)
+      case 'unanswered':return canCloseUnconfirmed(c,data.serverNow)
       default:return c.state===filter
     }
   }).sort((a,b)=>Number(active(b))-Number(active(a))||(active(a)?a.opened-b.opened:b.closed-a.closed))
@@ -143,7 +186,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
         <div>추가 확인<strong>{pending.filter(issue).length}건</strong></div>
         <div>미종결 금액<strong>{won(pending.reduce((sum,c)=>sum+c.amount,0))}</strong></div>
       </div>
-      <p>미종결 신고는 먼저 접수된 순서로 표시합니다. 학생과 후원자가 전액 입금 또는 미송금과 이체 중단을 함께 확인한 뒤 종결할 수 있습니다.</p>
+      <p>양측이 전액 입금이나 미송금에 동의하면 수령 처리하거나 연결을 해제할 수 있습니다. 검토 시작 후 24시간이 지나도 한쪽 이상이 무응답이면 양측에 연락을 시도한 뒤 미확인 종료할 수 있습니다. 답변이 다르거나 미해결 문제가 있으면 계속 보류합니다.</p>
       <div className="dd-filters">
         <label><Search size={18} aria-hidden="true"/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setLimit(20)}}
           aria-label="신고·신청·연결 번호 검색" placeholder="신고·신청·연결 번호 검색"/></label>
@@ -151,6 +194,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
           <option value="all">전체 상태</option><option value="active">미종결 전체</option>
           <option value="open">신고 접수</option><option value="review">검토 중</option>
           <option value="issue">추가 확인</option><option value="ready">종결 검토 가능</option>
+          <option value="unanswered">검토 후 24시간 무응답</option><option value="unconfirmed">미확인 종료</option>
           <option value="closed">종결 전체</option><option value="paid">수령 확인 종결</option>
           <option value="released">연결 해제 종결</option><option value="cancelled">신청 취소 종결</option>
         </select>
@@ -160,7 +204,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
     <h3 aria-live="polite">신고 {rows.length}건</h3>
     {!rows.length?<div className="box dd-empty">{cases.length?'조건에 맞는 신고가 없습니다.':'접수된 신고가 없습니다.'}</div>
       :<div className="dd-list">{rows.slice(0,limit).map(item=>
-        <CaseRow key={item.id} item={item} run={run} review={review}/>
+        <CaseRow key={item.id} item={item} run={run} review={review} data={data}/>
       )}</div>}
     {limit<rows.length&&<button type="button" className="btn soft" onClick={()=>setLimit(v=>v+20)}>신고 더 보기</button>}
   </section>

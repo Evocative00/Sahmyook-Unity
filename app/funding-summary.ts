@@ -2,12 +2,12 @@ import {env} from 'cloudflare:workers'
 import {eligibleClaim} from './eligibility-server'
 import type {FundingRange,FundingSummary} from './data'
 
-// Group the shares per claim before bucketing. A claim can have money in all
-// three states, but each won is counted once. Never return a claim identifier.
+// Unconfirmed shares stay assigned but are never public progress or receipts.
+// Read confirmed amounts from the claim so archiving its shares preserves totals.
 export async function fundingSummary(){
  const query=`WITH shares AS (
    SELECT parent,SUM(amount) assigned,
-          SUM(CASE WHEN state<>'done' THEN amount ELSE 0 END) outstanding,
+          SUM(CASE WHEN state IN ('offered','authorized','sent','hold') THEN amount ELSE 0 END) outstanding,
           MAX(CASE WHEN state='hold' THEN 1 ELSE 0 END) blocked
    FROM parts GROUP BY parent
  ), totals AS (
@@ -15,7 +15,7 @@ export async function fundingSummary(){
      CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND ${eligibleClaim('r')}
        THEN r.amount-COALESCE(s.assigned,0) ELSE 0 END waiting,
      CASE WHEN r.state IN ('offered','authorized','sent','hold') THEN r.amount
-          WHEN r.state='ready' THEN COALESCE(s.outstanding,0) ELSE 0 END progress,
+          WHEN r.state IN ('ready','unconfirmed') THEN COALESCE(s.outstanding,0) ELSE 0 END progress,
      CASE WHEN r.state='done' THEN r.amount ELSE r.received END done
    FROM requests r LEFT JOIN shares s ON s.parent=r.id
    WHERE r.state NOT IN ('pending','cancelled','rejected')

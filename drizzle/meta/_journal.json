@@ -120,6 +120,13 @@
       "when": 1798103976231,
       "tag": "0016_suwings_review_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798117039615,
+      "tag": "0017_account_opening",
+      "breakpoints": true
     }
   ]
 }

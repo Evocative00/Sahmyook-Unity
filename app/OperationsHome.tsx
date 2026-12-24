@@ -5,6 +5,7 @@ import {
   Clock3, FileSpreadsheet, GraduationCap, HandHeart, ReceiptText, Settings2, Timer
 } from 'lucide-react'
 import {inReview, matchStatus, missingDetails} from './operations'
+import {canCloseUnconfirmed} from './unresponsive'
 import {participantUrl} from './site.mjs'
 import {phases, won, type Dashboard, type Phase} from './data'
 import {ledger, totals} from './ledger'
@@ -38,6 +39,7 @@ export function OperationsHome({data, go, practiceAvailable}:Props){
     {label:'영수증 추가 확인',count:queue.filter(r=>r.risk?.length).length,icon:ReceiptText,tab:'review',filter:'risk'},
     {label:'회원 인증 추가 확인',count:enrollment.queue?.length,icon:GraduationCap,tab:'mail'},
     {label:'신고 종결 검토 가능',count:data.disputes?.filter(c=>c.state==='review'&&c.studentAnswer===c.donorAnswer&&['none','paid'].includes(c.studentAnswer)).length,icon:ClipboardCheck,tab:'disputes',filter:'ready'},
+    {label:'검토 후 24시간 무응답',count:data.disputes?.filter(c=>canCloseUnconfirmed(c,serverNow)).length,icon:Clock3,tab:'disputes',filter:'unanswered',tone:'warn'},
     {label:'정산 미대조',count:summary.unchecked,icon:ClipboardCheck,tab:'settle',filter:'unchecked'}
   ].filter(t=>t.count)
   const base=participantUrl()
@@ -46,6 +48,7 @@ export function OperationsHome({data, go, practiceAvailable}:Props){
     {label:'연결 진행', amount:summary.active, color:'#64a8ff'},
     {label:'후원 대기', amount:summary.waiting, color:'#c9e2ff'},
     {label:'배정 보류', amount:summary.blocked, color:'#ffa927'},
+    {label:'입금 미확인', amount:summary.unconfirmed, color:'#b465be'},
     {label:'마감 잔액', amount:summary.shortfall, color:'#b0b8c1'},
   ]
   const rate = summary.approved ? Math.floor(1000*summary.received/summary.approved)/10 : 0
@@ -128,7 +131,11 @@ export function OperationsHome({data, go, practiceAvailable}:Props){
           <dd>{won(amount)}</dd>
         </div>)}
       </dl>
-      {!!(summary.blocked||summary.shortfall)&&<p className="small">배정 보류는 신고로 추가 후원이 중단된 잔액입니다. 마감 잔액은 일부만 수령하고 마감한 금액 중 미지원분입니다.</p>}
+      {!!(summary.blocked||summary.shortfall)&&<p className="small">배정 보류는 신고로 추가 후원이 중단된 잔액입니다. 마감 잔액은 추가 후원을 받지 않고 마감한 미배정액입니다.</p>}
+      {summary.unconfirmed>0&&<div className="row">
+        <p className="small">입금 미확인액은 수령액에서 제외하고 다시 배정하지 않습니다.</p>
+        <button className="link" type="button" onClick={()=>go('settle','unconfirmed')}>미확인액 확인</button>
+      </div>}
       <div className="row op-reconcile">
         <span>정산 대조 완료 <b>{summary.checked} / {summary.eligible}건</b></span>
         <button type="button" className="btn main" onClick={()=>go('settle','')}><FileSpreadsheet aria-hidden="true"/>정산 관리·엑셀 다운로드</button>

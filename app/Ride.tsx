@@ -6,7 +6,8 @@ import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
 import {hasLiveActivity,isPublicSummaryPage,refreshDelay,refreshGate} from './refresh-policy'
-import {ReportForm,MyDisputes} from './Dispute'
+import {ReportForm,MyDisputes,focusDispute} from './Dispute'
+import {ledger} from './ledger'
 import {OfferClock, ServerOffset} from './OfferClock'
 import {Receipt,readKey,receiptHeaders} from './Receipt'
 import {currentLogin,loginHeaders,rememberLogin,forgetLogin,revokeLogin} from './student-session'
@@ -61,7 +62,7 @@ function Home({data}:{data:Dashboard}){
   :stage==='pre'&&!c.accepting&&data.mail.open&&data.enrollment.state!=='approved'?['#verify','학생 사전 인증','학교 메일과 수윙스가 필요해요'] as const
   :['#apply','교통비 신청하기','낸 교통비와 영수증을 등록해요'] as const
  const second=stage==='closed'?['#guide','이용 안내','지원 기준과 문의처를 확인해요'] as const
-  :ongoing?['#me','내 후원 확인','송금할 내역을 확인해요'] as const
+  :ongoing?['#me','내 후원 확인','진행 중인 내역을 확인해요'] as const
   :['#give','교통비 후원하기','한도를 정하면 한 건과 연결돼요'] as const
  return <>
  <section className="home-top">
@@ -107,6 +108,7 @@ function Guide({c}:{c:Config}){
  ['교통비를 언제 받을 수 있나요?','운영자 검토 후 후원자가 연결되면 내역에서 송금 정보를 전달할 수 있어요. 후원자 수와 금액에 따라 지원이 보장되지는 않습니다. 선결제가 어려우면 현장 안내 창구에 먼저 문의하세요.'],
  ['송금은 어떻게 하나요?','후원자는 한 번에 한 건씩 참여합니다. 분할 후원은 내역에 표시된 본인 몫만 보내세요. 학생이 동의하면 계좌가 표시됩니다. 외부 은행 앱에서 받는 분과 금액을 확인하고 한 번만 이체하세요. 이 사이트는 돈을 보관하지 않으며 기부금영수증을 발급하지 않습니다.'],
  ['잘못 보내거나 받지 못했다면요?','내역에서 해당 후원의 송금·수령 문제 신고를 눌러 주세요. 송금을 멈추고 학생과 후원자가 각자 은행 앱에서 확인한 결과를 답하면 운영자가 검토합니다. 송금액이 다르거나 중복 입금 등 문제가 남아 있으면 아직 문제가 있어요를 선택하세요.'],
+ ['상대방이 응답하지 않으면요?','학생 동의 후 30분 이상 후원자가 계좌를 한 번도 열지 않은 것이 확인되면 운영자가 연결을 해제할 수 있어요. 열람 여부가 불분명하거나 이미 열었거나 송금 알림을 보냈다면 이체를 멈추고 신고해 주세요. 검토 시작 후 24시간이 지나도 한쪽 이상이 답변하지 않으면 운영자가 양측에 연락을 시도한 뒤 미확인 종료할 수 있어요. 미해결 문제가 있다고 답하면 계속 보류합니다. 미확인 금액은 수령액에 포함하지 않고 다시 배정하지 않아요. 나중에 입금이 확인되면 운영진에게 신고 번호만 알려 주세요.'],
  ['이미 접수된 영수증이라고 나와요.','같은 사진은 개인 교통비와 조별 택시비에 한 번만 사용할 수 있습니다. 신청 내역과 중복 첨부 여부를 확인하세요. 본인이 신청하지 않았다면 사진을 다시 편집해 올리지 말고 운영 문의처로 연락해 주세요.'],
  ['내역은 어디서 다시 볼 수 있나요?','가입한 이메일로 로그인하면 다른 기기에서도 마이페이지에 교통비 신청, 택시 합승, 후원 내역이 표시돼요. 비회원 내역은 따로 관리합니다. 같은 브라우저에서 로그아웃한 상태로 상단의 비회원 내역을 열거나, 로그인 화면의 비회원 내역 찾기에서 보관한 개인 조회키로 복원하세요. 조회키는 절대 공유하지 마세요.'],
  ['내 정보는 어떻게 관리되나요?',privacy+' 후원자 표시명은 본인이 입력한 정보로, 실명 인증을 거치지 않습니다. 동문 인증 표시는 운영자가 졸업 증빙을 확인했다는 뜻입니다. 금액과 처리 현황은 합계만 공개합니다.']
@@ -126,14 +128,15 @@ export async function photo(file:File){
 
 export function AlumniBadge({children}:{children:ReactNode}){return <span className="alumni-badge"><GraduationCap aria-hidden="true"/>{children}</span>}
 export function RecordHead({r}:{r:RecordView}){
- return <><div className="row"><span className={'tag '+r.state}>{r.state==='ready'&&r.parts?.length?'후원 진행 중':states[r.state]}</span><span className="small">{time(r.created)} 접수</span></div>
+ const reviewing=r.parts?.some(p=>p.state==='hold')
+ return <><div className="row"><span className={'tag '+r.state}>{reviewing?'입금 확인 보류':r.state==='ready'&&r.parts?.length?'후원 진행 중':states[r.state]}</span><span className="small">{time(r.created)} 접수</span></div>
  <div className="row"><h3 className="id">{showCode(r.id)}</h3><strong className="amount">{won(r.amount)}</strong></div>
  {r.settlement&&<p className="small">조별 택시비 · {showCode(r.settlement)}</p>}
  {r.parent&&<p className="small">신청 {showCode(r.parent)} · 전체 {won(r.fullAmount||r.amount)} 중 이번 후원 {won(r.amount)}</p>}
  {r.inbound!==undefined&&<div className="muted">오는 길 {won(r.inbound)} · 귀갓길 {won(r.outbound||0)}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
 }
 export function Card({r,run,student,approved,practice=false}:{r:RecordView,run:Run,student:boolean,approved:boolean,practice?:boolean}){
- const openDisputes=()=>{const el=document.getElementById('my-disputes');el?.focus({preventScroll:true});el?.scrollIntoView({block:'start'})}
+ const openDisputes=()=>focusDispute(r.id)
  const act=(action:string,options={},msg='처리했습니다.')=>run(action,{id:r.id,rev:r.rev,...options},msg);
  const press=(a:string,label:string,confirm:string,soft=false)=><button className={'btn '+(soft?'soft':'main')} onClick={()=>{if(window.confirm(confirm))act(a)}}>{label}</button>
  const s=r.state;
@@ -143,7 +146,9 @@ export function Card({r,run,student,approved,practice=false}:{r:RecordView,run:R
  {s==='pending'&&<p>운영자가 증빙을 확인하고 있어요.</p>}
  {s==='ready'&&!r.parts?.length&&<p>후원자를 기다리고 있어요. 연결되면 여기서 동의를 결정할 수 있어요.</p>}
  {!!r.parts?.length&&<>
- <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>{s==='ready'&&<span>{r.parts.some(p=>p.state==='hold')?'문제 확인 중 · 추가 연결 중지':'새 후원 가능액 '+won(r.remaining||0)}</span>}</div>
+ <div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>
+ {r.parts.some(p=>p.state==='unconfirmed')&&<span>입금 미확인 {won(ledger(r).unconfirmed)} · 재배정 제외</span>}
+ {s==='ready'&&<span>{r.parts.some(p=>p.state==='hold')?'문제 확인 중 · 추가 연결 중지':'새 후원 가능액 '+won(r.remaining||0)}</span>}</div>
  {s==='ready'&&!practice&&<p className="small">후원자마다 계좌 제공을 결정하고, 실제 입금된 금액을 각각 확인하세요.</p>}
  {r.parts.map(p=><Card key={p.id} r={p} run={run} student={student} approved={approved} practice={practice}/>)}</>}
  {s==='partial'&&<p>추가 후원을 종료하고 실제 수령한 금액만 집계했습니다.</p>}
@@ -157,9 +162,10 @@ export function Card({r,run,student,approved,practice=false}:{r:RecordView,run:R
  <button className="btn main">동의하고 송금 정보 전달</button></form>:<p>학생이 동의하면 이 화면에 송금 정보가 표시됩니다. 아직 이체하지 마세요.</p>}
  {press('release',student?'이번 연결 거절':'연결 취소','연결을 취소하고 신청을 후원 대기로 돌릴까요?',true)}
  </OfferClock>}
- {!practice&&(s==='authorized'||s==='sent')&&<p className="small">계좌가 제공돼 자동 해제되지 않는 건이에요. 송금이나 수령에 문제가 있으면 아래에서 신고해 주세요.</p>}
+ {!practice&&(s==='authorized'||s==='sent')&&<p className="small">학생 동의 후에는 자동 해제되지 않아요. 응답이 없거나 송금·수령에 문제가 있으면 이체를 멈추고 아래에서 신고해 주세요.</p>}
  {s==='authorized'&&!student&&<>
  {r.paused?<Note>추가 확인 중이라 계좌 조회를 잠시 중지했습니다. 이체를 멈추고 이미 이체가 끝난 경우에만 송금 사실을 알려 주세요.</Note>:<>
+ {!practice&&<p className="small">새로 동의한 연결은 계좌를 처음 열어 본 시각을 기록해요. 운영자가 미열람 여부를 확인할 때 사용합니다.</p>}
  <Payment r={r} run={run}/>
  {practice?<Note>연습용 정보만 확인한 뒤 ‘보냈어요’를 누르세요. 실제로 송금하지 마세요.</Note>
  :<Note>은행 앱에서 예금주와 금액을 확인하고 한 번만 보내세요. 송금 목적 외 사용이나 보관은 금지됩니다. 이미 이체했다면 다시 송금하지 마세요.</Note>}</>}
@@ -170,6 +176,10 @@ export function Card({r,run,student,approved,practice=false}:{r:RecordView,run:R
  {(!practice||s==='sent')&&press('receive','전액 받았어요',practice?won(r.amount)+'을 연습에서 수령한 것으로 표시할까요?':won(r.amount)+' 입금을 확인했나요? 수령을 확정하면 지원이 종료됩니다.')}</>}
  {s==='sent'&&!student&&<p>{practice?'학생 역할에서 가상 수령을 확인해 주세요.':'학생이 실제 입금을 확인하는 중입니다. 추가 송금하지 마세요.'}</p>}
  {s==='hold'&&<><Note>이 연결은 신고가 접수돼 보류 중입니다. 다시 송금하지 말고 거래 내역을 확인한 뒤 답변해 주세요.</Note><button className="btn soft" type="button" onClick={openDisputes}>신고 확인 및 답변</button></>}
+ {s==='unconfirmed'&&!r.parts?.length&&<>
+   <Note>입금 여부를 확인하지 못해 이 금액은 수령액에 포함하지 않고 다시 배정하지 않아요. 추가 송금하지 마세요. 뒤늦게 입금이나 이체가 확인되면 운영진에게 신고 번호만 알려 주세요.</Note>
+   <button className="btn soft" type="button" onClick={openDisputes}>신고 번호와 처리 내역 보기</button>
+ </>}
  {(s==='pending'||s==='ready'&&!r.parts?.length)&&press('cancel','신청 취소','이 신청을 취소할까요?',true)}
  {!practice&&(s==='sent'||s==='authorized')&&<ReportForm r={r} run={run}/>}
  {s==='done'&&<p className="success"><Check/>학생이 수령을 확인했습니다.</p>}
@@ -198,8 +208,8 @@ function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onT
   if(!focus)return
   choose(target)
   const timer=setTimeout(()=>{
-   const dispute=['reported','reviewing','answered','resolved'].includes(focus.kind)?document.getElementById('my-disputes'):null
-   const card=dispute||document.getElementById('record-'+focus.ref)
+   if(['reported','reviewing','answered','resolved','released','unconfirmed','reopened'].includes(focus.kind)&&focusDispute(focus.ref))return
+   const card=document.getElementById('record-'+focus.ref)
    card?.focus({preventScroll:true});card?.scrollIntoView({block:'start'})
   },80)
   return()=>clearTimeout(timer)
@@ -207,7 +217,7 @@ function History({data:d,run,focus,onTaxiVisible}:Screen&{focus?:RecordFocus,onT
  const claims=d.mine.filter(r=>!['cancelled','rejected'].includes(r.state))
  const received=claims.reduce((n,r)=>n+(r.received||0),0)
  const total=claims.reduce((n,r)=>n+r.amount,0)
- const incoming=d.mine.flatMap(r=>r.parts?.length?r.parts:active.includes(r.state)||r.state==='done'?[r]:[])
+ const incoming=d.mine.flatMap(r=>r.parts?.length?r.parts:active.includes(r.state)||r.state==='done'||r.state==='unconfirmed'?[r]:[])
  const verified=d.enrollment.state==='approved'||d.enrollment.state==='alumni'
  const label=({approved:'재학 인증 완료',alumni:'삼육대 동문 인증 완료',pending:(d.enrollment.kind==='alumni'?'졸업':'재학')+' 증빙 검토 중',rejected:'증빙 보완 필요',none:d.mail.school?'수윙스 재학 인증 필요':'동문 인증 필요'})[d.enrollment.state]
  const list=(rows:RecordView[],student:boolean)=>rows.map(r=><Card key={r.id} r={r} run={run} student={student} approved={signed&&!!d.mail.school&&d.enrollment.state==='approved'}/>)
