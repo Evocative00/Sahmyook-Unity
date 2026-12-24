@@ -41,9 +41,11 @@ export default function OwnerLogin(){
  }
 
  return <main className="owner-login">
-  <EmergencyCall/>
-  <div className="owner-login-panel">
+  <div className="owner-login-bar">
    <a className="brand" href="/#home"><img src="/syu.png" width="36" height="36" alt="삼육대학교"/>삼육동행</a>
+   <EmergencyCall/>
+  </div>
+  <div className="owner-login-panel">
    <section aria-labelledby="owner-title">
     <div className="owner-login-heading">
      <ShieldCheck size={30} aria-hidden="true"/>

@@ -24,9 +24,10 @@ async function page(head:boolean){
 <link rel="icon" href="/favicon.svg">
 <style nonce="${nonce}">
 *{box-sizing:border-box}
+html{scroll-padding-top:74px}
 body{margin:0;background:#f2f4f6;color:#191f28;font:16px/1.6 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;letter-spacing:-.02em;word-break:keep-all;overflow-wrap:anywhere}
 main{width:min(92%,460px);margin:clamp(30px,11vh,112px) auto 32px}
-header{display:flex;align-items:center;justify-content:space-between;padding:0 4px 14px}
+header{position:sticky;top:0;z-index:1;background:#f2f4f6;display:flex;align-items:center;justify-content:space-between;padding:8px 4px 14px}
 header a{display:flex;align-items:center;gap:8px;font-size:21px;font-weight:750;color:inherit}
 header .emergency-call{justify-content:center;gap:5px;min-width:44px;height:44px;padding:0 12px;border-radius:12px;background:#fdecee;color:#d22030;font-size:16px;font-weight:700}
 section{padding:clamp(22px,6vw,36px);background:white;border-radius:24px;box-shadow:0 6px 28px #17365a08}

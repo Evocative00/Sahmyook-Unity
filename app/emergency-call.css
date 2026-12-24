@@ -3,4 +3,3 @@
 .emergency-call:active{background:#fbd9dd}
 .emergency-call:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 @media(max-width:740px){.emergency-call{padding:0 10px}}
-.owner-login .emergency-call{position:fixed;top:12px;right:16px}

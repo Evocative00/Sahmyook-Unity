@@ -5,7 +5,7 @@
  --ink:#191f28;--navy:#191f28;--body:#4e5968;--muted:#6b7684;--line:#e5e8eb;--light:#f2f4f6;
  --primary:#3182f6;--green:#1b64da;--mint:#e8f3ff;--gold:#ffdd78;--red:#d22030;--warn:#a84300;
 }
-html{background:#f2f4f6;scroll-padding-top:1rem}
+html{background:#f2f4f6;--header-clearance:88px;scroll-padding-top:var(--header-clearance)}
 body{margin:0;font:1rem/1.6 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;color:var(--ink);word-break:keep-all;overflow-wrap:anywhere}
 h1,h2,h3,p{margin:0}h1,h2,h3,b,strong{line-height:1.4}h1{letter-spacing:-.02em}h2{letter-spacing:-.01em}h1,h2{text-wrap:balance}
 h1{font-size:1.875rem}h2{font-size:1.25rem}h3{font-size:1.0625rem}p,p.small{color:var(--body)}
@@ -16,8 +16,7 @@ button,a,summary,select{cursor:pointer}button:disabled{opacity:.52;cursor:wait}
 svg{flex-shrink:0;stroke-width:1.75}
 .wrap{width:min(1120px,92%);margin-inline:auto}
 /* The header stays on screen so the 112 button is always within reach. */
-html{scroll-padding-top:88px}
-header{background:white;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header{background:white;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:51}
 .bar,nav,.brand,.personal,.row,.btn,.links,.refresh,.success,.codeform,.pills,.tabs,.bank,.total,.switch,.agree,.upload,.note,.proofs,.toast,.hamburger{display:flex;align-items:center;gap:12px}
 .row,.total,.switch{justify-content:space-between;flex-wrap:wrap}
 .bar{height:76px}.brand{font-size:1.5rem;font-weight:700;gap:9px;letter-spacing:-.03em}.badge{color:var(--muted);font-size:.875rem}.tag{background:var(--mint);color:var(--green);font-weight:600;font-size:.875rem;padding:4px 10px;border-radius:8px}
@@ -69,14 +68,16 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 .guide details{border-bottom:1px solid var(--line);padding:15px 0}.guide .note{margin-top:24px}
 .blank{text-align:center;padding:55px 22px;display:grid;justify-items:center;gap:18px}.blank svg{color:var(--green)}
 .toast,.working{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;color:white;background:#333d4b;max-width:min(95%,600px);width:max-content;padding:16px 23px;border-radius:16px}
-.toast button{color:inherit;display:flex;align-items:center}.alert{background:#d22030}.working{bottom:auto;top:20px}
+.toast button{color:inherit;display:flex;align-items:center}.alert{background:#d22030}
+.working{bottom:auto;top:var(--header-clearance);pointer-events:none}
 @media(max-width:900px){
  .badge{display:none}.bar{gap:10px}
 }
 @media(max-width:740px){
  .bar{height:66px;gap:9px}.brand{font-size:1.25rem}.brand img{width:32px;height:32px}.personal{margin-left:auto;padding:8px 10px}.hamburger{display:flex;width:40px;height:44px;justify-content:center}
- html{scroll-padding-top:72px}
- nav{display:none}nav.shown{max-height:calc(100dvh - 66px);overflow-y:auto;display:flex;flex-direction:column;align-items:stretch;position:absolute;background:white;top:100%;right:0;left:0;padding:12px 6% 20px;border-bottom:1px solid var(--line);gap:5px}
+ html{--header-clearance:72px}
+ nav{display:none}nav.shown{max-height:calc(100dvh - var(--header-clearance) - var(--dock-height,0px));overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;align-items:stretch;position:absolute;background:white;top:100%;right:0;left:0;padding:12px 6% 20px;border-bottom:1px solid var(--line);gap:5px}
+ nav.shown a{flex:none}
  main{padding:16px 0 48px}
  h2{font-size:1.25rem}h1{font-size:1.625rem}
  .pair{grid-template-columns:1fr}

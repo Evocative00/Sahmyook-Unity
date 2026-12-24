@@ -42,6 +42,11 @@ async function exercise(configured) {
     const html = await (await request('/admin', headers)).text()
     assert.equal(html.includes('data-owner-login="true"'), !signedIn)
     assert.equal(html.includes('data-owner-console="true"'), signedIn)
+    assert.match(html, /<a\b[^>]*href="tel:112"/, '운영자 화면의 긴급 전화 링크')
+    if (!signedIn) {
+      const bar = html.match(/<div class="owner-login-bar">([\s\S]*?)<\/div>/)?.[1]
+      assert(bar?.includes('href="tel:112"'), '긴급 전화 링크는 로그인 폼과 분리된 상단 영역에 표시')
+    }
     assert(!html.includes(key) && !html.includes(digest(key)))
   }
   async function deniedLogin(headers, value, status) {
