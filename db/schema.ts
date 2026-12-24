@@ -1,6 +1,11 @@
 import { text, integer, sqliteTable, uniqueIndex, index, blob, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
+// Short-lived quotas only. No plain email addresses, tokens or action URLs.
+export const mailQuota=sqliteTable('auth_mail_quota',{
+  bucket:text().primaryKey().notNull(), hits:integer().notNull(), expires:integer().notNull()
+},t=>[index('auth_mail_expiry').on(t.expires)])
+
 export const settings = sqliteTable("settings", {
   id: integer().primaryKey(), name: text().notNull(), date: text().notNull(), place: text().notNull(),
   cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),

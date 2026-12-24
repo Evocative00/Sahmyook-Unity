@@ -1,5 +1,6 @@
 import {env} from 'cloudflare:workers'
 import type {MailState} from './data'
+import {pilotAddresses} from './auth/deliver-mail'
 
 type Provider={apiKey:string;project:string}
 type Config={secret:string;enabled:number;rev:number}
@@ -65,6 +66,10 @@ export async function emailActionProject(){
  const row=await saved()
  return row&&keyReady()?provider(row):null
 }
+export function pilotEnabled(project:string){
+ return env.MAIL_PILOT_ENABLED==='1'&&!!project&&project===env.FIREBASE_PROJECT_ID&&
+   !!env.FIREBASE_ACCESS_TOKEN&&!!env.RESEND_API_KEY&&pilotAddresses(env.MAIL_PILOT_RECIPIENTS).length>0
+}
 export async function mailState(user:string|null,admin:boolean):Promise<MailState>{
  const cfg=await config(),p=provider(cfg)
  const open=!!(p&&cfg.enabled&&keyReady())
@@ -72,6 +77,7 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  const data:MailState={open,verified:school!==null}
  if(school!==null)data.school=!!school
  if(p&&keyReady())data.apiKey=p.apiKey
+ if(p&&keyReady()&&pilotEnabled(p.project))data.pilot=true
  if(admin){
   const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
   data.manager={connected:!!p,rev:cfg.rev,total:total||0,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
@@ -103,9 +109,9 @@ async function manage(b:Payload,cfg:Config){
  return result.meta.changes?response():response('설정이 바뀌었습니다. 새로고침하세요.',409)
 }
 
-async function confirmMail(b:Payload,cfg:Config,p:Provider){
- const token=value(b.idToken)
- if(b.consent!==true||token.length>8192||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))return response('삼육동행 계정으로 로그인하고 인증 안내를 확인하세요.')
+// Firebase checks the current account before any action, including a resend.
+export async function passwordAccount(token:string,p:Provider,purpose:'login'|'verify'){
+ if(token.length>8192||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))return response('삼육동행 계정으로 로그인하고 인증 안내를 확인하세요.')
  let email:string,uid:string,school:boolean
  try{
   // Firebase validates the token. The current verified status comes exclusively from
@@ -117,7 +123,9 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   if(!r.ok)return response('인증을 확인할 수 없습니다. 다시 로그인해 주세요.',401)
   const info=await r.json() as {users?:{localId:string;email?:string;emailVerified?:boolean;disabled?:boolean;tenantId?:string}[]}
   const u=info.users?.[0]
-  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==true)return response('가입한 이메일의 받은편지함에서 인증 링크를 먼저 열어 주세요.',403)
+  const needsVerified=purpose==='login'
+  if(!u?.localId||u.disabled||u.tenantId||u.emailVerified!==needsVerified)
+   return response(needsVerified?'가입한 이메일의 받은편지함에서 인증 링크를 먼저 열어 주세요.':'인증 대기 중인 계정으로 다시 로그인하세요.',403)
   const claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
   if(claims.aud!==p.project||claims.iss!=='https://securetoken.google.com/'+p.project||claims.sub!==u.localId||claims.firebase?.sign_in_provider!=='password')
    return response('삼육동행에서 만든 이메일 계정으로 다시 로그인하세요.',403)
@@ -130,6 +138,13 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   school=schoolMail.test(email)
   if(!school&&(email.length>254||!personalMail.test(email))||email.includes('..')||email.includes('.@'))return response('사용할 수 없는 이메일 주소입니다. 다른 주소로 가입해 주세요.',403)
  }catch{return response('Firebase 인증을 확인할 수 없습니다. 잠시 후 다시 시도하세요.',502)}
+ return {email,uid,school}
+}
+async function confirmMail(b:Payload,cfg:Config,p:Provider){
+ if(b.consent!==true)return response('삼육동행 계정으로 로그인하고 인증 안내를 확인하세요.')
+ const accountInfo=await passwordAccount(value(b.idToken),p,'login')
+ if(accountInfo instanceof Response)return accountInfo
+ const {email,uid,school}=accountInfo
  // Use the verified address to find a pre-upgrade student, then pin that row
  // to the Firebase project + UID. A new account never inherits a guest key.
  const [address,account]=await Promise.all([addressId(email),addressId('firebase:'+p.project+':'+uid)])
@@ -156,6 +171,15 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   return response('기존에 인증한 계정 정보와 일치하지 않습니다. 운영자에게 문의해 주세요.',409)
  }
  return Response.json({ok:true,session,expiresAt,masked:email.slice(0,1)+'***'+email.slice(email.indexOf('@'))},{headers:{'Cache-Control':'private, no-store'}})
+}
+// D1 serializes concurrent reservations. Expired rows are reclaimed on the next request.
+export async function reserveMailSlot(scope:string,limit:number,lifetime:number){
+ const bucket=await addressId('pilot:'+scope),now=Date.now()
+ const [,result]=await env.DB!.batch([
+  q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
+  q('INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 WHERE hits<?',bucket,now+lifetime,limit)
+ ])
+ return result.meta.changes===1
 }
 async function sessionHash(session:string){
  return base(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('student-session:'+session))))
