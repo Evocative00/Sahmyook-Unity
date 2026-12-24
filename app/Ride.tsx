@@ -46,7 +46,7 @@ function MobileNav({page,active,signed,guest,loading,onSelect}:{page:string;acti
  </nav>
 }
 const active=['offered','authorized','sent','hold'];
-export const formatDate=(v:string)=>v?new Date(v+'T00:00:00+09:00').toLocaleDateString('ko-KR',{month:'long',day:'numeric',year:'numeric',weekday:'short',timeZone:'Asia/Seoul'}):'추후 공지';
+export const formatDate=(v:string)=>v?new Date(v+'T00:00:00+09:00').toLocaleDateString('ko-KR',{month:'long',day:'numeric',year:'numeric',weekday:'long',timeZone:'Asia/Seoul'}):'추후 공지';
 export const time=(v:number)=>new Date(v).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'});
 const jump=(h:string)=>{location.hash=h;window.scrollTo(0,0)};
 export function Field({label,children}:{label:string;children:ReactNode}){return <label className="field"><span>{label}</span>{children}</label>}
