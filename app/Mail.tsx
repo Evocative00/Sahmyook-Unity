@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen,UserRoundPlus} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
-import {photoNotice,resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
+import {alumniGuide,alumniNotice,photoNotice,resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
 import {MailCapacity} from './MailCapacity'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
@@ -24,7 +24,7 @@ export function MailLink({data:d}:{data:Dashboard}){
   state==='alumni'?['삼육대 동문 인증 완료','후원하면 연결된 학생에게 동문 인증 표시가 보여요.','확인하기']:
   state==='pending'?[d.enrollment.kind==='alumni'?'졸업 증빙 검토 중':'학적 증빙 검토 중','운영자가 제출한 자료를 확인하고 있어요.','진행 상황']:
   state==='rejected'?['증빙을 다시 확인해 주세요','검토 의견을 확인하고 자료를 보완해 주세요.','의견 보기']:
-  verified&&!d.mail.school?['이메일 확인됨 · 졸업 증빙 필요','졸업증명서를 제출하면 동문 인증을 받을 수 있어요.','증빙 제출']:
+  verified&&!d.mail.school?['이메일 확인됨 · 졸업 증빙 필요','개인정보를 가린 졸업증명서나 학위증 사진을 제출하세요.','증빙 제출']:
   verified?['학교 메일 확인 완료',open?'재학생은 수윙스 화면을, 동문은 졸업 증빙을 제출하세요.':'지금은 재학·동문 인증 접수가 닫혀 있어요.',open?'증빙 제출':'안내 보기']:
   !open&&d.mail.apiKey?['로그인','기존 회원은 마이페이지에서 내역을 확인하세요.','로그인']:
   ['회원가입하고 미리 인증하기',open?'재학생은 학교 메일, 동문은 개인 메일로도 가입할 수 있어요.':'재학생은 @syuin.ac.kr 학생 메일을 미리 준비해 주세요.',open?'가입하기':'준비 중']
@@ -253,12 +253,12 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <button className={schoolChoice&&!linkSent?'btn soft':'btn main'} onClick={()=>handle(()=>complete(token))}>메일 확인 후 계속하기</button>
     <Note>메일이 보이지 않으면 정크 메일함에서 noreply@sudonghaeng.kr을 찾아보세요.</Note>
     <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
-    <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. 교통비를 신청하려면 수윙스 재학 인증도 필요해요.</p></>}
+    <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. {!school||kind==='alumni'?'동문 인증에는 개인정보를 가린 졸업증명서나 학위증 사진이 필요해요.':'교통비를 신청하려면 수윙스 재학 인증도 필요해요.'}</p></>}
    <button type="button" className="link" onClick={()=>show('login')}>다시 로그인</button>
   </>:<><form className={login&&mode==='login'?'stack login-form':'stack'} method="post" onSubmit={submit}>
    <h2>{mode==='signup'?'회원가입':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
    {mode==='signup'&&<><KindPicker kind={kind} onPick={pick}/>
-    <p className="small">{alumni?'가입 후 졸업증명서를 제출하면 운영자가 확인하고 동문으로 인증해 드려요. 동문 계정으로는 후원에 참여할 수 있어요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
+    <p className="small">{alumni?'가입 후 개인정보를 가린 졸업증명서나 학위증 사진을 제출하세요. 학번이나 학위번호는 필요 없어요. 운영자가 졸업 사실을 직접 확인해요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
    <Field label={mode==='signup'&&!alumni?'삼육대 학생 이메일':'이메일'}>
     <input name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} placeholder={alumni?'학교 메일 아이디 또는 개인 이메일 주소':'아이디 또는 이메일 주소'} aria-describedby="mail-address-hint" onChange={e=>{setEmail(e.target.value);fail('');say('')}}/>
     <span id="mail-address-hint" className="muted">{typed&&!typed.includes('@')?'사용할 주소 · '+address:alumni&&pilot==='school'?'학교 메일은 아이디만 입력해도 돼요. 개인 메일은 전체 주소를 입력하면 인증 링크를 보내요.':mode==='signup'&&!alumni?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
@@ -312,11 +312,16 @@ export function Verify({data:d,run,login=false}:Props&{login?:boolean}){
   <Support contact={d.config.contact}/>
   <GuestEntry/>
   <section className="box guide">
-   <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 학교 메일이나 개인 메일로 가입하세요. 졸업증명서에서 학교명, 졸업 사실, 학번이나 학위번호만 남긴 사진을 제출하면 운영자가 확인합니다. 인증된 동문이 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않습니다. 인증하지 않아도 후원할 수 있어요.</p></details>
+   <details><summary>졸업한 동문도 가입할 수 있나요?</summary><p>회원가입에서 동문을 선택하고 학교 메일이나 개인 메일로 가입하세요. {alumniGuide}</p><p>인증 후 로그인하고 후원하면 연결된 학생에게 동문 인증 표시가 보여요. 이름과 이메일은 보이지 않습니다. 인증하지 않아도 후원할 수 있어요.</p></details>
    <details><summary>학교 메일은 어디서 만드나요?</summary><p>SU-WINGs의 학생 서비스에서 기타 → 오피스365를 찾아 가입한 뒤 <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer">Outlook</a>에서 메일을 확인하세요.</p></details>
    <details><summary>다른 기기에서도 확인할 수 있나요?</summary><p>가입한 이메일과 삼육동행 비밀번호로 <a href="#login">로그인</a>하면 회원 내역을 확인할 수 있습니다. 로그인은 현재 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 마이페이지의 로그아웃을 이용하세요. 비회원 내역은 별도 조회키로 관리합니다.</p></details>
    <details><summary>재학 인증이 꼭 필요한가요?</summary><p>교통비 신청과 택시 동행에는 학교 메일 인증과 수윙스 재학 확인이 필요합니다. 학적정보조회 → 학적기본 탭에서 학적상태가 ‘재학’인 학생만 참여할 수 있어요. 후원은 가입이나 인증 없이 할 수 있어요.</p></details>
-   <details><summary>인증 정보는 어떻게 관리되나요?</summary><p>삼육동행은 이메일과 학번 또는 학위번호의 변환값, 회원 인증 상태를 기록합니다. 수윙스 화면에서 학번과 학적상태 두 칸만 기기에서 잘라 제출합니다. 자동 승인 시 이미지를 저장하지 않습니다.</p><p>동문 졸업 증빙과 판독이 어려운 학생 증빙만 검토를 위해 제출합니다. {photoNotice}</p><p>행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요.</p></details>
+   <details><summary>인증 정보는 어떻게 관리되나요?</summary>
+    <p>삼육동행은 이메일의 변환값과 회원 인증 상태를 기록합니다. 재학생은 수윙스 화면에서 학번과 학적상태 두 칸만 잘라 제출합니다. 학번은 변환값으로 보관하고 자동 승인 시 이미지는 저장하지 않습니다.</p>
+    <p>{alumniNotice}</p>
+    <p>운영자는 동문 졸업 증빙과 판독이 어려운 재학생 증빙을 직접 확인합니다. {photoNotice}</p>
+    <p>행사 마감과 이의 처리가 끝나면 운영자가 개인 기록을 삭제합니다. Firebase 계정은 별도로 관리됩니다. 계정 삭제는 운영진에게 요청하세요.</p>
+   </details>
   </section>
  </div>
 }

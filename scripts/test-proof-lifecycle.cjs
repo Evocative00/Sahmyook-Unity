@@ -245,8 +245,22 @@ async function main() {
 
     const alumni = await signup('alumni')
     const diploma = jpeg(4096)
-    await api(alumni, { action: 'enroll', kind: 'alumni', number: '12345678', image: photo(diploma), consent: true })
+    const submitDiploma = { action: 'enroll', kind: 'alumni', image: photo(diploma), consent: true }
+    // A diploma can still be reviewed after switching from D1 to R2.
+    await api({ ...alumni, 'x-test-storage': 'legacy' }, submitDiploma)
+    const { id: d1Grad } = (await queue()).find(e => e.kind === 'alumni')
+    assert.match((await evidence(d1Grad)).image, /^d1\/enrollment\//)
+    await checkImage('evidence=' + d1Grad, diploma)
+    await api(owner, { action: 'enrollReject', id: d1Grad, note: '다시 제출해 주세요' })
+    await hidden('evidence=' + d1Grad)
+    assert.deepEqual(await evidence(d1Grad), { state: 'rejected', image: null })
+    assert.equal(await chunks(), 3)
+    await api(alumni, submitDiploma)
     const { id: grad } = (await queue()).find(e => e.kind === 'alumni')
+    assert.notEqual(grad, d1Grad)
+    assert.equal((await api(alumni)).enrollment.state, 'pending')
+    await request('/api?evidence=' + grad, alumni, null, 403)
+    await api(alumni, { action: 'enrollApprove', id: grad }, 403)
     const jpg = (await evidence(grad)).image
     assert.match(jpg, /^enrollment\/[^/]+\.jpg$/)
     await checkImage('evidence=' + grad, diploma)
@@ -282,20 +296,26 @@ async function main() {
 
     // A rejected member need not wait for the next scheduled tick. If
     // deletion is still unavailable, never overwrite their first reference.
-    const resubmit = { action: 'enroll', kind: 'alumni', number: '12345678', image: photo(diploma), consent: true }
-    await api(alumni, resubmit)
+    await api(alumni, submitDiploma)
     const previous = (await queue()).find(e => e.kind === 'alumni').id
     const previousKey = (await evidence(previous)).image
     await api(failure, { action: 'enrollReject', id: previous, note: '재제출' })
-    await api({ ...alumni, 'x-test-storage': 'delete' }, resubmit, 503)
+    await api({ ...alumni, 'x-test-storage': 'delete' }, submitDiploma, 503)
     assert.equal((await evidence(previous)).image, previousKey)
-    await api(alumni, resubmit)
+    await api(alumni, submitDiploma)
     const replacement = (await queue()).find(e => e.kind === 'alumni').id
     assert.notEqual(replacement, previous)
     assert.equal(await bucket.head(previousKey), null)
     await checkImage('evidence=' + replacement, diploma)
-    await api(owner, { action: 'enrollReject', id: replacement, note: '테스트 종료' })
+    const replacementKey = (await evidence(replacement)).image
+    assert.equal((await api(failure, { action: 'enrollApprove', id: replacement })).cleanupPending, true)
+    await hidden('evidence=' + replacement)
+    assert.equal((await api(alumni)).enrollment.state, 'alumni')
+    assert.deepEqual(await evidence(replacement), { state: 'alumni', image: replacementKey })
+    assert.equal((await api(owner, retry)).cleanupPending, false)
+    assert.deepEqual(await evidence(replacement), { state: 'alumni', image: null })
     assert.deepEqual(await objects(), [...live, orphan].sort())
+    console.log('동문 증빙의 D1·R2 검토, 재제출, 번호 없는 승인과 삭제 재시도 검증')
 
     const orphans = ['enrollment/' + randomUUID() + '.png', 'enrollment/' + randomUUID() + '.jpg']
     const unrelated = ['proof/user.jpg', 'proof/' + randomUUID() + '.png', 'other/' + randomUUID() + '.jpg',

@@ -14,11 +14,14 @@ const json=(error='',status=400)=>Response.json(error?{error}:{ok:true},{status:
 const random=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase()
 const enc=new TextEncoder()
 const hex=(data:ArrayBuffer)=>Array.from(new Uint8Array(data),x=>x.toString(16).padStart(2,'0')).join('')
-async function fingerprint(no:string,kind:MemberKind){
+async function fingerprint(input:Uint8Array<ArrayBuffer>){
  const secret=env.MAIL_KEY
- if(!secret||!(kind==='alumni'?/^\d{6,14}$/:/^\d{10}$/).test(no))return ''
+ if(!secret)return ''
  const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
- return hex(await crypto.subtle.sign('HMAC',key,enc.encode((kind==='alumni'?'alumni:':'enrollment:')+no)))
+ return hex(await crypto.subtle.sign('HMAC',key,input))
+}
+function studentFingerprint(no:string){
+ return /^\d{10}$/.test(no)?fingerprint(enc.encode('enrollment:'+no)):''
 }
 export async function enrollmentState(user:string|null,admin:boolean):Promise<EnrollmentState>{
  const my=user?await q("SELECT state,CASE WHEN state='rejected' THEN note ELSE '' END note,kind FROM enrollments WHERE student=? AND (state<>'approved' OR "+eligibleStudent('?')+")",user,user).first<EnrollmentState>():null
@@ -58,16 +61,20 @@ export async function enrollmentState(user:string|null,admin:boolean):Promise<En
  return data
 }
 async function submitAlumni(b:Record<string,unknown>,user:string,now:number,notifyPending:()=>Promise<void>){
- const numberKey=await fingerprint(str(b.number),'alumni')
  const photo=str(b.image)
- if(!numberKey||b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('번호와 증빙 사진, 동의 여부를 확인하세요.')
+ if(b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('졸업 증빙 사진과 동의 여부를 확인하세요.')
  let bytes:Uint8Array<ArrayBuffer>
  try{bytes=Uint8Array.from(atob(photo.slice(23)),c=>c.charCodeAt(0))}
  catch{return json('증빙 사진 형식을 확인하세요.')}
  if(bytes[0]!==255||bytes[1]!==216||bytes.at(-1)!==217||bytes.at(-2)!==255)return json('증빙 사진 형식을 확인하세요.')
+ // The existing one_alumni index guards against approval of the exact same
+ // photo twice. Never use a number or a positive OCR hint from an old tab.
+ const digest=await fingerprint(bytes)
+ if(!digest)return json('이메일 인증 설정을 확인해 주세요.',503)
+ const numberKey='document:'+digest
  const id=random(),upload=new ProofUpload('enrollment',id)
  const path=await upload.add(bytes)
- const hint=['status','match'].includes(str(b.hint))?str(b.hint):'manual'
+ const hint=b.hint==='status'?'status':'manual'
  try{
   // Personal and school email holders share the same bounded diploma queue.
   const r=await upload.commit(q("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated,kind) SELECT ?,?,?,'pending',?,'',?,?,'alumni' FROM student_mail WHERE student=? AND account IS NOT NULL AND EXISTS(SELECT 1 FROM mail_service WHERE id=1 AND enabled=1) "+
@@ -115,7 +122,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   // A manual selection can only request review, even if its OCR is perfect.
   const approved=!selected&&reading.state==='approved'&&reading.number===b.number
   if(!selected&&!approved&&reading.state!=='review')return json('수윙스 학적정보조회 화면을 다시 캡처해 주세요.')
-  const numberKey=await fingerprint(b.number,kind)
+  const numberKey=await studentFingerprint(b.number)
   if(!numberKey)return json('학교 이메일 인증 설정을 확인해 주세요.',503)
   const state=approved?'approved':'pending',hint=approved?'suwings-auto':'suwings'
   const id=random(),upload=new ProofUpload('enrollment',id)
@@ -152,8 +159,8 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   if(approve&&!graduating){
    if(row.hint!=='suwings')return json('이전 방식의 증빙은 승인할 수 없습니다. 수윙스 학적정보조회 화면으로 재제출을 요청하세요.',409)
    if(b.academicStatus!=='재학')return json('학적상태 칸에서 ‘재학’을 확인해야만 승인할 수 있습니다.')
+   if(!row.numberKey||row.numberKey!==await studentFingerprint(str(b.number)))return json('제출한 번호와 다릅니다. 증빙을 확인하세요.')
   }
-  if(approve&&(!row.numberKey||row.numberKey!==await fingerprint(str(b.number),row.kind)))return json('제출한 번호와 다릅니다. 증빙을 확인하세요.')
   if(!approve&&(!note||note.length>120))return json('보완 요청 사유를 작성하세요.')
   // Every confirmed passenger must stay eligible through settlement, including cancellation and reapplication.
   const fareOpen="EXISTS(SELECT 1 FROM taxi_settlements s WHERE (s.leader=enrollments.student OR EXISTS("+
@@ -168,7 +175,10 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
      return json('택시 조 대표와 출발이 확정된 동승자는 공동 택시비 전액 수령 확인 또는 일부 수령 마감 후 동문으로 승인할 수 있습니다. 출발 확정 전에는 대표를 해제해 주세요.',409)
     return json('다른 화면에서 검토했습니다.',409)
    }
-  }catch(e){if(/UNIQUE constraint/.test(String(e)))return json('이미 승인한 번호입니다. 중복 여부를 확인하세요.',409);throw e}
+  }catch(e){
+   if(/UNIQUE constraint/.test(String(e)))return json(graduating?'이미 승인한 동문 인증과 중복됩니다. 기존 인증을 확인하세요.':'이미 승인한 번호입니다. 중복 여부를 확인하세요.',409)
+   throw e
+  }
  }
  try{await clearEvidence({id,image:row.image})}
  catch{return Response.json({ok:true,cleanupPending:true},{headers:{'Cache-Control':'private, no-store'}})}

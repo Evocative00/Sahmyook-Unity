@@ -234,7 +234,7 @@ small{display:block;text-align:center;color:#59677a;font-size:14px;margin:18px 0
     const address=await check('VERIFY_EMAIL')
     await firebase('update')
     const school=/^[a-z0-9][a-z0-9._-]{0,63}@syuin\.ac\.kr$/.test(address)
-    const next=school?'교통비를 신청하려면 수윙스 재학 인증도 마쳐 주세요.':'동문 인증을 원하시면 졸업증명서를 제출해 주세요.'
+    const next=school?'교통비를 신청하려면 수윙스 재학 인증도 마쳐 주세요.':'동문 인증을 원하시면 졸업증명서나 학위증을 제출해 주세요.'
     show(school?'학교 이메일 확인 완료':'이메일 확인 완료','가입하던 탭에서 ‘메일 확인 후 계속하기’를 누르세요. 탭을 닫았다면 다시 로그인하세요. '+next)
    }catch(err){
     if(expired(err))invalid()
