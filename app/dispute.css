@@ -84,7 +84,7 @@
   font-weight: 600;
   color: var(--navy);
 }
-.dr-answers button:hover {border-color: var(--green)}
+@media(hover:hover){.dr-answers button:hover {border-color: var(--green)}}
 .dr-answers button[aria-pressed=true] {
   background: var(--mint);
   border-color: var(--green);

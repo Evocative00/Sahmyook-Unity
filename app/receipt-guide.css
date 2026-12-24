@@ -1,0 +1,40 @@
+/* Receipt guidance: sample cards, what to keep and hide */
+.rx-examples,.rx-privacy,.rx-lists>div,.rx-compare{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.rx-examples .faq-filter{margin:0}
+.rx-examples .faq-filter button:not([aria-pressed=true]){background:var(--light)}
+.rx-card{display:grid;gap:12px;margin:0;padding:16px;border:1px solid var(--line);border-radius:16px;background:white;color:var(--ink)}
+.rx-card figcaption{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:1rem}
+.rx-tag{padding:2px 8px;border-radius:7px;background:var(--mint);color:var(--green);font-size:.8125rem;font-weight:700}
+.rx-card dl{display:grid;gap:8px;margin:0;font-size:.9375rem}
+.rx-card dl>div{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.rx-card dt{color:var(--body)}
+.rx-card dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.rx-keep{padding:12px 14px;border:2px solid var(--primary);border-radius:12px}
+.rx-hide{padding:12px 14px;border:1px dashed #8b95a1;border-radius:12px}
+.rx-card :is(.rx-keep,.rx-hide)>p{display:flex;align-items:center;gap:6px;margin:0 0 8px;padding:0;font-size:.875rem;font-weight:700;color:var(--body)}
+.rx-card .rx-keep>p{color:var(--green)}
+.rx-card p svg,.rx-lists svg,.rx-compare figcaption svg{width:17px;height:17px}
+.rx-mask{display:inline-grid;place-items:center;min-width:92px;min-height:26px;padding:2px 10px;border-radius:4px;background:#333d4b;color:white;font-size:.8125rem;font-weight:600}
+.rx-code{min-width:64px;min-height:64px}
+.rx-card .rx-stamp{margin:0;padding:0;font-size:.8125rem;text-align:center;color:var(--body)}
+.rx-examples .btn{width:100%}
+.rx-examples .rx-note,.rx-privacy>p{margin:0;padding:0;font-size:.875rem}
+.rx-lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rx-lists>div{align-content:start;gap:6px;padding:14px;border-radius:12px;background:var(--light)}
+.rx-lists>.keep{background:var(--mint)}
+.rx-lists h4,.rx-how h4{display:flex;align-items:center;gap:6px;margin:0;font-size:.9375rem;line-height:1.4}
+.rx-lists .keep h4{color:var(--green)}
+.rx-lists ul,.rx-how ol{display:grid;gap:4px;margin:0;padding:0 0 0 18px;font-size:.875rem;line-height:1.55;color:var(--body)}
+.rx-lists ul{list-style:disc}
+.rx-how ol{margin-top:6px;list-style:decimal}
+.rx-compare{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.rx-compare .good{border-color:var(--primary)}.rx-compare .good figcaption{color:var(--green)}
+.rx-compare .bad{border-color:var(--red)}.rx-compare .bad figcaption{color:var(--red)}
+.rx-compare .rx-card p{margin:0;padding:0;font-size:.875rem}
+.rx-card .rx-problem{flex-basis:100%;font-size:.8125rem;font-weight:600;color:var(--red)}
+.rx-large .rx-card{border:0;padding:4px 0 8px;font-size:1.0625rem}
+.rx-large .rx-card dl{font-size:1.125rem;gap:12px}
+.rx-large .rx-mask{min-height:32px;font-size:.9375rem}
+@media(max-width:560px){.rx-lists,.rx-compare{grid-template-columns:minmax(0,1fr)}}
+/* A modal picture keeps the page behind it still. */
+html:has(.receipt-dialog[open]){overflow:hidden;scrollbar-gutter:stable}

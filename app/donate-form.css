@@ -86,6 +86,45 @@
 .donate-form .donate-notice p {color:inherit;font-size:.9375rem;line-height:1.55}
 .donate-form .agree {min-height:44px;gap:9px;font-size:.9375rem}
 .donate-form .btn {margin-top:5px;flex-wrap:wrap;gap:4px 9px;padding:13px 10px}
+.donate-intro {display:grid;gap:4px}
+.donate-intro p {max-width:none}
+.donate-form .donate-intro {padding-bottom:16px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.donate-status {padding-top:16px;border-top:1px solid var(--line);color:var(--ink);font-weight:500}
+.donate-status:first-child {padding-top:0;border-top:0}
+/* Plain numbered steps. No line between them, so they never read as live progress. */
+.donate-guide p {max-width:none;margin-top:8px}
+.donate-guide ol {
+ display:grid;
+ grid-template-columns:repeat(5,minmax(0,1fr));
+ gap:16px;
+ margin:20px 0 16px;
+ padding:0;
+ list-style:none;
+ counter-reset:give;
+}
+.donate-guide li {position:relative;padding-top:30px;counter-increment:give;font-size:.875rem;line-height:1.5}
+.donate-guide li::before {
+ content:counter(give);
+ position:absolute;
+ top:0;
+ left:0;
+ display:grid;
+ place-items:center;
+ width:22px;
+ height:22px;
+ border-radius:50%;
+ background:var(--light);
+ color:var(--body);
+ font-size:.8125rem;
+ font-weight:700;
+}
+.donate-guide li b,.donate-guide li span {display:block}
+.donate-guide li b {font-size:.9375rem}
+.donate-guide li span {margin-top:2px;color:var(--body)}
+@media(max-width:740px) {
+ .donate-guide ol {grid-template-columns:minmax(0,1fr);gap:12px;margin:16px 0}
+ .donate-guide li {padding:0 0 0 32px}
+}
 @media(max-width:390px) {
  .donate-form .donate-presets {gap:5px}
  .donate-form .donate-presets button {font-size:.875rem}

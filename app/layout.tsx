@@ -10,5 +10,6 @@ export const metadata: Metadata = {
  icons: {icon:"/favicon.svg"}
 };
 export default function RootLayout({ children }:{children: React.ReactNode}) {
- return <html lang="ko"><body>{children}</body></html>
+ // The server cannot see the fragment. Without this, #me would flash the home shape until the script runs.
+ return <html lang="ko" suppressHydrationWarning><body><script dangerouslySetInnerHTML={{__html:"if(!/^(#|#home)?$/.test(location.hash))document.documentElement.dataset.deep=''"}}/>{children}</body></html>
 }

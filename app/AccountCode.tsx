@@ -2,6 +2,7 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {ShieldCheck,KeyRound,PencilLine,MailWarning} from 'lucide-react'
 import {Field,Note} from './Ride'
+import {BusyButton} from './Busy'
 import type {MailState} from './data'
 import type {MailChallenge} from './auth/mail-request'
 import {watchMailDelivery} from './auth/mail-delivery-status'
@@ -45,12 +46,13 @@ type CodeProps=RecipientProps&{
  pilot:MailState['pilot']
  cooldown:number
  confirmWait:number
+ busy:''|'form'|'code'|'mail'
  onConfirm:(code:string)=>void
  onResend:()=>void
  onLink:()=>void
  onCancel:()=>void
 }
-export function AccountCode({challenge,pilot,address,cooldown,confirmWait,onConfirm,onResend,onLink,onCancel,onEdit}:CodeProps){
+export function AccountCode({challenge,pilot,address,cooldown,confirmWait,busy,onConfirm,onResend,onLink,onCancel,onEdit}:CodeProps){
  const [code,setCode]=useState('')
  const [failed,setFailed]=useState(false)
  const left=useRemaining(challenge.expires)
@@ -68,7 +70,7 @@ export function AccountCode({challenge,pilot,address,cooldown,confirmWait,onConf
   <div>
    {failed?<div role="alert" className="mail-warning delivery-failed">
     <MailWarning aria-hidden="true"/><div><strong>인증 메일을 전달하지 못했어요.</strong>
-     <p>Outlook에서 학교 메일 주소를 확인하고 틀린 부분을 고쳐 주세요. 주소가 맞다면 Firebase 링크를 요청해 보세요.</p></div>
+     <p>Outlook에서 학교 이메일 주소를 확인하고 틀린 부분을 고쳐 주세요. 주소가 맞다면 Firebase 링크를 요청해 보세요.</p></div>
    </div>:<p>{reset?'가입한 계정이면 아래 주소로 인증번호를 보내드려요.':'아래 주소로 보낸 인증번호를 입력해 주세요.'}</p>}
    <MailRecipient address={address} onEdit={onEdit}/>
   </div>
@@ -81,18 +83,18 @@ export function AccountCode({challenge,pilot,address,cooldown,confirmWait,onConf
      onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>
    <span className="muted" id="code-hint" role="status">{left?'5분 동안 유효해요. 5회 틀리면 새 번호를 받아야 해요.':'인증 시간이 지났어요. 새 번호를 받아 주세요.'}</span>
   </div>
-  <button type="submit" className="btn main" disabled={!left||!!confirmWait||code.length!==6}><ShieldCheck/>{confirmWait?'다시 확인까지 '+waitLabel(confirmWait):'인증번호 확인'}</button>
+  <BusyButton busy={busy==='code'} text="확인 중…" type="submit" className="btn main" disabled={!busy&&(!left||!!confirmWait||code.length!==6)}><ShieldCheck/>{confirmWait?'다시 확인까지 '+waitLabel(confirmWait):'인증번호 확인'}</BusyButton>
   <div className="row">
    <button type="button" className="link" onClick={onCancel}>로그인으로 돌아가기</button>
-   <button type="button" className="link" disabled={cooldown>0} onClick={onResend}>인증번호 다시 받기{cooldown>0?' ('+waitLabel(cooldown)+')':''}</button>
+   <BusyButton busy={busy==='mail'} text="발송 중…" type="button" className="link" disabled={cooldown>0} onClick={onResend}>인증번호 다시 받기{cooldown>0?' ('+waitLabel(cooldown)+')':''}</BusyButton>
   </div>
-  {reset&&<p className="small">첫 로그인 전에는 번호가 오지 않을 수 있어요. 아래에서 Firebase 링크 방식으로 바꾼 뒤 재설정 메일을 요청하세요.</p>}
+  {reset&&<p className="small">첫 로그인 전에는 번호가 오지 않을 수 있어요. 아래에서 Firebase 링크 방식으로 바꾼 뒤 재설정 메일을 요청해 주세요.</p>}
   <button type="button" className="btn soft" onClick={onLink}>Firebase 링크 방식으로 전환</button>
   {!failed&&<Note>받은편지함과 정크 메일함에서 ‘삼육동행’을 찾아보세요. 가장 최근에 받은 번호만 사용할 수 있어요. 다른 사람과 공유하지 마세요.</Note>}
  </form>
 }
 
-export function ChangePassword({address,onEdit,onSave,onCancel}:RecipientProps&{onSave:(password:string)=>void;onCancel:()=>void}){
+export function ChangePassword({busy,address,onEdit,onSave,onCancel}:RecipientProps&{busy:boolean;onSave:(password:string)=>void;onCancel:()=>void}){
  function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   const fields=event.currentTarget.elements
@@ -117,7 +119,7 @@ export function ChangePassword({address,onEdit,onSave,onCancel}:RecipientProps&{
   <p>이메일 인증을 마쳤어요. 삼육동행에서만 사용할 새 비밀번호를 입력해 주세요.</p>
   <Field label="새 비밀번호"><input name="password" type="password" autoFocus autoComplete="new-password" minLength={8} maxLength={256} placeholder="8자 이상" required onChange={e=>{e.target.setCustomValidity('');(e.target.form?.elements.namedItem('repeat') as HTMLInputElement)?.setCustomValidity('')}}/></Field>
   <Field label="새 비밀번호 확인"><input name="repeat" type="password" autoComplete="new-password" minLength={8} maxLength={256} required onChange={e=>e.target.setCustomValidity('')}/></Field>
-  <button className="btn main" type="submit"><KeyRound/>비밀번호 변경하기</button>
+  <BusyButton busy={busy} text="변경 중…" className="btn main" type="submit"><KeyRound aria-hidden="true"/>비밀번호 변경하기</BusyButton>
   <button className="link" type="button" onClick={onCancel}>로그인으로 돌아가기</button>
  </form>
 }
