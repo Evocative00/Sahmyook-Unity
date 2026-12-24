@@ -23,7 +23,7 @@ export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'pan
    aria-haspopup="dialog" onClick={()=>{setCopy(null);ref.current?.showModal()}}>
    <Headphones size={mode==='link'?17:22} aria-hidden="true"/>
    {mode==='link'?title:mode==='button'?ready?'운영진 문의하기':'도움말 보기':<><span className="help-name"><strong>{title}</strong>
-    <span>{chat?'카카오톡 1:1 채팅으로 문의하세요':'가입·인증과 교통비 관련 도움을 받아요'}</span>
+    <span>{chat?'카카오톡 1:1 채팅으로 문의해 주세요':'가입·인증과 교통비 관련 도움을 받아요'}</span>
    </span><ChevronRight size={19} aria-hidden="true"/></>}
   </button>
   <dialog className="help-dialog" aria-label={title} ref={ref}>
@@ -43,7 +43,7 @@ export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'pan
     {copy==='manual'&&<input readOnly aria-label="카카오톡 문의 주소" value={value} onFocus={e=>e.currentTarget.select()}/>}
    </div>:href&&<p className="help-address">{value}</p>}
    <div className="help-answers">
-    <details><summary>학교 인증번호를 받지 못했어요</summary><p>학교 메일 주소와 정크 메일함을 확인하세요. 여러 번 요청했다면 가장 최근에 받은 번호를 입력해 주세요.</p></details>
+    <details><summary>학교 인증번호를 받지 못했어요</summary><p>학교 이메일 주소와 정크 메일함을 확인해 주세요. 여러 번 요청했다면 가장 최근에 받은 번호를 입력해 주세요.</p></details>
     <details><summary>수윙스 화면이 인식되지 않아요</summary><p>학적기본에서 학번부터 학적상태까지 왼쪽 표 7줄을 담아 주세요. 표를 못 찾으면 직접 범위를 지정해 검토를 요청할 수 있어요. 인증 오류 신고는 검토 요청과 별개예요.</p></details>
     <details><summary>송금이나 수령에 문제가 있어요</summary><p>추가로 송금하지 마세요. 마이페이지에서 해당 연결의 ‘송금·수령 문제 신고’를 누르고, 문의할 때는 신고 번호만 알려 주세요.</p></details>
    </div>

@@ -48,6 +48,8 @@
 .event-facts{padding-top:20px;border-top:1px solid var(--line)}
 :is(.event-facts,.fund-counts) dt,.fund-total span{color:var(--muted);font-size:.875rem;font-weight:500}
 :is(.event-facts,.fund-counts) dd{margin:4px 0 0;font-size:1.125rem;font-weight:700;line-height:1.45;font-variant-numeric:tabular-nums}
+.cap-note{display:flex;align-items:flex-start;gap:6px;max-width:none;margin-top:16px;color:var(--body);font-size:.875rem;line-height:1.55}
+.cap-note svg{flex:none;width:16px;height:16px;margin-top:3px}
 .fund-counts dd,.fund-total b{white-space:nowrap}
 .stats small{margin-left:2px;color:var(--body);font-size:.875rem;font-weight:600;letter-spacing:0}
 .stats .fund-total small{font-size:1.25rem}
