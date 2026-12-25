@@ -15,7 +15,7 @@
     "predev": "npm run setup",
     "dev": "vinext dev --port 5173",
     "check": "tsc --noEmit",
-    "test:unit": "node --experimental-strip-types --test scripts/test-mobile.mjs scripts/test-suwings.mjs scripts/test-refresh.mjs scripts/test-settlement.mjs scripts/test-kakao.mjs scripts/test-kakao-campus.mjs",
+    "test:unit": "node --experimental-strip-types --test scripts/test-mobile.mjs scripts/test-suwings.mjs scripts/test-refresh.mjs scripts/test-settlement.mjs scripts/test-kakao.mjs scripts/test-kakao-campus.mjs scripts/test-receipt.mjs scripts/test-taxi-status.mjs scripts/test-read-problem.mjs scripts/test-kakao-claim.mjs",
     "test:mail": "node --experimental-strip-types --test scripts/test-mail-*.mjs && node scripts/test-mail-pilot.cjs && node scripts/test-email-link.cjs",
     "test:mail:emulator": "node scripts/test-mail-emulator.cjs",
     "test:signup:load": "node scripts/test-signup-load.cjs",

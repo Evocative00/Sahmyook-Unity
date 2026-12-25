@@ -1,0 +1,20 @@
+/* Only the current trip, including when it is opened from My Page. */
+.ticket.taxi-meeting{gap:13px}
+.taxi-meeting .ride-facts{display:grid;gap:10px;margin:14px 0 0}
+.taxi-meeting .ride-facts>div{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.taxi-meeting .ride-facts dt{display:flex;align-items:center;gap:5px;color:#e4efff;font-size:.875rem}
+.taxi-meeting .ride-facts dt svg{width:16px;height:16px}
+.taxi-meeting .ride-facts dd{margin:0 0 0 auto;text-align:right;font-size:1.125rem;font-weight:700;line-height:1.4}
+.taxi-meeting .team strong{white-space:nowrap}
+.taxi-meeting .taxi-next p{font-size:.9375rem}
+.taxi-meeting .taxi-next b{color:var(--ink)}
+.taxi-meeting .taxi-next p+p{margin-top:3px}
+.taxi-meeting .taxi-arrive.main{background:var(--green)}
+.taxi-meeting .note{padding:12px 15px}
+@media(max-width:370px){
+ .taxi-meeting .ride-facts dd,.taxi-meeting .team strong{font-size:1rem}
+ .taxi-meeting .taxi-party{gap:6px}
+ .taxi-meeting .seats{gap:3px}
+ .taxi-meeting .seats span{width:24px;height:30px}
+ .taxi-meeting .taxi-party .small{font-size:.875rem}
+}

@@ -26,6 +26,7 @@ const jpeg = size => {
 const photo = data => 'data:image/jpeg;base64,' + data.toString('base64')
 const bill = (...photos) => ({
   action: 'apply', configRev: 1, inbound: 1800, outbound: 0, consent: true, photos: photos.map(photo),
+  receipts: photos.map(() => ({ kind: 'other' })),
 })
 const enrollment = number => ({
   action: 'enroll', consent: true, number, suwings: fixture(number, 'unclear').toString('base64'),
@@ -232,6 +233,7 @@ async function main() {
     await db.prepare("DELETE FROM proof_chunks WHERE path='quota'").run()
     // R2 stored photo 2 but lost the acknowledgement and could not delete the copy.
     const { id: mixed } = await api({ ...student, 'x-test-storage': 'lost-put' }, pair)
+    assert.deepEqual((await api(owner)).queue.find(row => row.id === mixed).receipts, pair.receipts)
     const paths = JSON.parse((await claim(mixed)).proof)
     assert.equal(paths.length, 2)
     assert.match(paths[0], /^proof\//)

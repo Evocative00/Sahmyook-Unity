@@ -4,6 +4,7 @@ import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
 import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
 import {practiceMark} from '../kakao-rules'
+import {checkClaimReceipts} from '../kakao-claim'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
@@ -170,6 +171,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const info:RecordView={...review(r),state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    if(operator){
     const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
+    if(!practice&&r.state==='pending'){
+     const receipts=parseScan(r.scan).map(m=>m.receipt)
+     if(receipts.length&&receipts.every(r=>r!==undefined))info.receipts=receipts
+    }
     queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,taxiOverlap:!!r.overlap,riskCheckedAt:r.riskCheckedAt||undefined})
    }
    else if(r.student===user){
@@ -329,6 +334,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
    '이미 신청한 방향이 포함돼 있어요. 내역에서 확인하고 아직 신청하지 않은 방향만 제출해 주세요.'
   check(!await conflict(),alreadyClaimed,409)
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
+  const claim=practice?{items:[]}:checkClaimReceipts(b.receipts,{photoCount:b.photos.length,group:!!settlement,eventDate:cfg.date,inbound,outbound})
+  if('error' in claim)throw new Alert(claim.error)
   const expected=b.expectedUsed===undefined?null:integer(b.expectedUsed)
   const used=Number(await sql(usedSql,user).first<number>('used'))
   const changedLimit='다른 신청으로 남은 지원 한도가 바뀌었어요. 최신 금액을 확인하고 다시 제출해 주세요.'
@@ -340,7 +347,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')&&photo.length<2_200_000,'JPEG 증빙 크기를 확인하세요.')
     const buf=bytes(photo.slice(23))
     check(buf[0]===255&&buf[1]===216&&buf[buf.length-2]===255&&buf[buf.length-1]===217,'사진을 다시 선택하세요.')
-    const fingerprint=await mark(buf,b.scan?.[marks.length])
+    const fingerprint=await mark(buf,b.scan?.[marks.length],claim.items[marks.length])
     if(ride)Object.assign(fingerprint,ride,{hash:''})
     check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)
     marks.push(fingerprint)

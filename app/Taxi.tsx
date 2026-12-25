@@ -6,7 +6,9 @@ import {Support} from './Support'
 import {Field,Note,Agree,type Run} from './Ride'
 import {showCode,type Dashboard,type TeamInfo,type TripSlot} from './data'
 import {areasIn,directionOf,directions,otherDirection} from './taxi-areas'
+import {taxiStatus} from './taxi-status'
 import './taxi-search.css'
+import './taxi-meeting.css'
 
 type Props={data:Dashboard;run:Run}
 const localTime=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'})
@@ -86,7 +88,7 @@ function Settlement({data}:{data:Dashboard}){
    <div className="row team"><span>조별 정산 번호</span><strong>{showCode(bill.id)}</strong></div>
   </div>
   {bill.leader&&!data.taxi.verified&&!filed?<Note>공동 택시비를 신청하려면 조원 모두 <a href="#verify" className="link">재학 인증</a>을 마쳐야 해요. 이전에 참여한 계정으로 인증할 수 없다면 운영진에게 문의하세요.</Note>:bill.leader?<>{filed?<p className="success"><Check/>우리 조의 택시비 신청을 접수했어요.</p>:<>
-   <p>도착 후 택시비 영수증을 올리고 실제 부담한 금액을 신청하세요. 회차가 종료돼도 교통비 접수 기간까지 신청할 수 있어요.</p>
+   <p>도착 후 카카오 T ‘택시 이용 상세’ 캡처 한 장으로 실제 부담한 금액을 신청하세요. 회차가 종료돼도 교통비 접수 기간까지 신청할 수 있어요.</p>
    <Note>개인 교통비와 대표 택시비를 합쳐 1인 지원 한도가 적용됩니다. 지원은 보장되지 않아요.</Note>
    {data.config.accepting?<a className="btn main" href="#apply">대표 택시비 신청하기</a>:<p className="small">현재 교통비 신청이 닫혀 있습니다. 접수 일정을 확인하세요.</p>}
   </>}</>:<p>같은 택시비는 대표 결제자 한 명만 신청해요. 공동 정산에는 조원 모두의 재학 인증이 필요해요. 직접 결제한 다른 구간은 재학 인증 후 따로 신청할 수 있어요.</p>}
@@ -111,24 +113,28 @@ export function MyTaxi({data,run}:Props){
   {leave}
  </section>
  const closed=phase(t,data.serverNow)!=='모집 중'
- return <section className="box stack ticket">
-  <div className="row"><h2>내 택시 동행</h2><span className={'tag '+(t.size<2?'pending':'')}>{t.size>=2?'동행 연결됨':closed?'일행 없음':'동행 기다리는 중'}</span></div>
+ const status=taxiStatus(t,closed)
+ return <section className="box stack ticket taxi-meeting">
+  <div className="row"><h2>내 택시 동행</h2><span className={'tag '+(t.size<2?'pending':'')}>{status.label}</span></div>
   <div className="boarding">
-   <div className="row"><h2><CarTaxiFront/>{t.destination}</h2><b>{t.team}조</b></div>
-   <p><Clock3 size={18}/>{when(t.departure)} 출발</p>
-   <p><MapPin size={18}/>{t.meeting} 집결</p>
+   <div className="row"><h2><CarTaxiFront aria-hidden="true"/>{t.destination}</h2><b>{t.team}조</b></div>
+   <dl className="ride-facts">
+    <div><dt><Clock3 aria-hidden="true"/>출발 예정</dt><dd>{when(t.departure)}</dd></div>
+    <div><dt><MapPin aria-hidden="true"/>집결 장소</dt><dd>{t.meeting}</dd></div>
+   </dl>
    <div className="row team"><span>확인 코드 · 조 번호</span><strong>{t.sign} · {t.team}조</strong></div>
   </div>
-  <div className="row"><div><h3>일행 {t.size}명 / 4명</h3><p className="small">집결지 도착 {t.present}명 · 본인 포함</p></div>
+  <div className="taxi-next" role="status"><p><b>{status.title}</b></p><p>{status.help}</p></div>
+  <div className="row taxi-party"><div><h3>일행 {t.size}명 / 4명</h3><p className="small">집결지 도착 {t.present}명{t.arrived?' · 본인 포함':''}</p></div>
    <div className="seats" aria-hidden="true">{[1,2,3,4].map(i=><span className={i<=t.present?'here':i<=t.size?'taken':''} key={i}>{i<=t.present?<Check/>:<UserRound/>}</span>)}</div></div>
-  <p>{t.size>=2?'집결지에서 운영진과 함께 같은 조인지 확인하세요. 모두 동의할 때만 함께 타세요.':closed?'모집이 끝나 일행이 없어요. 안내소에서 다른 귀가 방법을 확인하세요.':'한 명이 더 참여하면 연결돼요. 출발 전까지 이 화면에서 인원을 확인해 주세요.'}</p>
+  <button type="button" className={'btn taxi-arrive '+(t.arrived?'soft':'main')} onClick={()=>run('taxiArrive',{...ref,arrived:!t.arrived},t.arrived?'도착 표시를 취소했습니다.':'집결지 도착을 표시했습니다.')}>{t.arrived?'도착 표시 취소':'집결지에 도착했어요'}</button>
+  <Note>{(t.size<2||!!t.arrived)&&'운영진에게 확인 코드와 조 번호만 보여 주세요. '}연락처와 집 주소 등 개인정보는 공유하지 마세요. 모두 동의할 때만 함께 타세요. 불편하면 탑승하지 말고 운영진에게 알려 주세요.<Support contact={data.config.contact} mode="link"/></Note>
   {t.waitingTeam&&!closed&&<div className="cheer"><b>이 회차에 혼자 기다리는 학생이 있어요.</b><p>원하면 {t.waitingTeam}조로 옮겨 함께 갈 수 있어요. {t.size>1?'이동하기 전에 지금 일행에게도 알려 주세요.':''}</p>
    <button className="link" onClick={()=>{if(confirm((t.leader?'대표 역할을 내려놓고 ':'')+t.team+'조를 나와 같은 회차의 '+t.waitingTeam+'조로 이동할까요?'))run('taxiMove',{...ref,team:t.waitingTeam,consent:true},'바뀐 조 번호를 확인해 주세요.')}}>{t.waitingTeam}조로 옮기기</button></div>}
-  <Note>운영진에게 확인 코드와 조 번호만 보여 주세요. 개인정보는 공유하지 마세요. 불편하면 탑승하지 말고 운영진에게 알려 주세요.<Support contact={data.config.contact} mode="link"/></Note>
-  <button className={'btn '+(t.arrived?'soft':'main')} onClick={()=>run('taxiArrive',{...ref,arrived:!t.arrived},t.arrived?'도착 표시를 취소했습니다.':'집결지 도착을 표시했습니다.')}>{t.arrived?'도착 표시 취소':'집결지에 도착했어요'}</button>
   {(t.size>=2||t.leader)&&<div className="stack team-line">
    <div className="row"><h3>택시비 대표 결제자</h3><span className={'tag '+(t.hasLeader?'':'pending')}>{t.leader?'나':t.hasLeader?'선정 완료':'선정 전'}</span></div>
-   <p>{t.hasLeader?'조원 모두 도착을 표시한 뒤 대표자나 운영자가 출발을 확정해 주세요. 확정 후에는 대표 교체와 조 이동이 불가능해요.':'함께 의논해서 택시비를 결제하고 영수증을 올릴 한 명을 정하세요. 대표자 본인이 아래 버튼을 눌러 주세요.'}</p>
+   <p>{t.hasLeader?'조원 모두 도착을 표시한 뒤 대표자나 운영자가 출발을 확정해 주세요. 확정 후에는 대표 교체와 조 이동이 불가능해요.':'카카오 T로 택시를 부르고 결제할 한 명을 정하세요. 대표자 본인이 아래 버튼을 눌러 주세요.'}</p>
+   <p className="small">공동 택시비는 대표자의 카카오 T ‘택시 이용 상세’ 캡처만 받아요.</p>
    {!t.hasLeader&&<button className="btn soft" onClick={()=>{if(confirm('우리 조의 대표로 택시비를 결제하고 도착 후 직접 신청할까요? 개인 교통비와 합산해 한도가 적용됩니다.'))run('taxiLead',{...ref,leader:true},'대표 결제자로 등록했습니다.')}}>제가 대표로 결제할게요</button>}
    {t.leader&&<>
     <Depart group={{...t,trip:t.id}} stamp={t.stamp} run={run}/>
@@ -208,7 +214,7 @@ export function Taxi({data,run}:Props){
    <div><b>재학 인증을 마쳐 주세요</b><p>학교 이메일을 인증하고 수윙스 학적정보조회에서 학적상태가 ‘재학’으로 확인된 학생만 동행에 참여할 수 있어요.</p></div>
    <div><b>함께 탈 사람을 만나요</b><p><a href="#me">마이페이지</a>의 ‘택시 합승’에서 모일 장소를 확인하세요. 도착하면 운영진에게 5자리 확인 코드와 조 번호를 보여 주세요. 연락처나 집 주소는 알려 주지 않아도 돼요.</p></div>
    <div><b>모두 동의하면 출발을 확정해요</b><p>대표 결제자를 정하고 각자 도착을 표시하세요. 탑승 직전 대표자나 운영자가 출발을 확정하면 같은 곳에서 타고 함께 내려요. 불편하면 언제든 탑승을 거절할 수 있어요.</p></div>
-   <div><b>택시비는 한 조에 한 번만 신청해요</b><p>대표자가 도착 후 결제한 택시비를 신청하세요. 개인 교통비와 지원 한도를 공유합니다. 지원은 보장되지 않으니 출발 전에 부담할 비용을 정하세요.</p></div>
+   <div><b>택시비는 한 조에 한 번만 신청해요</b><p>카카오 T로 택시를 이용하고, 대표자가 도착 후 ‘택시 이용 상세’ 캡처로 신청하세요. 개인 교통비와 지원 한도를 공유합니다. 지원은 보장되지 않으니 출발 전에 부담할 비용을 정하세요.</p></div>
    <Support contact={data.config.contact} mode="link"/>
   </section>
  </div>

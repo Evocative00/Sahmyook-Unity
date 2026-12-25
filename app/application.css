@@ -34,17 +34,27 @@
 .fare-suggest{padding:15px;border-radius:12px;background:#f9fafb}
 .fare-suggest>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
 .fare-suggest button{background:white;flex:1}
+.claim-form .fare-required{margin-left:6px;font-size:.8125rem;font-weight:600;color:var(--green)}
+.claim-form p.fare-limit-note{font-size:.8125rem}
+.fare-help{padding:0}
+.fare-help summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;list-style:none;color:var(--green);font-size:.875rem}
+.fare-help summary::-webkit-details-marker{display:none}
+.fare-help summary::after{content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:4px}
+.fare-help[open] summary::after{transform:rotate(45deg)}
+.fare-help>p{margin:0 0 6px}
 .fare-submit details{padding:0}
 .fare-submit summary{font-size:.9375rem}
 .fare-submit .btn{margin-top:5px}
 .fare-submit:has(input[type=checkbox]:checked) .fare-consent-error{display:none}
 .claim-form>.fare-submit{padding-top:7px!important}
 @media(max-width:560px){
- .claim-form{gap:15px;padding:17px}
- .claim-form>div:not(:first-child){padding-top:14px}
+ .claim-form{gap:12px;padding:17px}
+ .claim-form>.fare-amounts,.claim-form>.fare-proof{gap:9px}
+ .claim-form>div:not(:first-child){padding-top:12px}
  .claim-form p{font-size:.875rem}
- .fare-event{grid-template-columns:1fr}
- .fare-event span{grid-column:auto;grid-row:auto;margin-top:3px}
+ .fare-event h2{font-size:1.0625rem}
+ .fare-event span{font-size:.8125rem}
+ .fare-event svg{display:none}
  .fare-amounts>.row span{font-size:.8125rem}
  .fare-fields{gap:9px}
  .fare-proof .note{padding:12px;gap:8px}

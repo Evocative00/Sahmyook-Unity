@@ -1,0 +1,15 @@
+.read-lines{display:grid;min-width:0;gap:12px}
+.read-wait .menu-row .read-lines{flex:1}
+.read-bar{display:block;max-width:100%;background:#e9edf2;border-radius:10px}
+.read-wait .act-tiles .read-bar{border-radius:15px}
+.read-wait .heading{padding-block:20px}
+.read-pending{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.read-slow{text-align:center;color:var(--body);background:var(--mint);border-radius:12px;padding:12px 16px;margin:12px 0;font-size:.9375rem}
+main .box.read-failed{padding-block:54px;gap:16px}
+.read-failed p{margin-top:6px}
+.read-failed .btn.main{min-height:50px;min-width:170px;gap:8px;background:var(--green)}
+.read-failed .btn svg{color:inherit}
+@media(prefers-reduced-motion:no-preference){
+ .read-bar{animation:read-pulse 1.7s ease-in-out infinite}
+ @keyframes read-pulse{50%{opacity:.55}}
+}

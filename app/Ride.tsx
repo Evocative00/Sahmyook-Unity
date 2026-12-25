@@ -23,6 +23,9 @@ import {Administration} from './Administration';
 import {Taxi,MyTaxi} from './Taxi'
 import {Share} from './Share'
 import {Support} from './Support'
+import {ReadState} from './ReadState'
+import {NotFound} from './NotFound'
+import {readProblem,type ReadProblem} from './read-problem'
 import {RouteLine} from './RouteLine'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
@@ -108,7 +111,7 @@ function Home({data}:{data:Dashboard}){
 }
 function Guide({c}:{c:Config}){
  const qa=[
- ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 낸 버스·지하철·철도·택시 비용을 신청할 수 있어요. 오는 길과 귀갓길은 각각 한 번씩, 한꺼번에 또는 따로 신청하세요. 출발을 확정한 조의 대표만 공동 택시비 중 실제로 부담한 금액을 별도로 한 번 신청할 수 있어요. 개인 교통비와 조별 택시비를 합한 1인 한도는 '+(c.cap?won(c.cap)+'입니다.':'행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외하세요.'],
+ ['어떤 비용을 신청할 수 있나요?','행사에 오가며 직접 낸 버스·지하철·철도·택시 비용을 신청할 수 있어요. 개인·조별 택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받아요. 오는 길과 귀갓길은 각각 한 번씩, 한꺼번에 또는 따로 신청하세요. 출발을 확정한 조의 대표만 공동 택시비 중 실제로 부담한 금액을 별도로 한 번 신청할 수 있어요. 개인 교통비와 조별 택시비를 합한 1인 한도는 '+(c.cap?won(c.cap)+'입니다.':'행사 전에 공지합니다.')+' 무료 탑승, 환불이나 타 지원으로 돌려받은 금액은 제외하세요.'],
  ['한쪽만 신청했어요. 나머지는 언제 신청하나요?','어느 쪽을 먼저 신청해도 돼요. 접수 기간에 한도가 남아 있으면 첫 신청이 검토 중이어도 홈이나 마이페이지에서 다른 방향을 신청할 수 있어요. 각 신청에 해당하는 영수증을 따로 첨부하세요. 같은 방향으로 여러 번 갈아탔다면 비용을 합산해 한 번에 신청하세요. 반려되거나 취소된 방향은 다시 신청할 수 있어요.'],
  ['재학 인증은 어떻게 하나요?','@syuin.ac.kr 학교 메일로 가입하세요. 메일로 받은 6자리 번호를 가입 화면에 입력하세요. 링크 방식이라면 메일의 링크를 열어 인증한 뒤 삼육동행으로 돌아오세요. 휴대폰이나 PC에서 수윙스(SU-WINGs) 학적정보조회 → 학적기본 화면을 캡처하세요. 학번 10자리와 학적상태 두 칸이 잘 보이는지 확인해 제출하세요. 학적상태가 정확히 ‘재학’이면 자동 승인됩니다. 학적변동상태는 사용하지 않아요. 글자를 읽기 어려울 때만 운영자가 검토해요.'],
  ['후원하는 사람도 인증해야 하나요?','후원은 가입이나 재학 인증 없이 참여할 수 있어요. 비회원 후원 내역은 이 브라우저에 저장된 개인 조회키로 확인하세요. 교통비를 지원받으려면 재학 인증이 필요해요.'],
@@ -118,7 +121,7 @@ function Guide({c}:{c:Config}){
  ['학생이 언제까지 동의해야 하나요?','새 연결은 '+c.responseMinutes+'분 안에 동의해 주세요. 내역에 표시된 마감 시각을 기준으로 미동의 금액만 다시 후원 대기로 돌아갑니다. 기존 신청 순서는 유지되며 후원자는 다시 연결을 요청할 수 있어요. 계좌를 제공한 건은 자동으로 해제되지 않습니다.'],
  ['후원 알림은 어디서 받나요?','참여 후 상단 종 아이콘을 누르면 신청 검토 결과와 후원 진행 상황을 볼 수 있어요. 마감 전 5분 안에 접속하면 동의 임박 알림이 표시됩니다. 브라우저 알림을 직접 켜면 해당 탭을 열어 둔 동안 새 소식을 알려 드려요.'],
  ['후원 응원 글은 누가 볼 수 있나요?','후원 연결을 요청할 때 100자 안으로 남길 수 있어요. 내역에서 연결된 학생과 작성자만 확인할 수 있습니다. 연락처나 계좌, 링크를 적지 마세요.'],
- ['영수증에 무엇을 남겨야 하나요?','날짜, 이용 시간대, 교통수단, 실제 결제액만 남기고 이름·상세 주소·카드 번호와 다른 거래는 가려 주세요. 증빙은 운영자만 검토합니다. 현장 인증 사진은 받지 않습니다.'],
+ ['영수증에 무엇을 남겨야 하나요?','날짜, 이용 시간대, 교통수단, 실제 결제액만 남기고 이름·상세 주소·카드 번호와 다른 거래는 가려 주세요. 택시는 카카오 T의 ‘택시 이용 상세’에서 학교명(오는 길 도착지, 귀갓길 출발지)과 결제 일시도 남겨 주세요. 판독이 어려워도 운영진에게 사진 검토를 요청할 수 있어요. 증빙은 운영자만 검토합니다. 현장 인증 사진은 받지 않습니다.'],
  ['교통비를 언제 받을 수 있나요?','운영자 검토 후 후원자가 연결되면 내역에서 송금 정보를 전달할 수 있어요. 후원자 수와 금액에 따라 지원이 보장되지는 않습니다. 선결제가 어려우면 현장 안내 창구에 먼저 문의하세요.'],
  ['송금은 어떻게 하나요?','학생이 동의하면 내역에서 송금 정보를 볼 수 있어요. 은행 앱에서 받는 분과 금액을 확인하고 본인 몫만 한 번 이체한 뒤 해당 건의 ‘보냈어요’를 누르세요. 이 사이트는 돈을 보관하지 않으며 기부금영수증을 발급하지 않습니다.'],
  ['학생이 수령을 확인하기 전에 또 후원할 수 있나요?','네. ‘보냈어요’를 누른 뒤 내역에서 ‘다른 학생 후원하기’를 선택하세요. 수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 이미 후원한 신청은 제외해요. 수령 확인 중이거나 미확인으로 종료된 건은 같은 학생의 다른 신청에도 연결하지 않아요. 학생 동의나 송금을 기다리는 후원이 있거나 내 후원에 대한 신고를 처리 중이면 새 연결은 잠시 멈춰요.'],
@@ -257,20 +260,21 @@ function History({data:d,run,focus}:Screen&{focus?:RecordFocus}){
  </section>
  if(!signed)return <div className="stack">
   <MyDisputes data={d} run={run}/>
-  {d.mail.apiKey&&<section className="box stack join-account">
-   <h2><UserRound size={20}/> 회원 계정</h2>
-   <p>{d.mail.legacyKey?'이전에 학교 메일로 인증한 내역은 같은 계정으로 로그인해 주세요.':'로그인하면 다른 기기에서도 신청과 합승, 후원 내역을 볼 수 있어요.'}</p>
-   <div className="account-actions"><a className="btn main" href="#login">로그인</a><a className="btn soft" href="#verify">회원가입</a></div>
-  </section>}
-  <h2>비회원 참여 내역</h2>
   {ended}
   {!ended&&pastGiftsOnly&&<p className="box">진행 중인 후원이 없습니다. 종료된 연결은 상단 알림함에서 확인할 수 있어요.</p>}
   {!awaitingRecord&&!reason&&pastGiftsOnly&&<a className="btn soft" href="#give">다시 후원하기</a>}
-  {!hasData&&!awaitingRecord?<section className="box stack"><p>이 브라우저에 비회원 내역이 없어요. 후원은 가입 없이 참여할 수 있습니다.</p><a href="#give" className="btn soft">후원하기</a></section>:
-   <><MyTaxi data={d} run={run}/>
+  {hasData&&<>
+   <MyTaxi data={d} run={run}/>
    {d.mine.length>0&&<section className="stack"><h2>내 교통비 신청</h2>{list(d.mine,true)}</section>}
-   {d.giving.length>0&&giving}</>}
+   {d.giving.length>0&&giving}
+  </>}
   <Receipt hasData={hasData}/>
+  {d.mail.apiKey&&<section className="box stack join-account">
+   <h2><UserRound size={20}/> 회원 계정</h2>
+   <p>{d.mail.legacyKey?'이전에 학교 메일로 인증한 내역은 같은 계정으로 로그인해 주세요.':'로그인하면 다른 기기에서도 교통비 신청, 택시 동행, 후원 내역을 볼 수 있어요.'}</p>
+   <div className="account-actions"><a className="btn main" href="#login">로그인</a><a className="btn soft" href="#verify">회원가입</a></div>
+  </section>}
+  {!hasData&&!awaitingRecord&&<section className="box stack"><p>후원은 가입 없이 참여할 수 있어요.</p><a href="#give" className="btn soft">후원하기</a></section>}
  </div>
  return <div className="stack account-page">
   <section className="account-summary">
@@ -306,6 +310,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const ownerConsole=consolePage&&logout==='/owner'
  const [d,set]=useState(empty), [route,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
  const page=route===personalRoute?'apply':route
+ const [readError,setReadError]=useState<ReadProblem>()
  const [focus,setFocus]=useState<RecordFocus>()
  const menuButton=useRef<HTMLButtonElement>(null)
  const menuPanel=useRef<HTMLElement>(null)
@@ -363,7 +368,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const resetAccount=useCallback((message:string,expired:boolean,reloadHere=false)=>{
   invalidate()
   forgetLogin();setFocus(undefined);saveDraft(undefined);returnToForm.current=''
-  set(empty);setLoading(false);toggle(false);fail('');notify(message)
+  set(empty);setLoading(false);setReadError(undefined);toggle(false);fail('');notify(message)
   const target=expired?'login':'me'
   view(target)
   if(reloadHere)navigateAfterRead(target)
@@ -372,12 +377,14 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const sync=useCallback((publicSummary=false)=>reads.request(async (signal):Promise<'updated'|'expired'|'failed'|'cancelled'>=>{
   const i=++counter.current
   const login=consolePage?null:currentLogin()
+  let status=0
   try{
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
    if(login)headers['x-ride-enrollment']=enrollmentFormat
    if(publicSummary&&!consolePage)headers['x-ride-summary']='public'
    const res=await fetch('/api',{cache:'no-store',headers,signal})
    if(i!==counter.current)return 'cancelled'
+   status=res.status
    if(ownerConsole&&res.status===401)return leaveConsole(true)
    if(login&&res.status===401){resetAccount('로그인이 만료되었습니다. 다시 로그인해 주세요.',true);return 'expired'}
    if(!res.ok)throw Error()
@@ -385,11 +392,11 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    if(i!==counter.current)return 'cancelled'
    if(ownerConsole&&!j.admin)return leaveConsole(true)
    if(login&&!j.mail.verified){resetAccount('계정을 다시 확인해 주세요.',true);return 'expired'}
-   setOffset(j.serverNow-Date.now());set(j);setLoading(false)
+   setOffset(j.serverNow-Date.now());set(j);setLoading(false);setReadError(undefined)
    return 'updated'
   }catch{
    if(i!==counter.current)return 'cancelled'
-   fail('정보를 가져오지 못했습니다. 잠시 후 새로고침해 주세요.')
+   setReadError(readProblem(status,navigator.onLine))
    return 'failed'
   }
  },publicSummary),[consolePage,reads,resetAccount,ownerConsole,leaveConsole])
@@ -406,7 +413,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    const fresh=!!event&&refreshedRoute.current===screen
    refreshedRoute.current=''
    view(consolePage?'admin':screen);toggle(false);window.scrollTo(0,0)
-   if(!fresh&&!lock.current){fail('');void sync(!consolePage&&isPublicSummaryPage(screen))}
+   if(!fresh&&!lock.current){fail('');setReadError(undefined);void sync(!consolePage&&isPublicSummaryPage(screen))}
   }
   const restored=(e:PageTransitionEvent)=>{if(e.persisted&&(!consolePage||ownerConsole))location.reload()}
   const changed=(event:StorageEvent)=>{if(!consolePage&&!currentLogin()&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
@@ -510,6 +517,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   if(action==='send'){
    setLoading(true)
    fail('송금 알림이 저장됐는지 확인할 수 없어요. 추가 이체는 하지 말고 은행 앱과 후원 내역을 확인해 주세요.')
+   setReadError(readProblem(0,navigator.onLine))
   }else fail('통신이 원활하지 않습니다. 다시 진행하기 전에 내역을 확인해 주세요.')
  }
  finally{lock.current=false;setBusy(false)}
@@ -517,6 +525,10 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const props={data:d,run},title=page==='funding'?'금액대별 현황':page==='verify'&&d.mail.verified?'재학·동문 인증':page==='me'&&!d.mail.verified?'비회원 내역':nav.find(([id])=>page===id)?.[1]||'홈'
  const inProgress=!!d.taxi.current||[...d.mine,...d.giving].some(r=>active.includes(r.state)||r.parts?.some(p=>active.includes(p.state)))
  const guest=hasGuestRecords(d)
+ const missing=!consolePage&&/^[a-z]/i.test(page)&&page!=='funding'&&!nav.some(([id])=>id===page)
+ const retry=()=>{if(!lock.current){setReadError(undefined);void sync()}}
+ // Keep the existing form and any more important action warning on a background read failure.
+ const warning=error||(!loading&&readError?readError.title+' '+readError.help:'')
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
  const menuCall=!consolePage&&page!=='taxi'&&page!=='login'&&page!=='verify'
  const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
@@ -532,9 +544,9 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
- {(error||notice)&&<div role="alert" className={'toast '+(error?'alert':'')}>{error||notice}<button onClick={()=>{fail('');notify('')}} aria-label="닫기"><X/></button></div>}
- {loading?<div className="blank"><p>행사 정보를 불러오는 중입니다.</p><button className="link" disabled={busy} onClick={()=>{if(!lock.current)sync()}}>다시 불러오기</button></div>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
- <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');sync()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
+ {(warning||notice)&&<div role="alert" className={'toast '+(warning?'alert':'')}>{warning||notice}<button onClick={()=>{fail('');notify('');if(!loading)setReadError(undefined)}} aria-label="닫기"><X/></button></div>}
+ {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
+ <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<Application {...props} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}/>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:

@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {EventSettings} from './EventSettings'
+import {kakaoCheck} from './kakao-claim'
 import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
 import {Alerts} from './Alerts'
@@ -65,8 +66,12 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  const [note,setNote]=useState('')
  const unconfirmed=r.parts?.length?ledger(r).unconfirmed:0
  const proof=(i:number)=>(practice?'/api/practice?role=admin&':'/api?')+'proof='+encodeURIComponent(r.id)+'&n='+i
+ const kakao=r.receipts?.some(item=>item.kind==='kakao')
+ const warnings=(r.risk||[]).filter(t=>!kakao||t!==kakaoCheck&&!(t==='직접 판독 필요'&&r.receipts?.every(item=>item.kind==='kakao'&&item.reasons.length)))
+ const confirmRequired=kakao||!!r.risk?.length
+ const original=(i:number)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>
  const action=(action:string,label:string,extra={},danger=false)=><button type="button"
-  disabled={action==='approve'&&!!r.risk?.length&&!riskConfirmed||action==='reject'&&!note.trim()}
+  disabled={action==='approve'&&confirmRequired&&!riskConfirmed||action==='reject'&&!note.trim()}
   className={'btn '+(danger?'soft':'main')} onClick={()=>{
    const amounts=action==='closePartial'&&unconfirmed?'\n수령 '+won(r.received||0)+'만 집계하고 미확인액 '+won(unconfirmed)+'은 다시 배정하지 않습니다.':''
    if(confirm(won(r.amount)+' · '+r.id+amounts+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
@@ -74,9 +79,9 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  const s=r.state;
  return <article className="box stack"><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
  <MatchTime r={r} now={now} practice={practice}/>
- {s==='pending'&&<div className={'proof-check'+(r.risk?.length?' flagged':'')}>
-  <strong>{r.risk?.length?'추가 확인이 필요한 신청':'영수증 검토'}</strong>
-  {r.risk?.length?<><ul>{r.risk.map(t=><li key={t}>{t}</li>)}</ul>
+ {s==='pending'&&(!kakao||warnings.length>0)&&<div className={'proof-check'+(warnings.length?' flagged':'')}>
+  <strong>{warnings.length?'추가 확인이 필요한 신청':'영수증 검토'}</strong>
+  {warnings.length?<><ul>{warnings.map(t=><li key={t}>{t}</li>)}</ul>
    <p className="small">비슷한 양식도 표시될 수 있습니다. 실제 결제 시각·금액과 이동 구간을 비교해 주세요.</p>
    </>:<p className="small">자동으로 표시된 항목이 없습니다. 결제 완료 여부와 금액을 직접 확인하세요.</p>}
  </div>}
@@ -90,10 +95,23 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
   action('closePartial',unconfirmed?'추가 후원 없이 미확인 종료':'추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
- <div className="proofs">{Array.from({length:r.proof||0},(_,i)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>)}</div><p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
+ {r.receipts?.length&&r.receipts.length===r.proof?r.receipts.map((item,i)=><section key={i} className="stack">
+  {item.kind==='kakao'?<div className={'proof-check'+(item.reasons.length?' flagged':'')}>
+   <h3>증빙 {i+1} · 카카오 T 택시 이용 상세</h3>
+   <p>{item.direction==='inbound'?'오는 길 · 학교 도착 확인':'귀갓길 · 학교 출발 확인'} · 해당 방향 합계 {won(r[item.direction]||0)}</p>
+   <b>{item.reasons.length?'수동 검토 필요':'판독 정보 일치 · 원본 확인 필요'}</b>
+   {!!item.reasons.length&&<ul>{item.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul>}
+   <p className="small">다른 영수증이거나 운행·결제가 확인되지 않으면 반려해 주세요.</p>
+  </div>:<div className="proof-check">
+   <h3>증빙 {i+1} · 일반 교통</h3>
+   <p className="small">택시비가 포함됐다면 반려하고 카카오 T ‘택시 이용 상세’로 다시 신청하도록 안내해 주세요.</p>
+  </div>}
+  <div className="proofs">{original(i)}</div>
+ </section>):<div className="proofs">{Array.from({length:r.proof||0},(_,i)=>original(i))}</div>}
+ <p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
-  {s==='pending'&&!!r.risk?.length&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
+  {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':kakao?'카카오 T ‘택시 이용 상세’ 원본에서 행사일, 학교 위치와 이동 방향, 결제 완료 여부와 실부담액을 대조했고 중복 지원이 아님을 확인했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
  {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}

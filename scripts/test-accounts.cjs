@@ -56,7 +56,9 @@ const admin = 'organizer';
     const ref = r => ({ id: r.id, rev: r.rev });
     const jpeg = n => 'data:image/jpeg;base64,' + Buffer.from([255, 216, n, 67, 255, 217]).toString('base64');
     const fakePhoto = jpeg(52);
-    const bill = { photos: [fakePhoto], inbound: 2500, outbound: 1500, configRev: 1, consent: true, scan: [{ hash: 'abc1234567891234', flags: ['estimate'] }] };
+    const other = { kind: 'other' };
+    const manualTaxi = { kind: 'kakao', direction: 'outbound', manual: true };
+    const bill = { photos: [fakePhoto], receipts: [other], inbound: 2500, outbound: 1500, configRev: 1, consent: true, scan: [{ hash: 'abc1234567891234', flags: ['estimate'] }] };
     const auth = (uid) => ({ idToken: makeToken(uid), consent: true });
     const { fixture } = require('./suwings-fixture.cjs');
     const proof = { number: '2023987654', suwings: fixture(undefined, 'unclear').toString('base64'), consent: true, hint: 'match' };
@@ -503,7 +505,7 @@ const admin = 'organizer';
         await reviewLegacyDiploma(mate);
         const settlement = (await send(lead)).taxi.settlement.id;
         const configRev = (await org()).config.rev;
-        const fare = n => ({ ...bill, configRev, photos: [jpeg(n + offset)], settlement, inbound: 0, outbound: 9000 });
+        const fare = n => ({ ...bill, configRev, photos: [jpeg(n + offset)], receipts: [manualTaxi], settlement, inbound: 0, outbound: 9000 });
         const first = await send(lead, 'apply', fare(73));
         await reviewLegacyDiploma(lead);
         await send(admin, 'reject', { id: first.id, rev: 1, note: '영수증 재확인' });
@@ -582,13 +584,13 @@ const admin = 'organizer';
         const countProofs = async () => (await bucket.list({ prefix: 'proof/' })).objects.length;
         const before = await countProofs();
         for (const actor of ['alias', 'alias0', 'alias1', 'resubmit', 'retry']) await verifyStudent(actor);
-        const testBill = { ...bill, photos: [jpeg(21), jpeg(22)] };
+        const testBill = { ...bill, photos: [jpeg(21), jpeg(22)], receipts: [other, other] };
         await send('alias', 'apply', { ...testBill, photos: [jpeg(21), jpeg(21)] }, 409);
         assert.equal(await countProofs(), before);
         // Two independently verified students submit the same photo. Only one
         // may claim the same photo, even when its position and client scan differ.
         const contenders = await Promise.all([0, 1].map(async (i) => {
-            const payload = { ...testBill, action: 'apply', photos: i ? [jpeg(22)] : testBill.photos,
+            const payload = { ...testBill, action: 'apply', photos: i ? [jpeg(22)] : testBill.photos, receipts: i ? [other] : testBill.receipts,
                 scan: i ? [{ hash: '0000000000000000', flags: [] }] : [] };
             const res = await mf.dispatchFetch(base + '/api', { method: 'POST', headers: {
                 ...identity('alias' + i), 'content-type': 'application/json', 'x-ride': '1'
@@ -609,7 +611,7 @@ const admin = 'organizer';
         console.log('Receipt reuse checks, concurrent claims, proof cleanup and rejected/cancelled retries passed');
     }
     await checkReceiptReuse();
-    const taxiReq = { ...bill, photos: [jpeg(53)], settlement, inbound: 0, outbound: 29000 };
+    const taxiReq = { ...bill, photos: [jpeg(53)], receipts: [manualTaxi], settlement, inbound: 0, outbound: 29000 };
     await send('friend', 'apply', taxiReq, 403);
     await markPassenger(false);
     await send('stu', 'apply', taxiReq, 403);
@@ -619,6 +621,11 @@ const admin = 'organizer';
     await send('stu', 'apply', taxiReq, 403);
     await send('phone', 'apply', bill, 403);
     await markEligible(true);
+    // The confirmed representative must provide a single outbound taxi receipt.
+    for (const receipts of [undefined, [], [other], [{ ...manualTaxi, direction: 'inbound' }], [manualTaxi, manualTaxi]]) {
+        await send('stu', 'apply', { ...taxiReq, receipts }, 400);
+    }
+    await send('stu', 'apply', { ...taxiReq, photos: [jpeg(53), jpeg(54)], receipts: [manualTaxi, other] }, 400);
     const personal = await send('stu', 'apply', bill);
     const priorReview = (await org()).queue.find(row => row.id === personal.id);
     assert.equal(priorReview.taxiOverlap, false);
@@ -630,6 +637,10 @@ const admin = 'organizer';
     await checkBoard();
     const pending = q0.find(x => x.id === personal.id);
     const pendingTaxi = q0.find(x => x.id === group.id);
+    assert.equal(pendingTaxi.receipts.length, 1);
+    assert.equal(pendingTaxi.receipts[0].kind, 'kakao');
+    assert.equal(pendingTaxi.receipts[0].direction, 'outbound');
+    assert.match(pendingTaxi.receipts[0].reasons.join(' '), /판독 불가/);
     for (const request of [pending, pendingTaxi]) {
         assert.equal(request.taxiOverlap, true);
         assert(request.risk.some(warning => warning.includes('합승') && warning.includes('중복')));
@@ -639,6 +650,7 @@ const admin = 'organizer';
     await send(admin, 'approve', { ...ref(priorReview), taxiOverlap: priorReview.taxiOverlap, riskConfirmed: true }, 409);
     await send(admin, 'approve', { ...ref(priorReview), riskConfirmed: true }, 409);
     await send(admin, 'approve', ref(pendingTaxi), 409);
+    await send(admin, 'approve', { ...ref(pendingTaxi), taxiOverlap: true }, 409);
     assert(pending.warnings.some(x => x.includes('비슷한 사진')));
     assert(pending.warnings.some(x => x.includes('예상')));
     assert(Array.isArray(pending.risk) && pending.risk.length > 0);
@@ -1096,6 +1108,7 @@ const admin = 'organizer';
         const claim = async () => (await org()).queue.find(row => row.id === id);
         const pending = await claim();
         assert.equal(pending.state, 'pending');
+        assert.deepEqual(pending.receipts, [other]);
         assert.deepEqual(pending.risk, []);
         await send(admin, 'approve', ref(pending));
         assert.equal((await claim()).state, 'ready');
@@ -1230,7 +1243,7 @@ const admin = 'organizer';
         if (!settlement) await verifyStudent(who);
         const configRev = (await org()).config.rev;
         const { id } = await send(who, 'apply', { ...bill, settlement, inbound: settlement ? 0 : amount,
-            outbound: settlement ? amount : 0, photos: [jpeg(photo)], configRev });
+            outbound: settlement ? amount : 0, photos: [jpeg(photo)], receipts: [settlement ? manualTaxi : other], configRev });
         await send(admin, 'approve', { id, rev: 1, riskConfirmed: true });
         return async () => (await org()).queue.find(r => r.id === id);
     }
@@ -1838,4 +1851,79 @@ const admin = 'organizer';
         console.log('Paid direction lock, taxi leader cap, passenger overlap and explicit review passed');
     }
     await checkRepeatDonations();
+
+    // Exercise the ordinary student API, with no practice identity or practice payload.
+    async function checkReceiptTypes() {
+        const student = 'receipt-kinds';
+        await verifyStudent(student);
+        const { date, rev: configRev } = (await org()).config;
+        const campus = { state: 'campus', label: '삼육대학교 에덴관' }, outside = { state: 'outside' };
+        const ride = { date, start: '18:05', end: '18:31', amount: 12300, confirmed: true, origin: campus, destination: outside };
+        const home = { kind: 'kakao', direction: 'outbound', trip: ride };
+        const school = { kind: 'kakao', direction: 'inbound',
+            trip: { ...ride, start: '09:05', end: '09:25', amount: 7000, origin: outside, destination: campus } };
+        const photos = [jpeg(175), jpeg(176)];
+        // Use clean, distinct scan hints so an unrelated OCR warning cannot explain a 409.
+        const scan = ['1e7f64bc28da9103', '9306fc754b21d8ea'].map(hash => ({ hash, flags: [] }));
+        const one = { configRev, inbound: 0, outbound: ride.amount, consent: true, photos: photos.slice(0, 1), scan: scan.slice(0, 1) };
+        const both = { ...one, inbound: school.trip.amount, photos, scan };
+        const bucket = await mf.getR2Bucket('BUCKET');
+        const proofs = async () => (await bucket.list({ prefix: 'proof/' })).objects.length;
+        const before = await proofs();
+        for (const receipts of [undefined, [], [home, other], [null], [{ kind: 'unknown' }], [school],
+            [{ ...manualTaxi, manual: false }], [{ kind: 'kakao', direction: 'outbound' }],
+            [{ ...other, trip: ride }], [{ ...home, reasons: [] }]]) {
+            await send(student, 'apply', { ...one, receipts }, 400);
+        }
+        await send(student, 'apply', { ...one, inbound: 7000, receipts: [home] }, 400);
+        await send(student, 'apply', { ...both, receipts: [home, home] }, 400);
+        await send(student, 'apply', { ...both, receipts: [other] }, 400);
+        assert.equal(await proofs(), before);
+        assert.deepEqual((await send(student)).mine, []);
+
+        async function review(form, receipts, inspect) {
+            const { id } = await send(student, 'apply', { ...form, receipts });
+            const row = async () => (await org()).queue.find(r => r.id === id);
+            const pending = await row();
+            assert.equal(pending.state, 'pending');
+            assert.equal(pending.proof, form.photos.length);
+            assert.equal(pending.amount, form.inbound + form.outbound);
+            assert.equal(pending.taxiOverlap, false);
+            assert(pending.risk.some(w => w.includes('카카오 T') && w.includes('원본')));
+            assert.equal(pending.receipts.length, receipts.length);
+            inspect(pending);
+            assert.equal((await send(student)).mine.find(r => r.id === id).receipts, undefined);
+            const { scan: stored } = await db.prepare('SELECT scan FROM requests WHERE id=?').bind(id).first();
+            assert.doesNotMatch(stored, /에덴관|18:05|09:25|"trip"|"origin"|"destination"/);
+            await send(admin, 'approve', ref(pending), 409);
+            await send(admin, 'approve', { ...ref(pending), riskConfirmed: 'true' }, 409);
+            assert.equal((await row()).state, 'pending');
+            assert.equal(await proofs(), before + form.photos.length);
+            await send(admin, 'approve', { ...ref(pending), riskConfirmed: true });
+            const approved = await row();
+            assert.equal(approved.state, 'ready');
+            assert(approved.riskCheckedAt > 0);
+            assert.equal(await proofs(), before);
+            await send(student, 'cancel', ref(approved));
+        }
+        const outbound = { kind: 'kakao', direction: 'outbound', reasons: [] };
+        await review(one, [home], row => {
+            assert.deepEqual(row.receipts, [outbound]);
+            assert.equal(row.risk.length, 1);
+        });
+        await review(one, [manualTaxi], row => assert.match(row.receipts[0].reasons.join(' '), /판독 불가/));
+        const mismatch = { ...school.trip, date: '2090-03-12' };
+        await review(one, [{ ...home, trip: mismatch }], row => {
+            const reasons = row.receipts[0].reasons.join(' ');
+            assert.match(reasons, /행사일/);
+            assert.match(reasons, /출발지/);
+            assert.match(reasons, /신청 금액/);
+        });
+        await review(both, [other, home], row => assert.deepEqual(row.receipts, [other, outbound]));
+        await review(both, [home, school], row => assert.deepEqual(row.receipts, [
+            outbound, { kind: 'kakao', direction: 'inbound', reasons: [] },
+        ]));
+        console.log('Receipt kinds, manual and matched taxi review, round trips, mixed transport and mandatory attestation passed');
+    }
+    await checkReceiptTypes();
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => mf.dispose());

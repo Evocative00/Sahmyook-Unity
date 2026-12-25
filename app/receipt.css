@@ -1,0 +1,15 @@
+.stack>.personal-key{margin-top:0}
+.personal-key .link{align-self:flex-start}
+.personal-key .receipt-help summary{display:flex;align-items:center;min-height:44px;cursor:pointer;list-style:none;color:var(--green);font-size:.9375rem;font-weight:600}
+.personal-key .receipt-help summary::-webkit-details-marker{display:none}
+.personal-key .receipt-help summary::after{content:"";flex:none;width:7px;height:7px;margin:0 5px 0 auto;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.personal-key .receipt-help[open] summary::after{transform:rotate(45deg)}
+.personal-key .key-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;margin:12px 0}
+.personal-key .secret{min-height:48px;user-select:all}
+.personal-key .secret[aria-label]{user-select:none;white-space:nowrap;overflow:hidden;color:var(--body)}
+.personal-key .key-line .btn{min-height:48px;padding:10px 14px;font-size:.9375rem}
+.personal-key .field .error{margin:0;font-size:.9375rem}
+@media(max-width:560px){
+ .personal-key .key-line{grid-template-columns:1fr 1fr}
+ .personal-key .secret{grid-column:1/-1}
+}
