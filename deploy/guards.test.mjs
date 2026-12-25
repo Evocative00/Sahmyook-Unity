@@ -9,8 +9,10 @@ import {proofConfig} from '../scripts/worker-stage.mjs'
 test('only the pre-deploy check can accept the old share and preview URLs',()=>{
   const old='https://samyook-donghaeng.joony1024.workers.dev/'
   const current='https://sudonghaeng.kr/'
-  const page=(url,image=url)=>'<meta property="og:url" content="'+url+'"/><meta property="og:image" content="'+image+'suya.png"/>'
-  checkPreview(page(old),{allowPrevious:true})
+  const page=(url,image=url,file='og-default.png')=>'<meta property="og:url" content="'+url+'"/><meta property="og:image" content="'+image+file+'"/>'
+  checkPreview(page(old,old,'suya.png'),{allowPrevious:true})
+  checkPreview(page(current,current,'suya.png'),{allowPrevious:true})
+  assert.throws(()=>checkPreview(page(current,current,'suya.png')))
   checkPreview(page(current),{allowPrevious:true})
   checkPreview(page(current))
   assert.throws(()=>checkPreview(page(old)))

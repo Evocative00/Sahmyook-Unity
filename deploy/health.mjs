@@ -10,7 +10,10 @@ export function checkPreview(html,{allowPrevious=false}={}){
   const urls=tags('url')
   const base=allowPrevious && urls[0]===workerUrl.href ? workerUrl : publicUrl
   assert.deepEqual(urls,[base.href],'공유 미리보기 주소를 확인하세요.')
-  assert.deepEqual(tags('image'),[new URL('suya.png',base).href],'공유 미리보기 이미지 주소를 확인하세요.')
+  // The version being replaced can still use the first preview picture.
+  const images=tags('image')
+  const file=allowPrevious && images[0]===new URL('suya.png',base).href ? 'suya.png' : 'og-default.png'
+  assert.deepEqual(images,[new URL(file,base).href],'공유 미리보기 이미지 주소를 확인하세요.')
 }
 
 export function homeAssets(){
