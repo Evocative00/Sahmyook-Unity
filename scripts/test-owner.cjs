@@ -268,6 +268,7 @@ async function checkProofs(db, request, api, owner, session, rev) {
   const bill = {
     action: 'apply', configRev: current.config.rev, consent: true,
     inbound: 2000, outbound: 3500, photos: photos.map(photo),
+    receipts: photos.map(() => ({ kind: 'other' })),
   }
   // Simulate 200 KiB remaining without allocating 256 MiB. The second file crosses the quota.
   await db.prepare("INSERT INTO proof_chunks(path,seq,bytes,content) VALUES('fixture',0,?,X'00')")
@@ -281,6 +282,7 @@ async function checkProofs(db, request, api, owner, session, rev) {
   const row = (await api(owner)).queue[0]
   assert.equal(row.id, id)
   assert.equal(row.proof, 2)
+  assert.deepEqual(row.receipts, bill.receipts)
   assert.equal(row.byMail, true)
   assert.deepEqual((await api(session)).queue, [])
   for (const [n, data] of photos.entries()) await checkImage('proof=' + id + '&n=' + n, data)

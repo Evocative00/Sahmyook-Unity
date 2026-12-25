@@ -22,7 +22,7 @@
  appearance:textfield;
 }
 .donate-form .donate-amount input[type=number]:focus {border-color:var(--primary);box-shadow:none}
-.donate-form .donate-amount input::placeholder {font-size:1.5rem;font-weight:600;color:#8b95a1}
+.donate-form .donate-amount input::placeholder {font-size:1.5rem;font-weight:600;color:var(--muted)}
 .donate-form .donate-amount input::-webkit-inner-spin-button,
 .donate-form .donate-amount input::-webkit-outer-spin-button {appearance:none;margin:0}
 .donate-form .donate-amount b {

@@ -20,7 +20,7 @@ export function validDate(value:string){
 }
 export const validTime=(value:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
 
-// Practice rehearsal only. Passing these consistency checks never issues an approval.
+// These checks never issue an approval. A live application uses the configured event date.
 export function evaluateKakao(r:KakaoTrip,direction:Direction,eventDate:string):Decision{
   const block:string[]=[],review:string[]=[]
   if(!validDate(r.date))block.push('이용 날짜가 보이도록 다시 캡처해 주세요.')

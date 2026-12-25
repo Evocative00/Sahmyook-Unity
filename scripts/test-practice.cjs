@@ -139,7 +139,7 @@ async function exercise(mode) {
     const event = { action: 'save', name: '일반 접수 모의 행사', date: '2090-03-13', place: '강당', contact: '문의처', cap: 30000, funding: 0 }
     await json('/api', owner, { ...event, accepting: 1, rev: (await json('/api', owner)).config.rev })
     const rev = (await json('/api', liveStudent)).config.rev
-    const live = await json('/api', liveStudent, bill(rev, liveImage))
+    const live = await json('/api', liveStudent, { ...bill(rev, liveImage), receipts: [{ kind: 'other' }] })
     await json('/api', owner, { ...event, accepting: 0, rev })
     const baseline = await json('/api', owner)
     assert.equal(baseline.config.accepting + baseline.config.funding, 0)

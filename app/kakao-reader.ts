@@ -34,7 +34,14 @@ function summary(trip:KakaoTrip){
   return c.toDataURL('image/jpeg',.92)
 }
 
+// Only the operator rehearsal renders a synthetic summary. A live application
+// uses the masked screenshot as its evidence, even if recognition fails.
 export async function readKakao(file:File,signal?:AbortSignal):Promise<KakaoResult>{
+  const trip=await readKakaoTrip(file,signal)
+  return {...trip,proof:summary(trip)}
+}
+
+export async function readKakaoTrip(file:File,signal?:AbortSignal):Promise<KakaoTrip>{
   const layout=await locateRows(file)
   const {paper,rows}=layout,w=paper.canvas.width
   const split=(i:number)=>rows[i]?.gap&&rows[i].left<w*.22&&rows[i].right>w*.72
@@ -127,5 +134,5 @@ export async function readKakao(file:File,signal?:AbortSignal):Promise<KakaoResu
     const digits=[await read(total,'right',32,true),await read(total,'right',54,true)]
     return {date,start:times?.start||'',end:times?.end||'',origin:from,destination:to,...payment(amount,digits)}
   },signal)
-  return {...trip,proof:summary(trip)}
+  return trip
 }

@@ -134,7 +134,7 @@ async function drill() {
   }
   const bill = i => ({
     configRev: rev, consent: true, inbound: 2000, outbound: i < 10 * scale ? 8500 : 2000,
-    photos: [receipt(i)],
+    photos: [receipt(i)], receipts: [{ kind: 'other' }],
   })
   console.log(`격리된 로컬 모의 행사 · ${students.length}명 신청, ${donors.length}명 후원 시도 · 증빙 64 KiB/건`)
   const attempts = students.flatMap(s => s.i % 10 === 0 ? [s, s] : [s])
@@ -159,6 +159,7 @@ async function drill() {
   assert.equal(pending.length, students.length)
   for (const row of pending) {
     assert.equal(row.state, 'pending')
+    assert.deepEqual(row.receipts, [{ kind: 'other' }])
     assert.equal(row.amount, byClaim.get(row.id).amount)
     assert(row.amount <= config.cap)
   }

@@ -43,3 +43,58 @@ export function suggestedFare(items:Reading[]){
  const n=items[0].amounts[0]
  return Number.isInteger(n)&&n>0&&n<=1000000?n:0
 }
+
+/** Thousands separators for display. Anything that is not a plain number stays exactly as typed. */
+export function formatFare(value:string){
+ return /^\d+$/.test(value)?value.replace(/\B(?=(\d{3})+$)/g,','):value
+}
+/** Only regroup commas already present in a correctly formatted amount.
+ A new or malformed separator must remain visible for the applicant to correct. */
+export function typedFare(raw:string,caret:number,pasted:boolean,forwardDelete=false,previous=''):{value:string;caret:number}{
+ if(!pasted&&raw.includes(',')&&(!previous.includes(',')||previous!==formatFare(previous.replaceAll(',','')))){
+  return {value:raw,caret}
+ }
+ const digits=raw.replaceAll(',','')
+ const amount=pasted&&raw.trim()?parseFare(raw):null
+ if(pasted?amount===null:!/^\d+$/.test(digits))return {value:raw,caret}
+ const value=formatFare(pasted?String(amount):digits)
+ let left=raw.slice(0,caret).normalize('NFKC').replace(/\D/g,'').length,at=0
+ while(left>0&&at<value.length)if(value[at++]!==',')left--
+ // If Delete removed only a separator, advance past it rather than getting stuck.
+ if(forwardDelete&&value[at]===','&&raw[caret]!==',')at++
+ return {value,caret:at}
+}
+
+// Changing an input's value to add commas discards the browser's undo history.
+// Keep a short history per field, grouping consecutive typing as one edit.
+export function fareHistory(){
+ const undo:string[]=[],redo:string[]=[]
+ let current='',typing=false
+ function sync(value:string){
+  if(value===current)return
+  undo.length=redo.length=0
+  current=value
+  typing=false
+ }
+ return {
+  record(before:string,after:string,append:boolean){
+   sync(before)
+   if(after===before)return
+   if(!typing||!append)undo.push(before)
+   if(undo.length>50)undo.shift()
+   redo.length=0
+   current=after
+   typing=append
+  },
+  stop(){typing=false},
+  restore(value:string,forward:boolean){
+   sync(value)
+   typing=false
+   const next=(forward?redo:undo).pop()
+   if(next===undefined)return value
+   const destination=forward?undo:redo
+   destination.push(value)
+   return current=next
+  },
+ }
+}

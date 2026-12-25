@@ -197,6 +197,10 @@ async function exercise(local, signupKind) {
     for (const action of ['apply', 'taxiJoin']) {
       const denied = await request('/api', {
         action, consent: true, configRev: state.config.rev, inbound: 1000, outbound: 0,
+        ...(action === 'apply' ? {
+          photos: ['data:image/jpeg;base64,' + Buffer.from([255, 216, 7, 255, 217]).toString('base64')],
+          receipts: [{ kind: 'other' }],
+        } : {}),
       }, 403, session)
       assert.match(denied.error, /수윙스/)
     }
