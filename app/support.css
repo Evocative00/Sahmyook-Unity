@@ -25,4 +25,5 @@
 .help-answers details{border-top:1px solid var(--line);padding:0}
 .help-answers summary{font-weight:600;padding:14px 0;cursor:pointer}
 .help-answers p{padding:0 0 16px}
+@media(max-width:740px){main .help-panel{width:calc(100% + 2*var(--gut));margin-inline:calc(-1*var(--gut));padding:16px var(--gut);border:0;border-radius:0}}
 @media(max-width:380px){.help-dialog{padding:10px 16px 14px}.help-panel{padding:12px;gap:9px}}
