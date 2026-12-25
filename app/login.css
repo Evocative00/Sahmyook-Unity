@@ -38,6 +38,10 @@
 .mail-warning p{margin-top:4px}
 .mail-warning .agree{margin-top:12px;color:var(--ink)}
 .mail-warning b{word-break:break-all}
+.school-address-guide,.mail-address-check{margin-top:-8px}
+.mail-address-check{padding:12px 14px;background:var(--mint);border-radius:12px}
+.mail-address-check b{color:var(--green);word-break:break-all}
+.mail-recipient .btn{flex:none;font-size:.9375rem;min-height:44px;padding:8px 12px}
 .mail-warning.delivery-failed{display:flex;gap:10px}
 .delivery-failed svg{margin-top:2px;width:21px;height:21px}
 .mail-code .code-time{font-size:.94rem;color:var(--green);font-variant-numeric:tabular-nums}

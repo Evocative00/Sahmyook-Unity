@@ -1,12 +1,13 @@
 'use client'
-import {useEffect,useRef,useState,type FormEvent} from 'react'
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
 import {MailCheck,Mail,ShieldCheck,KeyRound,GraduationCap,BookOpen,UserRoundPlus} from 'lucide-react'
 import {Agree,Field,Note,type Run} from './Ride'
 import {alumniGuide,alumniNotice,photoNotice,resendNotice,type Dashboard,type MailState,type MemberKind} from './data'
 import {Enrollment,joining} from './Enrollment'
 import {MailCapacity} from './MailCapacity'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
-import {AccountCode,ChangePassword,MailRecipient,useRemaining,waitLabel} from './AccountCode'
+import {AccountCode,ChangePassword,DeliveryWarning,MailRecipient,OutlookLink,useRemaining,waitLabel} from './AccountCode'
+import {copiedSchoolAddress,missingSchoolAt} from './auth/school-address'
 import {MailNotSentError,MailRequestError,requestPilot,requestSchoolCode,type MailChallenge,type PilotRequest} from './auth/mail-request'
 import {useMailGuard} from './MailGuard'
 import {participantUrl} from './site.mjs'
@@ -77,6 +78,8 @@ function KindPicker({kind,onPick}:{kind:MemberKind;onPick:(kind:MemberKind)=>voi
 function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login:boolean;open:boolean;pilot:MailState['pilot']}){
  const [preferResend,setPreferResend]=useState(pilot==='school')
  const [challenge,setChallenge]=useState<MailChallenge|null>(null)
+ const [blocked,setBlocked]=useState(false)
+ const markBlocked=useCallback(()=>setBlocked(true),[])
  const [resetCode,setResetCode]=useState('')
  const [mode,setMode]=useState<Mode>(login?'login':'signup'),[email,setEmail]=useState(''),[token,setToken]=useState('')
  const [kind,setKind]=useState<MemberKind>('student')
@@ -98,6 +101,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  },[edits])
  const alumni=mode==='signup'&&kind==='alumni'
  const {typed,address,school,looksLikeStudentNumber,offerPilot,usePilot,useCode}=mailChoice(email,mode,pilot,preferResend)
+ const codeBlocked=blocked&&useCode&&mode!=='reset'
  // A Resend limit must not block the separate Firebase route or another address.
  const slot=[address,mode==='reset'?'reset':'verify',usePilot?'resend':'firebase'].join(':')
  const seconds=useRemaining(retryAt[slot]||0)
@@ -107,7 +111,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   setPreferResend(resend);setChallenge(null);say('');fail('')
  }
  function clearVerification(){
-  setToken('');setChallenge(null);setResetCode('');setConfirmAt(0);fail('');say('')
+  setToken('');setChallenge(null);setBlocked(false);setResetCode('');setConfirmAt(0);fail('');say('')
  }
  function editAddress(){
   if(pending.current)return
@@ -131,7 +135,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   }
  }
  async function send(request:PilotRequest,signal:AbortSignal){
-  if(seconds>0)return
+  if(seconds>0||codeBlocked)return
   signal.throwIfAborted()
   if(usePilot){
    try{
@@ -146,7 +150,11 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     }
     if(result.challengeId)throw Error('발송 방식이 바뀌었어요. 새로고침 후 다시 시도해 주세요.')
    }catch(e){
-    if(signal.aborted||e instanceof MailNotSentError)throw e
+    if(signal.aborted)throw e
+    if(e instanceof MailNotSentError){
+     if(e.status===422){markBlocked();return}
+     throw e
+    }
     // An upstream rejection can arrive after the old code was retired.
     if(e instanceof MailRequestError&&e.status===429){setChallenge(null);pause(e.retryAt)}
     else {setChallenge(null);pause()}
@@ -168,7 +176,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     const mistakes=challenge.mistakes+1
     if(mistakes>=5){
      setChallenge(null)
-     throw Error('5회 확인에 실패했어요. 새 번호를 받거나 Firebase 링크를 선택하세요.')
+     throw Error(codeBlocked?'5회 확인에 실패했어요. 주소를 수정하거나 Firebase 링크를 선택하세요.':'5회 확인에 실패했어요. 새 번호를 받거나 Firebase 링크를 선택하세요.')
     }
     setChallenge({...challenge,mistakes})
    }else setChallenge(null) // Google may already have consumed this request.
@@ -192,7 +200,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   try{
    await run('mailConfirm',{idToken,consent:true,kind:member},fresh?(member==='alumni'?'이메일 확인을 마쳤습니다. 졸업 증빙을 제출하세요.':'학교 이메일을 확인했습니다. 수윙스 학적정보조회 화면을 제출하세요.'):'로그인했습니다.',fresh?'verify':'me')
   }finally{
-   setToken('');setMode('login')
+   setToken('');setBlocked(false);setMode('login')
   }
  }
  const pilotChoice=offerPilot&&(pilot==='school'?<div className="school-mail-method">
@@ -208,17 +216,24 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  </label>)
  const schoolChoice=offerPilot&&pilot==='school'
  const linkSent=schoolChoice&&!useCode&&!!retryAt[slot]
- const numberCheck=looksLikeStudentNumber&&<div key={address} className="mail-warning">
-  <strong>학번을 입력하셨나요?</strong>
-  <p id="school-id-hint">학교 메일 아이디는 학번과 다를 수 있어요. Outlook에서 실제 메일 주소를 확인해 주세요.</p>
-  <label className="agree"><input type="checkbox" required/>
-   <span><b>{address}</b>가 제 학교 메일 주소임을 확인했어요.</span>
-  </label>
+ const checkSchool=mode==='signup'&&school
+ const missingAt=checkSchool&&missingSchoolAt(typed)
+ const checkAddress=(looksLikeStudentNumber||checkSchool)&&<div key={address} className={looksLikeStudentNumber||missingAt?'mail-warning':'mail-address-check'}>
+  {looksLikeStudentNumber&&<><strong>학번을 입력하셨나요?</strong>
+   <p id="school-id-hint" className="small">학교 메일 아이디는 학번과 다를 수 있어요. <OutlookLink/> 프로필에서 실제 주소를 확인하세요.</p></>}
+  {missingAt?<><strong>주소에서 @가 빠졌나요?</strong><p>아이디만 입력하거나 @를 포함한 전체 주소를 붙여 넣어 주세요.</p></>:
+   <label className="agree"><input type="checkbox" name="schoolAddressConfirmed" required/>
+    <span><b>{address}</b><br/>Outlook에 표시된 제 주소와 일치해요.</span>
+   </label>}
  </div>
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const form=e.currentTarget
   if(mode==='signup'&&!open)return fail('지금은 회원가입을 받지 않습니다. 기존 회원만 로그인할 수 있어요.')
+  if(missingAt){
+   emailInput.current?.focus()
+   return fail('주소 끝에 syuin.ac.kr이 두 번 들어가요. Outlook에서 @를 포함한 전체 주소를 복사해 주세요.')
+  }
   const strange=address.includes('..')||address.includes('.@')
   if(mode==='signup'&&!alumni&&!school)return fail('삼육대 학생 메일 주소(@syuin.ac.kr)를 입력하세요. 별칭은 사용할 수 없습니다. 졸업했다면 동문을 선택하세요.')
   if(strange||!school&&!personalMail.test(address))return fail('이메일 주소를 확인하세요.')
@@ -250,7 +265,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   <a className="btn main" href="#login">로그인하기</a>
  </div>
  return <><fieldset disabled={busy} className="stack">
-  {challenge?<AccountCode key={challenge.id} challenge={challenge} pilot={pilot} address={address} cooldown={seconds} confirmWait={confirmWait}
+  {challenge?<AccountCode key={challenge.id} challenge={challenge} pilot={pilot} address={address} cooldown={seconds} confirmWait={confirmWait} blocked={codeBlocked} onBlocked={markBlocked}
    onConfirm={code=>handle(()=>confirmNumber(code))} onResend={()=>handle(signal=>send(challenge.request,signal))}
    onLink={()=>chooseDelivery(false)} onEdit={editAddress} onCancel={()=>show('login')}/>:
   resetCode?<ChangePassword address={address} onEdit={editAddress} onSave={password=>handle(()=>resetPassword(password))} onCancel={()=>show('login')}/>:
@@ -262,17 +277,18 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
      <button type="button" aria-pressed={kind==='alumni'} onClick={()=>setKind('alumni')}>동문 · 졸업 증빙</button>
     </div>
    </div>}
-   <MailRecipient address={address} onEdit={editAddress}/>
-   {useCode?<p>6자리 인증번호를 받아 이 화면에서 인증해 주세요.</p>:
+   {codeBlocked&&<DeliveryWarning blocked/>}
+   <MailRecipient address={address} onEdit={editAddress} blocked={codeBlocked}/>
+   {useCode?!codeBlocked&&<p>6자리 인증번호를 받아 이 화면에서 인증해 주세요.</p>:
     schoolChoice&&!linkSent?<p>인증 링크를 요청하세요. 이미 받은 링크가 있다면 그 링크를 열고 이 탭으로 돌아오세요.</p>:
     <p>가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>}
    <form method="post" className="stack" onSubmit={e=>{e.preventDefault();handle(signal=>send({requestType:'VERIFY_EMAIL',idToken:token},signal))}}>
-    {mode==='login'&&numberCheck}
+    {mode==='login'&&!codeBlocked&&checkAddress}
     {pilotChoice}
-    {useCode&&<Agree>Resend의 학교 이메일 주소와 인증번호 처리에 동의합니다.</Agree>}
-    <button type="submit" className={useCode||schoolChoice&&!linkSent?'btn main':'link'} disabled={seconds>0}>
+    {useCode&&!codeBlocked&&<Agree>Resend의 학교 이메일 주소와 인증번호 처리에 동의합니다.</Agree>}
+    {!codeBlocked&&<button type="submit" className={useCode||schoolChoice&&!linkSent?'btn main':'link'} disabled={seconds>0}>
      {useCode?'인증번호 받기':schoolChoice&&!linkSent?'Firebase 인증 링크 받기':'인증 메일 다시 받기'}{seconds?' ('+waitLabel(seconds)+')':''}
-    </button>
+    </button>}
    </form>
    {!useCode&&<>
     <button className={schoolChoice&&!linkSent?'btn soft':'btn main'} onClick={()=>handle(()=>complete(token))}>메일 확인 후 계속하기</button>
@@ -286,12 +302,20 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <p className="small">{alumni?'가입 후 개인정보를 가린 졸업증명서나 학위증 사진을 제출하세요. 학번이나 학위번호는 필요 없어요. 운영자가 졸업 사실을 직접 확인해요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
    {edits>0&&!message&&!error&&<p className="small" role="status">주소를 고쳐서 다시 시작해 주세요. 기존 계정은 변경되지 않아요.</p>}
    <Field label={mode==='signup'&&!alumni?'삼육대 학생 이메일':'이메일'}>
-    <input ref={emailInput} name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254}
+    <input ref={emailInput} name="email" type="text" inputMode="email" value={email} required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={254}
      placeholder={alumni?'학교 메일 아이디 또는 개인 이메일 주소':'아이디 또는 이메일 주소'}
-     aria-describedby={mode!=='login'&&numberCheck?'mail-address-hint school-id-hint':'mail-address-hint'} onChange={e=>{setEmail(e.target.value);fail('');say('')}}/>
-    <span id="mail-address-hint" className="muted">{typed&&!typed.includes('@')?'사용할 주소 · '+address:alumni&&pilot==='school'?'학교 메일은 아이디만 입력해도 돼요. 개인 메일은 전체 주소를 입력하면 인증 링크를 보내요.':mode==='signup'&&!alumni?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
+     onPaste={e=>{
+      if(mode!=='signup')return
+      const input=e.currentTarget
+      if(input.value&&(input.selectionStart!==0||input.selectionEnd!==input.value.length))return
+      const copied=copiedSchoolAddress(e.clipboardData.getData('text/plain'))
+      if(copied){e.preventDefault();setEmail(copied);fail('');say('')}
+     }}
+     aria-describedby={mode!=='login'&&looksLikeStudentNumber?'mail-address-hint school-id-hint':'mail-address-hint'} onChange={e=>{setEmail(e.target.value);fail('');say('')}}/>
+    <span id="mail-address-hint" className="muted">{mode==='signup'&&!alumni?'아이디만 입력하면 @syuin.ac.kr이 붙어요.':typed&&!typed.includes('@')&&!checkSchool?'사용할 주소 · '+address:alumni&&pilot==='school'?'학교 메일은 아이디만 입력해도 돼요. 개인 메일은 전체 주소를 입력하면 인증 링크를 보내요.':'학교 메일은 아이디만, 개인 메일은 전체 주소를 입력하세요.'}</span>
    </Field>
-   {mode!=='login'&&numberCheck}
+   {mode==='signup'&&(!alumni||school)&&!looksLikeStudentNumber&&<p className="small school-address-guide"><OutlookLink/>에서 프로필을 눌러 학교 메일 주소를 복사한 뒤 여기에 붙여 넣으면 오타를 줄일 수 있어요.</p>}
+   {mode!=='login'&&checkAddress}
    {mode!=='reset'&&<Field label="삼육동행 전용 비밀번호"><input key={mode} name="password" type="password" autoComplete={mode==='signup'?'new-password':'current-password'} required minLength={mode==='signup'?8:1} maxLength={256} placeholder={mode==='signup'?'새 비밀번호 8자 이상':'삼육동행에서 만든 비밀번호'}/></Field>}
    {mode!=='login'&&pilotChoice}
    {mode==='reset'&&useCode&&pilot==='school'&&<p className="small">가입 후 이메일 인증이나 첫 로그인을 마치지 않았다면 Firebase 링크를 선택하세요.</p>}

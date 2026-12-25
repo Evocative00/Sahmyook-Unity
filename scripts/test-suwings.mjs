@@ -11,12 +11,12 @@ const number='2023987654'
 
 // A synthetic grid, including an independently changeable neighboring
 // 학적변동상태 and distractors in all other fields. Never use real records.
-function screen({left=36,top=118,width=520,mode='clear',privateShade=38}={}){
+function screen({left=36,top=118,width=520,mode='clear',privateShade=38,
+ pitch=Math.round(width/7.94),blue=[204,222,238]}={}){
  const w=left+width*3+20,h=top+width+60
  const d=new Uint8ClampedArray(w*h*4).fill(255)
  const block=(x,y,dx,dy,c)=>{for(let j=y;j<y+dy;j++)for(let i=x;i<x+dx;i++)d.set(c,4*(j*w+i))}
- const pitch=Math.round(width/7.94)
- const shade=[privateShade,privateShade,privateShade],blue=[204,222,238]
+ const shade=[privateShade,privateShade,privateShade]
  block(left,top-4,width*3,3,[38,96,148])
  const plate=fixture(number,mode)
  const changes=fixture(number,mode==='inactive'?'clear':'inactive')
@@ -151,6 +151,46 @@ test('압축으로 푸르게 번진 회색 구분선을 행 사이에서 구별�
  for(let y=114;y<117;y++)for(let x=36;x<1596;x++)s.d.set([68,90,114],4*(y*s.w+x))
  for(let y=118+62;y<118+65;y++)for(let x=36;x<556;x++)s.d.set([213,224,235],4*(y*s.w+x))
  assert.deepEqual(inspectSuwings(extract(s)),{state:'approved',number})
+})
+test('색이 바래거나 높이가 달라진 일곱 행과 한 열의 잡음을 복구한다',()=>{
+ for(const settings of [{pitch:71},{pitch:60},{blue:[219,230,239]},{pitch:69,blue:[219,230,239]}]){
+  const grid=screen(settings)
+  const crop=extract(grid)
+  assert.deepEqual(inspectSuwings(crop),{state:'approved',number})
+  assert.deepEqual(extract(screen({...settings,privateShade:91})),crop)
+  assert.equal(inspectSuwings(extract(screen({...settings,mode:'inactive'}))).state,'ineligible')
+ }
+ const noisy=screen()
+ // An isolated break in the original single-column probe is not a row gap.
+ noisy.d.set([255,255,255],4*(noisy.w*208+36+Math.round(520*.82)))
+ assert.deepEqual(extract(noisy),extract(screen()))
+})
+test('보조 탐색도 행 누락, 잘린 값, 긴 상태명과 다른 표를 허용하지 않는다',()=>{
+ const blue=[219,230,239],end=36+520*1.5
+ const grid=screen({blue})
+ assert.throws(()=>extract(frame(grid,end-10,0)),/수윙스/)
+ assert.throws(()=>extract(frame(grid,grid.w,118,end)),/수윙스/)
+ const incomplete=screen({blue})
+ incomplete.d.fill(255,4*grid.w*(118+65*3),4*grid.w*(118+65*4))
+ assert.throws(()=>extract(incomplete),/수윙스/)
+ const extra=screen({blue})
+ extra.d.copyWithin(4*grid.w*(118+65*7),4*grid.w*118,4*grid.w*(118+65))
+ assert.throws(()=>extract(extra),/수윙스/)
+ for(let y=528;y<548;y++)grid.d.fill(30,4*(grid.w*y+266),4*(grid.w*y+301))
+ assert.throws(()=>extract(grid),/수윙스/)
+})
+test('모바일에서 왼쪽 일곱 줄만 작게 자른 사진도 추출하되 부족한 행은 추정하지 않는다',()=>{
+ const source=frame(screen(),816,118)
+ const w=Math.floor(source.w/3),h=Math.floor(source.h/3),d=new Uint8ClampedArray(w*h*4)
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const pos=4*((3*y+1)*source.w+3*x+1)
+  d.set(source.d.subarray(pos,pos+4),4*(y*w+x))
+ }
+ const result=inspectSuwings(extract({d,w,h}))
+ assert.notEqual(result.state,'invalid')
+ assert.notEqual(result.state,'ineligible')
+ if(result.state==='approved')assert.equal(result.number,number)
+ assert.throws(()=>extract({w,h:130,d:d.subarray(0,w*130*4)}),/수윙스/)
 })
 test('학적상태가 휴학이면 옆의 학적변동상태가 재학이어도 거절한다',()=>{
  const p=extract(screen({mode:'inactive',top:205,left:0}))

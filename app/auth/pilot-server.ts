@@ -108,6 +108,7 @@ export async function handlePilot(request:Request,confirm:boolean){
   const challengeId=crypto.randomUUID()
   if(school){
    const gate=await reserveSchoolMail(kind,email,allowed,hasProof)
+   if(gate?.reason==='address')return kind==='VERIFY_EMAIL'?reply(422):reply(200,{challengeId,expiresAt:Date.now()+300000})
    if(gate?.reason==='proof')return challenge()
    if(gate?.reason==='pause')return await denied('pause',60,true)
    if(gate)return await denied(gate.reason==='provider'?'pause':gate.reason,gate.retryAfter)

@@ -26,6 +26,7 @@ export type RecordView = {practiceTrip?:string;taxiOverlap?:boolean;accountOpene
 export type MailDeliveryState={
  delivered:number;pending:number;failed:number;configured:boolean
  reasons:Array<{label:string;count:number}>
+ last24h:{delivered:number;bounced:number;reasons:Array<{label:string;count:number}>}
 }
 export type MailCapacityState={
  used:number;limit:number;until:number;pausedUntil:number;resetAt:number

@@ -30,7 +30,7 @@ export async function startNumber(ctx:Purpose,id:string){
  ])
  const result=await sendNumber(ctx.kind,ctx.email,env.RESEND_API_KEY!,code)
  // Delivery feedback is advisory. A tracking failure cannot invalidate a code or cause a resend.
- if(env.SCHOOL_MAIL_MODE==='school')await recordDelivery(ctx.kind,id,now,result).catch(()=>{})
+ if(env.SCHOOL_MAIL_MODE==='school')await recordDelivery(ctx.kind,id,now,result,ctx.email).catch(()=>{})
  if(typeof result!=='object'||!('messageId' in result)){
   await query('DELETE FROM mail_challenges WHERE id=?',id).run()
   return typeof result==='object'?result:null

@@ -39,6 +39,17 @@ test('혼잡이 이어져도 재시도는 3회까지이며 사용자가 링크�
  assert.deepEqual(calls,Array(4).fill(['/api/auth-mail',reset]))
 })
 
+test('반송 주소 안내는 가입 번호 요청에만 표시하고 자동 재시도나 기존 번호 취소를 하지 않는다',async t=>{
+ const {calls,waits,advance}=simulate(t,()=>Response.json({ok:false},{status:422}))
+ await assert.rejects(requestSchoolCode(signup,signal(),advance),
+  e=>e instanceof MailNotSentError&&e.status===422&&e.message.includes('주소를 수정'))
+ const otherError=e=>e instanceof MailRequestError&&!(e instanceof MailNotSentError)&&!e.message.includes('주소를 수정')
+ await assert.rejects(requestSchoolCode(reset,signal(),advance),otherError)
+ await assert.rejects(requestPilot(signup,{challengeId:'test',code:'000000'}),otherError)
+ assert.equal(calls.length,3)
+ assert.deepEqual(waits,[])
+})
+
 test('일반 한도, 모호한 응답, 통신 장애는 자동 재요청하지 않는다',async t=>{
  const responses=[
   ()=>limited(2),()=>limited(86400),()=>limited(60,{retryBurst:true}),
