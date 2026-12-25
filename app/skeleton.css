@@ -1,0 +1,24 @@
+/* Waiting shapes. They sit in the real boxes, so sizes and spacing come from the page itself. */
+.sk{display:block;max-width:100%;border-radius:8px;background:#eceff2;animation:sk-in .2s .12s both,sk-breathe 1.8s 1s ease-in-out infinite}
+.sk-lines{display:grid;gap:9px;min-width:0}
+.sk-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+/* A quick answer replaces these before they are noticed. Nothing waits for the fade. */
+@keyframes sk-in{from{opacity:0}}
+@keyframes sk-breathe{50%{opacity:.55}}
+.home-wait .home-event{display:flex;align-items:center;min-height:25px}
+.home-wait h1 .sk{display:inline-block;vertical-align:middle}
+.home-wait .home-act>.sk{margin-block:3px}
+.home-wait .act-tile{gap:9px;min-height:96px;border-color:var(--line);pointer-events:none}
+.home-wait .fund-total,.home-wait .fund-counts>div{display:grid;gap:9px}
+.home-wait .event-facts dd{display:flex;align-items:center;min-height:26px}
+.route.is-wait li{color:var(--muted)}
+.heading.is-wait{min-height:44px}
+.sk-page{min-height:100vh;min-height:100svh}
+.sk-page .account-totals .sk+.sk{margin-top:9px}
+.sk-page .account-tabs .sk{margin:17px auto}
+.sk-slow{position:fixed;z-index:49;top:calc(var(--header-clearance) + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:92%;padding:9px 16px;border-radius:12px;background:white;box-shadow:0 4px 18px #17365a1f;color:var(--body);font-size:.875rem;font-weight:500;pointer-events:none;animation:sk-in .2s 5s both}
+/* Set before the first paint when the address names another screen, so its place is not taken by the home shape. */
+html[data-deep] .home-wait{display:none}
+html[data-deep] main{min-height:120vh}
+/* Text below the fold would ask for its fonts ahead of the script that loads the data. */
+.home-wait>.box~.box{content-visibility:auto;contain-intrinsic-size:auto 420px}

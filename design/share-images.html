@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Source of public/og-*.png. Edit the words below, then run: npm run share:images
+     Never put figures, D-day or open/closed states here. Shared images stay in chat rooms and platform caches. -->
+<html lang="ko">
+<meta charset="utf-8">
+<title>삼육동행 공유 이미지 원본</title>
+<style>
+@font-face{font-family:Pretendard;font-weight:45 920;src:url(../node_modules/pretendard/dist/public/variable/PretendardVariable.ttf)}
+*{box-sizing:border-box;margin:0}
+body{position:relative;width:1200px;height:630px;overflow:hidden;font-family:Pretendard,sans-serif;color:#191f28;background:#fff;word-break:keep-all}
+body.student{background:#e8f3ff}
+body.support{background:#f7f9fb}
+.words{position:absolute;left:100px;top:78px;height:474px;display:flex;flex-direction:column}
+.over{color:#1b64da;font-size:36px;font-weight:700;letter-spacing:-.02em}
+h1{margin-top:30px;font-size:88px;font-weight:800;line-height:1.24;letter-spacing:-.045em}
+.sub{margin-top:26px;color:#333d4b;font-size:34px;font-weight:600;letter-spacing:-.025em}
+.foot{margin-top:auto;color:#4e5968;font-size:30px;font-weight:500;letter-spacing:-.02em}
+/* The way home from the main screen: two friends standing on one line */
+.way{position:absolute;right:92px;bottom:122px;width:392px;height:10px;border-radius:5px;background:#3182f6}
+.way i{position:absolute;top:-9px;width:28px;height:28px;border:7px solid #3182f6;border-radius:50%;background:#fff}
+.way i:first-of-type{left:-6px}.way i:last-of-type{right:-6px}
+.way img{position:absolute;bottom:14px;width:auto}
+.suya{left:-12px;height:206px}.suho{right:-20px;height:206px}
+</style>
+<body>
+<div class="words"><p class="over"></p><h1></h1><p class="sub"></p><p class="foot"></p></div>
+<div class="way"><img class="suya" src="../public/suya.png" alt=""><img class="suho" src="../public/suho.png" alt=""><i></i><i></i></div>
+<script>
+const images={
+ default:{over:'삼육동행',title:'오는 길부터<br>집에 닿을 때까지',sub:'삼육대학교 학생총회 교통비 지원 프로젝트',foot:'교통비 신청 · 자율 후원 · 택시 동행'},
+ // The date appears only here. The event date in the app comes from the operator settings.
+ student:{over:'12.28 삼육대학교 학생총회',title:'학생총회<br>교통비 신청 안내',sub:'오는 길과 귀갓길을 함께합니다',foot:'재학 인증 · 교통비 신청 · 택시 동행'},
+ support:{over:'삼육동행',title:'학생들의 발걸음에<br>함께해 주세요',sub:'삼육대학교 학생총회 교통비 후원',foot:'학생과 동문, 시민이 함께하는 자율 후원'},
+}
+const name=location.hash.slice(1),words=images[name]||images.default
+document.body.className=name
+document.querySelector('.over').textContent=words.over
+document.querySelector('h1').innerHTML=words.title
+document.querySelector('.sub').textContent=words.sub
+document.querySelector('.foot').textContent=words.foot
+</script>
+</body>
+</html>

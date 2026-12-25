@@ -14,7 +14,7 @@ export function rememberLogin(data:Login){
   const {session,expiresAt,masked}=data
   sessionStorage.setItem(key,JSON.stringify({session,expiresAt,masked}))
   if(currentLogin()?.session!==session)throw Error()
- }catch{throw Error('로그인을 유지할 수 없습니다. 브라우저에서 탭 저장소를 허용해 주세요.')}
+ }catch{throw Error('로그인을 유지할 수 없어요. 브라우저에서 탭 저장소를 허용해 주세요.')}
 }
 export function forgetLogin(){
  try{sessionStorage.removeItem(key)}catch{/* Nothing is sent without a session. */}
