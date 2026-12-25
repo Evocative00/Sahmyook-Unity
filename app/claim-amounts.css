@@ -1,0 +1,25 @@
+.claim-amounts{padding:18px;background:#f7f9fc;border-radius:16px;color:var(--body);font-size:.9375rem}
+.claim-amounts [data-state]{--mark:#b7c2d1}
+.claim-amounts [data-state="received"]{--mark:#078574}
+.claim-amounts [data-state="sent"]{--mark:#3478ec}
+.claim-amounts [data-state="offered"]{--mark:#7662bd}
+.claim-amounts [data-state="authorized"]{--mark:#5481aa}
+.claim-amounts :is([data-state="hold"],[data-state="unconfirmed"],[data-state="blocked"]){--mark:#de8b36}
+.amount-meter{display:flex;gap:3px;height:9px;border-radius:9px;overflow:hidden;margin:1px 0 16px}
+.amount-meter span{flex-basis:0;background:var(--mark)}
+.claim-amounts dl{display:grid;gap:9px;margin:0}
+.claim-amounts dl div{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.claim-amounts dt{display:flex;gap:9px;align-items:center}
+.claim-amounts dt::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--mark)}
+.claim-amounts dd{margin:0;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.claim-amounts [data-state="received"] dd{color:#046d5f}
+.claim-amounts [data-state="sent"] dd{color:#1b5cc6}
+.claim-amounts p{border-top:1px solid #dce3ec;margin:14px 0 0;padding-top:12px;font-size:.875rem;line-height:1.6;word-break:keep-all}
+.gift-value{display:grid;gap:4px}
+.gift-value strong{font-size:1.5rem;line-height:1.35;letter-spacing:-.03em}
+.gift-value .small{font-size:.875rem}
+.payment-pause{border-radius:14px;padding:16px;background:#fff5e7;color:#803906;display:grid;gap:6px}
+.payment-pause p{font-size:.9375rem;color:inherit}
+.payment-pause button{justify-self:start;min-height:44px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.amount-alert{color:var(--warn)}
+@media(max-width:360px){.claim-amounts{padding:14px}.claim-amounts dl{font-size:.875rem}}

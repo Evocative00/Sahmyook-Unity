@@ -1,0 +1,19 @@
+.faq-filter{display:flex;flex-wrap:wrap;gap:8px 6px}
+.faq-filter button{min-height:44px;padding:8px 12px;font-size:.875rem;font-weight:600;color:var(--body);background:white;border-radius:12px}
+.faq-filter button:hover{background:var(--line)}
+.faq-filter button[aria-pressed=true]{background:var(--green);color:white}
+.faq>section>h2{display:flex;align-items:center;gap:8px;font-size:1.125rem;margin:12px 0}
+.faq>section>h2 svg{width:20px;height:20px;color:var(--green)}
+main .box.faq-list{padding:0;overflow:hidden}
+.faq-list details{padding:0}
+.faq-list details+details{border-top:1px solid var(--line)}
+.faq-list summary{padding:16px 24px}
+.faq-list summary:focus-visible{outline-offset:-3px}
+.faq-list summary:hover,.faq-list details[open]{background:#f9fafb}
+.faq-list details[open] summary{color:var(--green)}
+.faq-list p{margin:0;padding:0 24px 20px;font-size:.9375rem;line-height:1.7}
+@media(max-width:740px){
+ .faq-filter{margin-inline:calc(-1 * var(--gut));padding:8px var(--gut) 20px;background:white}
+ .faq-filter button{background:var(--light)}
+ .faq-list summary,.faq-list p{padding-inline:var(--gut)}
+}

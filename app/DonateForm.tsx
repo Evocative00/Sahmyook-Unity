@@ -13,7 +13,7 @@ const cheers = ['조심히 들어가요!', '오늘도 고생했어요!']
 export function donationStatus(d:Dashboard){
  const {pending,blocked}=donationPolicy(d.giving)
  const reason=blocked==='hold'?'신고 처리 중에는 새 후원을 연결할 수 없어요. 내역에서 해당 신고를 확인해 주세요.'
-  :blocked==='active'?'학생 동의나 송금을 기다리는 후원이 있어요. 먼저 내역에서 이 연결을 확인해 주세요.'
+  :blocked==='active'?'진행 중인 후원이 있어요. 후원 내역에서 최신 상태를 확인해 주세요. 이미 이체했다면 다시 송금하지 마세요.'
   :blocked==='limit'?'수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 학생이 수령을 확인하면 다시 후원할 수 있어요.'
   :!d.config.funding?'현재 후원 연결을 받고 있지 않습니다.'
   :!d.stats.waiting?'대기 중인 신청이 없습니다.':''

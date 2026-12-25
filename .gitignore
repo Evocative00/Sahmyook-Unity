@@ -56,6 +56,8 @@ tmp/
 *.pdf
 !/public/suya.png
 !/public/suho.png
+!/public/suya-320.webp
+!/public/suho-320.webp
 !/public/syu.png
 !/public/taxi-station.webp
 # Dependencies, build directories and generated OCR models

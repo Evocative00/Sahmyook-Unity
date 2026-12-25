@@ -15,7 +15,7 @@ function HomeLoading(){
   <section className="home-top">
    <div className="read-lines"><Bar w="54%" h={32}/><Bar w="72%" h={32}/><Bar/><Bar w="68%"/></div>
    <div className="act-tiles"><Bar h={90}/><Bar h={90}/></div>
-   <div className="route"><img className="route-friend" src="/suho.png" width="104" height="102" alt=""/>
+   <div className="route"><img className="route-friend" src="/suho-320.webp" width="104" height="102" alt=""/>
     <ol>{Object.entries(phases).map(([key,name])=><li key={key}>{name}</li>)}</ol>
    </div>
   </section>

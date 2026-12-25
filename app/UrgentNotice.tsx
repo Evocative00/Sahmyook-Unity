@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Megaphone,ChevronRight,X} from 'lucide-react'
 import type {Config} from './data'
 import './urgent-notice.css'
@@ -7,7 +7,7 @@ import './urgent-notice.css'
 const receipt='samyook.notice.read'
 function Popup({message,onClose,preview=false,id=''}:{message:string;id?:string;onClose:()=>void;preview?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const modal=ref.current!
   modal.showModal()
   return()=>modal.close()
@@ -17,8 +17,8 @@ function Popup({message,onClose,preview=false,id=''}:{message:string;id?:string;
   onClose()
  }
  return <dialog className="urgent-modal" ref={ref} aria-labelledby="urgent-heading" aria-describedby="urgent-body" onCancel={e=>{e.preventDefault();finish(false)}}>
-  <div className="row"><h2 id="urgent-heading"><Megaphone size={22}/>{preview?'긴급 공지 미리보기':'긴급 공지'}</h2>
-   <button type="button" aria-label="공지 닫기" onClick={()=>finish(false)}><X size={20}/></button>
+  <div className="row"><h2 id="urgent-heading"><Megaphone size={22} aria-hidden="true"/>{preview?'긴급 공지 미리보기':'긴급 공지'}</h2>
+   <button type="button" aria-label="공지 닫기" onClick={()=>finish(false)}><X size={20} aria-hidden="true"/></button>
   </div>
   <p id="urgent-body">{message}</p>
   <button type="button" className="btn main" onClick={()=>finish(false)}>{preview?'미리보기 닫기':'확인했습니다'}</button>
@@ -28,16 +28,54 @@ function Popup({message,onClose,preview=false,id=''}:{message:string;id?:string;
 
 export function UrgentNotice({config}:{config:Config}){
  const {urgent,urgentId}=config
- const [shown,show]=useState(false)
+ const [openId,open]=useState('')
+ const [inlineId,placeInline]=useState(urgentId)
+ const [below,placeBelow]=useState(false)
+ const banner=useRef<HTMLButtonElement>(null)
+ const field=useRef<HTMLElement|null>(null)
+ const arriving=!!urgent&&!!urgentId&&urgentId!==inlineId
+ // Only the notice present on entry can open automatically. Polling never takes focus.
  useEffect(()=>{
-  let seen=false
-  try{seen=localStorage.getItem(receipt)===urgentId}catch{}
-  show(!!urgent&&!!urgentId&&!seen)
- },[urgentId,urgent])
+  if(!urgent||!urgentId)return
+  try{if(localStorage.getItem(receipt)===urgentId)return}catch{}
+  open(urgentId)
+ },[])
+ // Keep late notices in view without shifting the form or covering the focused control.
+ useLayoutEffect(()=>{
+  if(!arriving)return
+  function position(){
+   const el=document.activeElement
+   if(!(el instanceof HTMLElement)||el===banner.current||el.closest('dialog'))return
+   field.current=el.matches('input,textarea,select,[contenteditable=true]')?el:null
+   const top=parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||0
+   const rect=el.getBoundingClientRect()
+   placeBelow(el!==document.body&&rect.top<top+(banner.current?.offsetHeight||0)&&rect.bottom>top)
+  }
+  position()
+  document.addEventListener('focusin',position)
+  window.addEventListener('scroll',position,{passive:true})
+  window.addEventListener('resize',position)
+  return()=>{
+   document.removeEventListener('focusin',position)
+   window.removeEventListener('scroll',position)
+   window.removeEventListener('resize',position)
+  }
+ },[arriving,urgentId])
  if(!urgent||!urgentId)return null
+ function close(){
+  open('')
+  if(!arriving)return
+  placeInline(urgentId)
+  const target=field.current
+  if(target)requestAnimationFrame(()=>{if(target.isConnected)target.focus({preventScroll:true})})
+ }
  return <>
-  <button type="button" className="urgent-banner" onClick={()=>show(true)} aria-haspopup="dialog"><Megaphone size={19}/><b>긴급 공지</b><span>{urgent}</span><ChevronRight size={19}/></button>
-  {shown&&<Popup key={urgentId} message={urgent} id={urgentId} onClose={()=>show(false)}/>}
+  <button ref={banner} type="button" className={'urgent-banner'+(arriving?' is-new'+(below?' is-below':''):'')} onClick={()=>open(urgentId)} aria-haspopup="dialog">
+   <b><Megaphone size={18} aria-hidden="true"/>긴급 공지</b>
+   <span className="urgent-detail">자세히 보기<ChevronRight size={16} aria-hidden="true"/></span>
+   <span className="urgent-text" role={arriving?'alert':undefined}>{urgent}</span>
+  </button>
+  {openId===urgentId&&<Popup key={urgentId} message={urgent} id={urgentId} onClose={close}/>}
  </>
 }
 

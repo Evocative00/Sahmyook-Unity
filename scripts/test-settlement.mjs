@@ -22,6 +22,7 @@ const {empty,defaults}=await import(source('data'))
 const {settlementWorkbook} = await import(source('settlement-export'))
 const {canReleaseUnopened,canCloseUnconfirmed}=await import(source('unresponsive'))
 const {donationPolicy,pendingReceiptLimit}=await import(source('donation-policy'))
+const {claimAmounts,byStudentAction}=await import(source('claim-amounts'))
 const {onPaymentStop,stopPayment}=await import(source('payment-visibility'))
 
 const now = Date.parse('2090-03-13T15:00:00Z')
@@ -382,4 +383,19 @@ test('운영자가 아니거나 대조 이력 데이터를 받지 못하면 내�
   for (const overrides of [{admin:false},{reconciliationLog:undefined}]) {
     assert.throws(()=>settlementWorkbook({...data,...overrides}, rows, defaultFilter), /운영자 전용/)
   }
+})
+
+test('분할 신청에서 송금 알림, 수령 완료, 후원 대기를 중복 없이 보여 준다',()=>{
+ const parts=[{state:'done',amount:3000},{state:'sent',amount:6300}]
+ const claim={amount:12300,received:3000,state:'ready',parts}
+ const amounts=r=>Object.fromEntries(claimAmounts(r).map(line=>[line.id,line.amount]))
+ assert.deepEqual(amounts(claim),{received:3000,sent:6300,waiting:3000})
+ assert.equal([...parts].sort(byStudentAction)[0].state,'sent')
+ assert.equal(claimAmounts({...claim,received:9300}),null)
+ assert.deepEqual(amounts({...claim,state:'partial',parts:parts.slice(0,1)}),{received:3000,shortfall:9300})
+ assert.deepEqual(amounts({...claim,parts:[parts[0],{state:'hold',amount:6300}]}),{received:3000,hold:6300,blocked:3000})
+ assert.deepEqual(amounts({...claim,state:'unconfirmed',parts:[parts[0],{state:'unconfirmed',amount:6300}]}),{received:3000,unconfirmed:6300,shortfall:3000})
+ assert.deepEqual(amounts({...claim,parts:[parts[0],{state:'authorized',amount:2000},{state:'offered',amount:3000}]}),
+  {received:3000,authorized:2000,offered:3000,waiting:4300})
+ assert.deepEqual(amounts({state:'done',amount:12300,received:0}),{received:12300})
 })

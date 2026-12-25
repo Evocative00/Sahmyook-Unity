@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {availableFares, eligibility, parseFare, suggestedFare} from '../app/application-flow.ts'
+import {availableFares, eligibility, fareBasis, parseFare, suggestedFare} from '../app/application-flow.ts'
 import {interpretReceipt} from '../app/receipt-reader.ts'
 import {areasIn, directionOf, directions, otherDirection} from '../app/taxi-areas.ts'
 
@@ -13,6 +13,15 @@ const dashboard = (changes = {}) => ({
   ...changes,
 })
 const leader = {verified: true, settlement: {id: 'group', leader: true}}
+
+test('긴급 공지만 갱신할 때 금액을 유지하고 다른 행사나 신청 조건에 재사용하지 않는다', () => {
+  const event = {...dashboard().config, date: '2026-12-28', accepting: 1, rev: 1}
+  const updated = {...event, urgent: '집결지 변경', urgentId: 'new', rev: 2}
+  assert.equal(fareBasis(updated), fareBasis(event))
+  for (const change of [{date: '2026-12-29'}, {cap: 10000}, {accepting: 0}, {notice: '신청 기준 변경'}]) {
+    assert.notEqual(fareBasis({...updated, ...change}), fareBasis(event))
+  }
+})
 
 test('빈 편도는 0원으로 처리하고 원 단위와 전각 숫자를 읽는다', () => {
   for (const [value, amount] of [[' ', 0], ['0', 0], [' 1,550 원 ', 1550], ['１２，３００원', 12300], ['1,000,000', 1000000]]) {
