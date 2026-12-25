@@ -31,3 +31,28 @@ main .box.faq-list{padding:0;overflow:hidden}
  .faq-list .faq-receipt{padding:0 var(--gut) 24px}
  .faq-help{flex-direction:column;align-items:stretch}
 }
+/* Names and values: application rules, how the service is run, how long records stay */
+.fact-list{display:grid;gap:10px;margin:0;font-size:.9375rem;line-height:1.6}
+.fact-list>div{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:2px 16px}
+.fact-list dt{color:var(--muted);font-weight:500}
+.fact-list dd{margin:0;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+h2+.fact-list,h3+.fact-list{margin-top:14px}
+.stack>h3+.fact-list{margin-top:-4px}
+.privacy-text section+section{margin-top:22px}
+.privacy-text h3{font-size:1rem}
+.privacy-text p{margin:6px 0 0;font-size:.875rem;line-height:1.7;color:var(--body)}
+.privacy-text .fact-list{font-size:.875rem}
+.faq-list .faq-privacy{padding:6px 32px 28px}
+.faq-list .faq-privacy p{padding:0}
+.faq-list .faq-privacy .fact-list{padding:14px 16px;border-radius:12px;background:white}
+.taxi-roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 24px;border-top:1px solid var(--line);padding-top:18px}
+.taxi-roles h3{font-size:1rem}
+.taxi-roles ul{display:grid;gap:4px;margin:6px 0 0;padding-left:18px;list-style:disc;color:var(--body);font-size:.9375rem;line-height:1.6}
+.fare-split{padding:16px 18px;border-radius:12px;background:var(--light)}
+.fare-split dl{display:grid;gap:6px;margin:10px 0;font-size:.9375rem}
+.fare-split dl>div{display:flex;justify-content:space-between;gap:12px}
+.fare-split dt{color:var(--body)}
+.fare-split dd{margin:0;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:740px){.faq-list .faq-privacy{padding:4px var(--gut) 24px}}
+@media(max-width:560px){.taxi-roles{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:390px){.fact-list>div{grid-template-columns:7em minmax(0,1fr);gap:2px 12px}}

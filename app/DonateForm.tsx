@@ -4,7 +4,9 @@ import {useRef, useState, type FormEvent} from 'react'
 import {ChevronDown, ChevronRight, Heart, Info} from 'lucide-react'
 import {Agree, Field, Result, type Run} from './Ride'
 import {ActButton} from './Busy'
-import {privacy, won, type Dashboard} from './data'
+import {won, type Dashboard} from './data'
+import {noTaxReceipt} from './policy'
+import {PrivacyText} from './PrivacyText'
 import {closedIntake} from './event-status'
 import {donationPolicy,pendingReceiptLimit} from './donation-policy'
 import './donate-form.css'
@@ -55,7 +57,7 @@ export function DonateGuide(){
   <h2>후원금은 학생에게 직접 전달됩니다</h2>
   <p>재학 인증을 마친 학생의 교통비 증빙을 운영진이 검토한 후 후원자와 연결합니다. 삼육동행은 후원금을 직접 보관하지 않습니다.</p>
   <ol>{steps.map(([title,text])=><li key={title}><b>{title}</b><span>{text}</span></li>)}</ol>
-  <p className="small">기부금영수증은 발급되지 않습니다. 삼육동행은 학생·동문·시민이 자율적으로 운영하는 비공식 프로젝트입니다.</p>
+  <p className="small">{noTaxReceipt} 삼육동행은 학생·동문·시민이 자율적으로 운영하는 비공식 프로젝트입니다.</p>
  </section>
 }
 
@@ -158,7 +160,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    <Info size={18} aria-hidden="true"/>
    <p><b>자동 이체되지 않아요.</b> 학생이 {d.config.responseMinutes}분 안에 동의하지 않으면 연결이 풀려요. 동의 후에는 자동 해제되지 않아요. 내역에서 송금 정보를 확인한 후 위 표시명으로 본인에게 배정된 금액만 한 번 송금해 주세요.</p>
   </div>
-  <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>
+  <details><summary>개인정보 처리 안내</summary><PrivacyText/></details>
   <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
   <Agree>입금 확인을 위해 처리 종료 시까지 연결된 학생 한 명에게 표시명{d.enrollment.state==='alumni'&&'과 동문 인증 여부'}{d.enrollment.state==='alumni'?'를':'을'} 제공하는 데 동의합니다. 거부하면 연결할 수 없습니다.</Agree>
   </>}

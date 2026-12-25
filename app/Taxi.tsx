@@ -8,6 +8,9 @@ import {ActButton} from './Busy'
 import {showCode,type Dashboard,type TeamInfo,type TripSlot} from './data'
 import {StatusBadge,StatusText} from './RecordParts'
 import {recordStatus,taxiStatus} from './record-status'
+import {FareSplit} from './FareSplit'
+import {taxiCost,taxiRoles} from './policy'
+import {splitExample} from './public-feed'
 import {areasIn,directionOf,directions,otherDirection} from './taxi-areas'
 import './taxi-search.css'
 
@@ -20,7 +23,6 @@ function phase(t:TripSlot,now:number){
  if(t.state==='paused')return '모집 중지'
  return t.opensAt&&now<t.opensAt?'모집 예정':'모집 중'
 }
-const costNotice='택시비 지원은 후원 상황에 따라 달라질 수 있어요. 후원이 연결되지 않을 경우를 고려해 탑승 전 함께 부담할 비용을 정해 주세요.'
 const searchKey=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'')
 
 // Update the open/closed state between periodic server refreshes.
@@ -147,6 +149,7 @@ export function MyTaxi({data,run}:Props){
 
 export function Taxi({data,run}:Props){
  const {slots,current}=data.taxi
+ const split=splitExample()
  const verified=data.mail.verified&&data.mail.school===true&&data.enrollment.state==='approved'
  const [selected,select]=useState('')
  const [query,search]=useState(''),[direction,setDirection]=useState(''),[area,setArea]=useState('')
@@ -201,7 +204,7 @@ export function Taxi({data,run}:Props){
      {available.length>0?<div className="stack">
     {choice?<div className="trip-choice"><strong>{choice.destination} 선택</strong><span>{when(choice.departure)} 출발</span></div>:<p className="small">모집 중인 회차 하나를 선택해 주세요. 신청하면 빈자리가 있는 조부터 자동으로 배정돼요.</p>}
     {verified&&<p className="success"><ShieldCheck/>재학 인증 완료</p>}
-    <Note><strong>{costNotice}</strong><br/>차량 호출과 교통비 신청은 택시 동행 신청과 별개예요. 택시비는 대표 결제자만 실제로 부담한 만큼 신청해 주세요. 집결지에서 같은 조인지 확인한 후 함께 탈지 결정해 주세요.</Note>
+    <Note><strong>{taxiCost}</strong><br/>차량 호출과 교통비 신청은 택시 동행 신청과 별개예요. 택시비는 대표 결제자만 실제로 부담한 만큼 신청해 주세요. 집결지에서 같은 조인지 확인한 후 함께 탈지 결정해 주세요.</Note>
     <details><summary>동행을 위한 정보 처리 안내</summary><p>자율 운영진이 학교 메일과 재학 인증 기록, 계정 식별값의 변환값으로 중복 참여를 확인합니다. 회차별 배정 예정 인원과 모집 완료·출발 확정 조 수를 공개합니다. 같은 조에는 인원, 도착 인원, 대표 선정 여부와 출발 확정 후 정산 번호를 표시합니다. 혼자 대기할 때 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요. 회차가 끝나도 중복 지원 방지를 위해 확정한 조와 대표자 기록은 이의 처리가 끝날 때까지 보관한 뒤 운영자가 삭제합니다. 동의를 거부하면 동행을 신청할 수 없습니다.</p></details>
     {verified?<>
      <Agree key={choice?.id||'select'}>동행 안내와 정보 처리에 동의합니다.</Agree>
@@ -209,13 +212,15 @@ export function Taxi({data,run}:Props){
     </>:<a className="btn soft" href="#verify">재학 인증하기</a>}
      </div>:<p>지금은 선택할 수 있는 회차가 없어요. 모집 시간을 확인해 주세요.</p>}
     </form>:<p className="trip-empty">조건에 맞는 회차가 없어요. 다른 지역을 고르거나 전체 보기를 눌러 보세요.</p>}
-   </section>:<div className="box stack"><div><h2>현재 모집 중인 택시 동행이 없어요</h2><p>운영진이 모집을 시작하면 이곳에서 도착지와 출발 시각을 고를 수 있어요.</p></div>{verified&&<p className="success"><ShieldCheck/>재학 인증 완료</p>}</div>}
+   </section>:<div className="box stack">{data.config.stage==='closed'?<div><h2>학생총회 택시 동행이 종료됐어요</h2><p>참여한 동행과 조별 택시비 신청은 <a href="#me">내역</a>에서 확인해 주세요.</p></div>:<div><h2>현재 모집 중인 택시 동행이 없어요</h2><p>운영진이 모집을 시작하면 이곳에서 도착지와 출발 시각을 고를 수 있어요.</p></div>}{verified&&<p className="success"><ShieldCheck/>재학 인증 완료</p>}</div>}
   </>}
   <section className="box stack steps"><h2>안전하게 만나는 방법</h2>
    <div><b>재학 인증을 마쳐 주세요</b><p>학교 이메일을 인증하고 수윙스 학적정보조회에서 학적상태가 ‘재학’으로 확인된 학생만 동행에 참여할 수 있어요.</p></div>
    <div><b>함께 탈 사람을 만나요</b><p><a href="#me">마이페이지</a>의 ‘택시 동행’에서 모일 장소를 확인해 주세요. 도착하면 운영진에게 5자리 확인 코드와 조 번호를 보여 주세요. 연락처나 집 주소는 알려 주지 않아도 돼요.</p></div>
    <div><b>모두 동의하면 출발을 확정해요</b><p>대표 결제자를 정하고 각자 도착을 표시해 주세요. 탑승 직전 대표자나 운영진이 출발을 확정하면 같은 곳에서 타고 함께 내려요. 불편하면 언제든 탑승을 거절할 수 있어요.</p></div>
-   <div><b>택시비는 한 조에 한 번만 신청해요</b><p>대표 결제자가 도착 후 실제로 부담한 택시비를 신청해 주세요. 개인 교통비와 1인 최대 신청 한도를 함께 써요.{!choosing&&<> <strong>{costNotice}</strong></>}</p></div>
+   <div><b>택시비는 한 조에 한 번만 신청해요</b><p>대표 결제자가 도착 후 실제로 부담한 택시비를 신청해 주세요. 개인 교통비와 1인 최대 신청 한도를 함께 써요.{!choosing&&<> <strong>{taxiCost}</strong></>}</p></div>
+   {split&&<FareSplit {...split}/>}
+   <section className="taxi-roles" aria-label="역할별 할 일">{taxiRoles.map(([name,duties])=><div key={name}><h3>{name}</h3><ul>{duties.map(text=><li key={text}>{text}</li>)}</ul></div>)}</section>
    <Support contact={data.config.contact} mode="link"/>
   </section>
  </div>

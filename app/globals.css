@@ -120,7 +120,7 @@ details{padding:8px 0}summary{font-weight:600;line-height:1.55;padding:7px 0}det
 .steps>div:not(.note):before{counter-increment:step;content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;border-radius:50%;width:29px;height:29px;background:var(--mint);color:var(--green);font-weight:700}
 .steps>div:has(+div:not(.note))::after{content:"";position:absolute;left:13px;top:33px;bottom:-15px;width:3px;background:#d1d6db}
 .steps p{margin-top:3px;font-size:.9375rem}
-.taxi .steps p a{color:var(--green);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.taxi :is(.steps,.stack>div)>div p a,.taxi .steps p a{color:var(--green);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .taxi .steps>.help-link{justify-content:center;border-top:1px solid var(--line);padding-top:12px}
 .boarding{background:#1957c2;color:white;padding:21px;border-radius:16px}
 .boarding h2{max-width:85%}.boarding b,.boarding h2 svg,.team strong{color:var(--gold)}.boarding p{color:#e4efff;margin-top:10px}.team{padding-top:15px;border-top:1px dashed #90c2ff;margin-top:18px}.team strong{font-size:1.25rem;letter-spacing:.02em}

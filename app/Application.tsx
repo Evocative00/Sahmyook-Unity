@@ -10,7 +10,9 @@ import {Scan,type ScanReport} from './Scan'
 import {ReceiptPhotos,type ReceiptPic} from './ReceiptPhotos'
 import {usedReceiptHelp} from './faq'
 import {availableFares,eligibility,formatFare,parseFare,submitProblem,typedFare,type FareDraft,type Fares,type SubmitProblem} from './application-flow'
-import {privacy,showCode,won,type Dashboard} from './data'
+import {showCode,won,type Dashboard} from './data'
+import {fareCriteria} from './policy'
+import {PrivacyText} from './PrivacyText'
 import './application.css'
 
 type Props={data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean}
@@ -27,18 +29,25 @@ function FareTerms(){
   </ul>
  </div></div>
 }
+const statusText=(d:Dashboard)=>d.config.accepting?'신청 접수 중':{before:'신청 시작 전',ended:'신청 마감',unknown:'현재 신청을 받지 않음'}[closedIntake(d)]
+function FareRules({data:d}:{data:Dashboard}){
+ return <dl className="fact-list">{fareCriteria(d.config,statusText(d)).map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+}
 function BeforeOpen({data:d}:{data:Dashboard}){
- const c=d.config
+ const c=d.config,intake=closedIntake(d),later=!c.accepting&&intake!=='before'
  return <div className="stack apply-before">
   <section className="box stack">
-   <div className="row"><h2>{c.name}</h2><span className="tag off">{c.accepting?'현재 신청 불가':{before:'신청 시작 전',ended:'신청 마감',unknown:'접수 기간 외'}[closedIntake(d)]}</span></div>
-   <p>{c.date?formatDate(c.date):'일정은 추후 공지해요.'}{c.place&&' · '+c.place}{c.cap>0&&' · 1인 최대 신청 한도 '+won(c.cap)}</p>
+   <div className="row"><h2>{c.name}</h2><span className="tag off">{c.accepting?'현재 신청 불가':{before:'신청 시작 전',ended:'신청 마감',unknown:'접수 기간 외'}[intake]}</span></div>
+   <p>{c.date?formatDate(c.date):'일정은 추후 공지해요.'}{c.place&&' · '+c.place}</p>
    <div>
-    <h3>{c.accepting?'지금은 새 교통비 신청을 받지 않아요':'현재는 교통비 신청 기간이 아니에요'}</h3>
-    <p>신청 기간에는 오는 길과 귀갓길을 한 번에 또는 따로 신청할 수 있어요. 개인정보를 가린 영수증을 준비해 주세요.</p>
+    <h3>{c.accepting?'지금은 새 교통비 신청을 받지 않아요':intake==='ended'?'교통비 신청이 마감됐어요':'현재는 교통비 신청 기간이 아니에요'}</h3>
+    <p>{later?'이미 신청한 교통비는 내역에서 확인할 수 있어요. 증빙 보완과 수령 확인도 내역에서 이어서 진행해 주세요.':'신청 기간에는 오는 길과 귀갓길을 한 번에 또는 따로 신청할 수 있어요. 개인정보를 가린 영수증을 준비해 주세요.'}</p>
    </div>
+   {later&&<a className="btn main" href="#me">신청 내역 확인하기</a>}
+   <h3>교통비 신청 기준</h3>
+   <FareRules data={d}/>
    <FareTerms/>
-   <a className="btn soft" href="#guide">신청 기준 보기<ChevronRight/></a>
+   <a className="btn soft" href="#guide/fare">상세 신청 기준 보기<ChevronRight/></a>
   </section>
   <MailLink data={d}/>
  </div>
@@ -53,6 +62,8 @@ export function Application(p:Props){
   <section className="box stack">
    <h2>먼저 재학 인증을 마쳐 주세요</h2>
    <p>교통비는 학교 이메일 인증 후 수윙스에서 재학 상태를 확인한 학생만 신청할 수 있어요.</p>
+   <h3>교통비 신청 기준</h3>
+   <FareRules data={d}/>
    <FareTerms/>
   </section>
   <MailLink data={d}/>
@@ -182,7 +193,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    <p>{formatDate(c.date)}{c.place&&' · '+c.place}</p>
    <span><ShieldCheck size={17} aria-hidden="true"/>{identity}</span>
   </div>
-  {!practiceReceipt&&<FareTerms/>}
+  {!practiceReceipt&&<><FareTerms/><details><summary>교통비 신청 기준 보기</summary><FareRules data={d}/></details></>}
   <div className="fare-amounts">
    <div className="row"><h3>{group?'공동 택시비':'내가 낸 교통비'}<span className="need">필수</span></h3><span>남은 한도 {won(left)}</span></div>
    <p>{group?bill!.destination+' · 정산 번호 '+showCode(bill!.id)
@@ -225,7 +236,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
     <div><dt>신청할 금액{sum>left&&' (한도 적용)'}</dt><dd>{won(amount)}</dd></div>
    </dl></section>}
    {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>
-    :<><details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
+    :<><details><summary>개인정보 수집 및 처리 안내</summary><PrivacyText/></details>
     <Agree key={c.rev+'-'+used}>개인정보 처리와 계정에 신청 내역을 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree>
     <p className="fare-final">교통비 신청이 승인되더라도 후원 상황에 따라 지원 금액이 달라지거나 지원받지 못할 수 있습니다.</p></>}
    {consentError&&<p className="error fare-consent-error" role="alert">제출하려면 필수 항목에 동의해 주세요.</p>}

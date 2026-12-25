@@ -1,5 +1,6 @@
 import type {Config} from './data'
 import {eventDay} from './event-status.ts'
+import {noPromise} from './policy.ts'
 import {publicSiteUrl} from './site.mjs'
 
 // Every word, picture and address that leaves the site when someone shares it.
@@ -36,7 +37,6 @@ export type ShareMessage={
 }
 
 const unofficial='삼육동행은 학생·동문·시민이 자율적으로 운영하는 비공식 프로젝트입니다.'
-const noPromise='교통비는 자발적인 후원으로 지원되며, 후원 상황에 따라 신청 금액의 전부 또는 일부를 지원받지 못할 수 있습니다.'
 const guide={title:'이용 안내',url:links.guide}
 const home={title:'삼육동행 바로가기',url:links.home}
 const bullets=(...rows:string[])=>rows.map(row=>'- '+row).join('\n')

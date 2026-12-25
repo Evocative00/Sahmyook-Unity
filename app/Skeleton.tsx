@@ -2,6 +2,7 @@ import {Info} from 'lucide-react'
 import {DonateGuide} from './DonateForm'
 import type {ReactNode} from 'react'
 import {phases} from './data'
+import {noPromise} from './policy'
 import './skeleton.css'
 
 // Shapes of the screens before their data arrives. No figure, status or action is guessed here.
@@ -30,7 +31,7 @@ export function HomeSkeleton({children}:{children:ReactNode}){
   <section className="box"><div className="row"><Bar w={170} h={22}/><div className="event-status"><Bar w={108} h={30}/><Bar w={108} h={30}/></div></div>
    <div className="event-notice"><Lines/></div>
    <dl className="event-facts">{['총회 날짜','장소','1인 최대 신청 한도'].map(name=><div key={name}><dt>{name}</dt><dd><Bar w={130} h={18}/></dd></div>)}</dl>
-   <p className="cap-note"><Info aria-hidden="true"/>교통비는 자발적인 후원으로 지원되며, 후원 상황에 따라 신청 금액의 전부 또는 일부를 지원받지 못할 수 있습니다.</p>
+   <p className="cap-note"><Info aria-hidden="true"/>{noPromise}</p>
   </section>
   <section className="box menu-list"><Rows n={5}/></section>
   <section className="box stats"><Bar w={160} h={22}/><div className="fund-figures"><div className="fund-total"><Bar w={100}/><Bar w={190} h={40}/></div><div className="fund-counts">{[0,1,2].map(i=><div key={i}><Bar w="70%" h={14}/><Bar w="50%" h={18}/></div>)}</div></div><Lines/></section>

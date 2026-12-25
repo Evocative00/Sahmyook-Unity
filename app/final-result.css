@@ -1,0 +1,15 @@
+.final-result>.row+p{margin-top:12px;color:var(--ink);font-weight:500}
+.final-result>p+p{margin-top:6px}
+.final-total{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.final-result :is(dt,.final-total span){color:var(--muted);font-size:.875rem;font-weight:500}
+.final-total b{display:block;color:var(--green);font-size:clamp(1.75rem,9vw,3rem);line-height:1.25;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.final-result small{margin-left:2px;color:var(--body);font-size:.875rem;font-weight:600;letter-spacing:0}
+.final-total small{font-size:1.25rem}
+.final-result dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 16px;margin:20px 0;padding:20px 0;border-block:1px solid var(--line)}
+.final-result dd{margin:4px 0 0;font-size:1.375rem;font-weight:700;line-height:1.4;font-variant-numeric:tabular-nums}
+.final-result dl:last-child{margin-bottom:0;padding-bottom:0;border-bottom:0}
+.final-result .btn{margin-top:20px}
+@media(max-width:740px){
+ .final-result dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .final-result .btn{width:100%}
+}

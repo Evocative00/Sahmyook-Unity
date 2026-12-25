@@ -12,12 +12,13 @@ type Person={
  donation:{pending:number;blocked:string|null|undefined|false;reason:string;limit:number}
 }
 
+const thanks=['함께해 주셔서','감사합니다'] as const
 const headlines={
  pre:['오는 길부터','집에 닿을 때까지'],
  event:['총회에 오는 길','교통비를 나눠요'],
  return:['같은 방향이라면','함께 돌아가요'],
  settle:['학생들의 귀갓길에','힘을 보태 주세요'],
- closed:['함께해 주셔서','감사합니다'],
+ closed:thanks,
 } as const
 const applyShut:Record<Intake,string>={before:'신청 시작 전이에요',ended:'신청이 마감됐어요',unknown:'지금은 신청을 받지 않아요'}
 const giveShut:Record<Intake,string>={before:'후원은 아직 시작 전이에요',ended:'후원이 마감됐어요',unknown:'지금은 새 후원을 받지 않아요'}
@@ -30,10 +31,10 @@ export function openTrips({taxi,serverNow}:Pick<Dashboard,'taxi'|'serverNow'>){
 
 function lead(d:Dashboard,{alumni,access}:Person){
  const {stage,accepting,funding}=d.config,state=d.enrollment.state
- if(stage==='closed')return '삼육동행에 함께해 주신 모든 분께 감사드립니다.'
- if(stage==='settle')return funding?'학생들의 교통비 후원과 정산이 진행되고 있어요.':'지금은 새 후원을 받지 않아요. 기존 신청과 후원은 내역에서 확인해 주세요.'
+ if(stage==='closed')return '삼육동행에 함께해 주신 모든 분께 감사드립니다.'+(d.stats?.progress?' 남은 송금과 수령 확인은 내역에서 이어서 진행해 주세요.':'')
+ if(stage==='settle')return funding?'학생들의 교통비 후원과 정산이 진행되고 있어요.':'지금은 새 후원을 받지 않아요. 기존 송금과 수령 확인은 내역에서 이어서 진행해 주세요.'
  if(alumni)return funding?'동문 계정으로 학생들의 교통비를 후원할 수 있어요.':''
- if(stage==='return')return '귀갓길도 삼육동행과 함께하세요.'
+ if(stage==='return')return '학생총회에 함께해 주셔서 감사합니다. 귀갓길 안내를 확인해 주세요.'
  if(accepting&&access.complete)return '교통비 신청을 모두 마쳤어요. 내역에서 진행 상황을 확인해 주세요.'
  if(stage==='event'){
   if(accepting)return '학생총회에 오신 여러분을 환영합니다. 이용한 교통비를 신청해 주세요.'
@@ -78,6 +79,8 @@ function ranked(d:Dashboard,shut:Intake,person:Person):Action[]{
  if(stage==='closed')return [['#me','이용 내역 확인하기','신청과 후원 기록을 확인해요'],[askOperators,'운영진 문의하기','']]
  if(stage==='settle'){
   if(accepting&&(extra||access.canSelf||access.canGroup))return [fare,funding||donor?give:records,guide]
+  // The two ways to open old records, told apart for someone who is not signed in.
+  if(!funding&&!donor&&!d.mine.length&&!d.mail.verified&&d.mail.apiKey)return [['#login','로그인하고 내역 확인하기','신청과 후원 진행 상황을 확인해요'],['#me','비회원 후원 내역 찾기','개인 조회키로 확인해요']]
   if(donor||d.mine.length||!funding)return funding||donor?[records,give,guide]:[records,guide]
   return [give,records]
  }
@@ -95,7 +98,8 @@ function ranked(d:Dashboard,shut:Intake,person:Person):Action[]{
 export function homeGuide(d:Dashboard,shut:Intake,person:Person){
  const rows=ranked(d,shut,person),first=rows[0]
  return {
-  headline:headlines[d.config.stage as keyof typeof headlines]||headlines.pre,
+  // Nobody is asked to give while new donations are shut.
+  headline:d.config.stage==='settle'&&!d.config.funding?thanks:headlines[d.config.stage as keyof typeof headlines]||headlines.pre,
   lead:lead(d,person),
   actions:[first,rows.find(([href])=>href!==first[0])||guide]
  }

@@ -45,6 +45,8 @@
 
 화면은 React와 TypeScript로 작성했습니다. vinext가 화면과 서버 코드를 빌드하고 Cloudflare Workers에서 실행합니다. D1은 신청·후원 기록을 저장하는 데이터베이스입니다. [테이블 구조](../db/schema.ts)를 바꿀 때는 [변경 기록](../drizzle)도 함께 검토하세요. Firebase는 학생의 학교 메일 인증을 담당하고 Tesseract.js는 사용자 기기에서 영수증 글자를 읽습니다.
 
+공지와 최종 결과처럼 서버 데이터가 아직 없는 화면은 `npm run preview:screens`를 실행한 뒤 `http://127.0.0.1:5180/?state=several`에서 확인합니다. 상태 이름과 가상 데이터는 [`samples.ts`](../scripts/preview/samples.ts)에 있으며 서비스 빌드에는 포함되지 않습니다. 연동에 필요한 값은 [통합 인수인계 문서](frontend-backend-handoff.md)를 참고하세요.
+
 ### 재학 확인은 어떻게 작동하나요?
 
 1. **학생 기기**에서 SU-WINGs → 학적정보조회 → 학적기본 화면을 읽습니다. [미리보기](../app/suwings-crop.ts)에서 학번과 학적상태 두 칸만 남았는지 확인합니다. 캡처 원본은 서버로 보내지 않습니다.

@@ -20,6 +20,8 @@ import './member-admin.css'
 type Props={data:Dashboard;run:Run}
 export function MailLink({data:d}:{data:Dashboard}){
  const {verified,open}=d.mail
+ // After the event a visitor needs the old records, not a new account. Signing up itself still follows the server.
+ const join=open&&d.config.stage!=='closed'
  const state=d.enrollment.state
  const [title,subtitle,label]=state==='approved'?['재학 인증 완료','마이페이지에서 교통비 신청과 택시 동행 내역을 확인해 주세요.','확인하기']:
   state==='alumni'?['삼육대 동문 인증 완료','후원하면 연결된 학생에게 동문 인증 표시가 보여요.','확인하기']:
@@ -27,9 +29,9 @@ export function MailLink({data:d}:{data:Dashboard}){
   state==='rejected'?['증빙을 다시 확인해 주세요','검토 의견을 확인하고 자료를 보완해 주세요.','의견 보기']:
   verified&&!d.mail.school?['이메일 확인됨 · 졸업 증빙 필요','개인정보를 가린 졸업증명서나 학위증 사진을 제출해 주세요.','증빙 제출']:
   verified?['학교 이메일 확인 완료',open?'재학생은 수윙스 화면을, 동문은 졸업 증빙을 제출해 주세요.':'지금은 재학·동문 인증 기간이 아니에요.',open?'증빙 제출':'안내 보기']:
-  !open&&d.mail.apiKey?['로그인','기존 회원은 마이페이지에서 내역을 확인해 주세요.','로그인']:
+  !join&&d.mail.apiKey?['로그인','기존 회원은 마이페이지에서 내역을 확인해 주세요.','로그인']:
   ['회원가입하고 미리 인증하기',open?'재학생은 학교 이메일, 동문은 개인 이메일로도 가입할 수 있어요.':'재학생은 @syuin.ac.kr 학교 이메일을 미리 준비해 주세요.',open?'가입하기':'준비 중']
- return <a className="mail-entry" href={verified&&(state==='approved'||state==='alumni')?'#me':!verified&&!open&&d.mail.apiKey?'#login':'#verify'}>
+ return <a className="mail-entry" href={verified&&(state==='approved'||state==='alumni')?'#me':!verified&&!join&&d.mail.apiKey?'#login':'#verify'}>
   {state==='approved'||state==='alumni'?<ShieldCheck/>:<MailCheck/>}
   <div><strong>{title}</strong><span>{subtitle}</span></div><b>{label}</b>
  </a>
