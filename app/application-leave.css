@@ -1,0 +1,12 @@
+.application-leave{
+ width:min(400px,calc(100% - 36px));max-height:90dvh;color:var(--ink);background:white;
+ padding:24px;border:0;border-radius:20px;box-shadow:0 12px 40px #191f2826;overscroll-behavior:contain
+}
+.application-leave::backdrop{background:#191f2880}
+body:has(.application-leave[open]){overflow:hidden}
+.application-leave h2{font-size:1.25rem}
+.application-leave p{margin:10px 0 22px;font-size:.9375rem;line-height:1.6}
+.application-leave>div{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.application-leave .btn{padding-inline:8px}
+.application-leave .main{background:var(--green)}
+@media(max-width:360px){.application-leave{padding:20px}}

@@ -1,12 +1,16 @@
-.urgent-banner,.urgent-modal h2{display:flex;align-items:center;gap:8px;color:var(--warn)}
-.urgent-banner{width:100%;background:#fff3e0;border-radius:12px;text-align:left;padding:13px 17px;margin-bottom:18px;font-size:.9375rem}
-.urgent-banner b{flex:none}
-.urgent-banner span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--warn)}
-.urgent-modal{width:min(92vw,440px);background:white;color:var(--navy);border:0;border-radius:16px;padding:22px;max-height:86dvh;word-break:keep-all}
+.urgent-banner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:center;width:100%;margin:0 0 16px;padding:14px 18px;background:#fff4e6;color:var(--warn);border:1px solid #f6d5ae;border-radius:14px;text-align:left;font-size:.9375rem}
+.urgent-banner b,.urgent-modal h2,.urgent-detail{display:flex;align-items:center;gap:7px;color:var(--warn)}
+.urgent-detail{gap:2px;font-weight:600;font-size:.875rem}
+.urgent-text{grid-column:1/-1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--ink);font-weight:500;line-height:1.5}
+.urgent-banner.is-new{position:fixed;z-index:49;top:var(--header-clearance);left:50%;transform:translateX(-50%);width:min(92%,600px);margin:0;box-shadow:0 6px 20px #191f281c}
+.urgent-banner.is-new .urgent-text{white-space:nowrap;display:block;text-overflow:ellipsis}
+.urgent-banner.is-below{top:auto;bottom:calc(var(--dock-height,0px) + 12px)}
+@media(max-width:740px){.urgent-banner{padding:11px 14px;margin:12px 0}}
+.urgent-modal{width:min(92vw,440px);background:white;color:var(--navy);border:0;border-radius:16px;padding:16px 22px 22px;max-height:86dvh;word-break:keep-all}
 .urgent-modal::backdrop{background:#191f2880}
 .urgent-modal h2{font-size:1.25rem}
 .urgent-modal p{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:16px 0 22px}
-.urgent-modal .row button{display:grid;place-items:center;width:36px;height:36px}
+.urgent-modal .row button{display:grid;place-items:center;width:44px;height:44px;margin-right:-10px;border-radius:50%}
 .urgent-modal>.btn,.urgent-modal>.link{width:100%}
 .urgent-modal>.link{display:block;margin-top:10px}
 .urgent-editor{display:grid;gap:7px;border-block:1px solid var(--line);padding:14px 0}

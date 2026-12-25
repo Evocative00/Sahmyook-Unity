@@ -3,7 +3,14 @@ import type {Reading} from './receipt-reader'
 
 export type Fares={inbound:string;outbound:string}
 // Only fares live in Ride while navigating. No photo or consent is retained.
-export type FareDraft={rev:number;personal?:Fares;taxi?:{id:string;fares:Fares}}
+export type FareDraft={basis:string;personal?:Fares;taxi?:{id:string;fares:Fares}}
+
+// Publishing an urgent notice also increments the settings revision. Keep only
+// the typed amounts when the event and application terms are unchanged.
+// Consent and submission still use the server's current revision.
+export function fareBasis(c:Dashboard['config']){
+ return JSON.stringify([c.name,c.date,c.place,c.cap,c.accepting,c.requireCode,c.stage,c.notice])
+}
 
 export function eligibility(d:Dashboard){
  const bill=d.taxi.settlement

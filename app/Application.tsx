@@ -1,17 +1,18 @@
 'use client'
 
-import {useMemo,useRef,useState,type FormEvent} from 'react'
+import {useMemo,useRef,useState,type FormEvent,type RefObject} from 'react'
 import {ArrowRight,Check,ChevronRight,ShieldCheck,Ticket} from 'lucide-react'
 import {Agree,Result,formatDate,type Run} from './Ride'
 import {MailLink} from './Mail'
 import {Scan,TaxiResult,useReceiptScan} from './Scan'
 import {ReceiptPhotos} from './ReceiptPhotos'
+import {ApplicationLeave,type ApplicationGuard} from './ApplicationLeave'
 import type {ReceiptPic} from './receipt-files'
-import {availableFares,eligibility,fareHistory,formatFare,parseFare,typedFare,type FareDraft,type Fares} from './application-flow'
+import {availableFares,eligibility,fareBasis,fareHistory,formatFare,parseFare,typedFare,type FareDraft,type Fares} from './application-flow'
 import {privacy,showCode,won,type Dashboard} from './data'
 import './application.css'
 
-type Props={data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean}
+type Props={data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean;guard?:RefObject<ApplicationGuard|null>}
 type OpenProps=Props&{access:ReturnType<typeof eligibility>}
 const emptyFares={inbound:'',outbound:''}
 
@@ -67,17 +68,20 @@ function OpenApplication(p:OpenProps){
  </div>
 }
 
-function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access}:OpenProps&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
+function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access,guard}:OpenProps&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
  const c=d.config,bill=d.taxi.settlement
  const {left,used}=access
  const canInbound=!group&&access.canInbound,canOutbound=group||access.canOutbound
  const both=canInbound&&canOutbound
- const saved=draft?.rev===c.rev?draft:undefined
+ const basis=fareBasis(c)
+ const saved=draft?.basis===basis?draft:undefined
  const previous=group?(saved?.taxi?.id===bill!.id?saved?.taxi?.fares:undefined):saved?.personal
  const fares=availableFares(previous,canInbound,canOutbound)
  const [history]=useState(()=>({inbound:fareHistory(),outbound:fareHistory()}))
  const [restored,showRestored]=useState(!!(fares.inbound||fares.outbound))
  const [pics,setPics]=useState<ReceiptPic[]>([]),[processing,process]=useState(false)
+ const hasAmount=!!(fares.inbound||fares.outbound)
+ const hasReceipt=processing||pics.length>0
  const photos=useMemo(()=>pics.map(pic=>pic.src),[pics])
  const [photoRev,changePhoto]=useState(0)
  const [attempt,tried]=useState(false),[consentError,showConsentError]=useState(false)
@@ -92,7 +96,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
  const source=inbound&&!fares.outbound?'inbound':outbound&&!fares.inbound?'outbound':null
  function edit(next:Fares){
   showRestored(false)
-  save({...saved,rev:c.rev,...(group?{taxi:{id:bill!.id,fares:next}}:{personal:next})})
+  save({...saved,basis,...(group?{taxi:{id:bill!.id,fares:next}}:{personal:next})})
  }
  function updatePhotos(next:ReceiptPic[]){
   mark(!!next.length);setPics(next);changePhoto(v=>v+1)
@@ -144,6 +148,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
  }
  const identity=group?'출발 확정 · 조 대표':'재학 인증 완료'
  return <form className="box claim-form" noValidate onSubmit={submit}>
+  {!practiceReceipt&&(hasAmount||hasReceipt)&&<ApplicationLeave guard={guard} hasReceipt={hasReceipt} hasAmount={hasAmount}/>}
   <div className="fare-event">
    <h2>{c.name}</h2>
    <p>{formatDate(c.date)}{c.place&&' · '+c.place}</p>
