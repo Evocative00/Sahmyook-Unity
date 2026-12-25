@@ -5,6 +5,7 @@ import {ArrowRight,Check,ChevronRight,CircleAlert,Info,ShieldCheck} from 'lucide
 import {Agree,Result,formatDate,type Run} from './Ride'
 import {BusyButton} from './Busy'
 import {closedIntake} from './event-status'
+import {hasActivity} from './home-guide'
 import {MailLink} from './Mail'
 import {Scan,type ScanReport} from './Scan'
 import {ReceiptPhotos,type ReceiptPic} from './ReceiptPhotos'
@@ -34,7 +35,9 @@ function FareRules({data:d}:{data:Dashboard}){
  return <dl className="fact-list">{fareCriteria(d.config,statusText(d)).map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
 }
 function BeforeOpen({data:d}:{data:Dashboard}){
- const c=d.config,intake=closedIntake(d),later=!c.accepting&&intake!=='before'
+ const c=d.config,intake=closedIntake(d)
+ // On the day itself, before the first claim, a visitor needs to know what to prepare rather than where old claims are.
+ const later=!c.accepting&&(intake==='ended'||c.stage==='settle'||intake!=='before'&&(hasActivity(d)||d.mine.length>0))
  return <div className="stack apply-before">
   <section className="box stack">
    <div className="row"><h2>{c.name}</h2><span className="tag off">{c.accepting?'현재 신청 불가':{before:'신청 시작 전',ended:'신청 마감',unknown:'접수 기간 외'}[intake]}</span></div>

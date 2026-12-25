@@ -32,7 +32,7 @@ import {Support} from './Support'
 import {RouteLine} from './RouteLine'
 import {Guide} from './Guide'
 import {closedIntake,dDay,koreaDay,longDate,shortDate,untilMidnight} from './event-status'
-import {askOperators,homeGuide,openTrips,statsView} from './home-guide'
+import {askOperators,eventNote,homeGuide,openTrips,statsView} from './home-guide'
 import {MailLink,Verify} from './Mail'
 import {ActButton,BusyButton,DoingNow,progressOf,type Doing} from './Busy'
 import {HomeSkeleton,PageSkeleton} from './Skeleton'
@@ -112,7 +112,7 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
  </section>
  {report&&<FinalResult report={report} date={c.date}/>}
  <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>{c.accepting?'학생 신청 접수 중':{before:'학생 신청 시작 전',ended:'학생 신청 마감',unknown:'현재 신청 불가'}[shut]}</span><span className={'tag '+(!c.funding?'off':'')}>{c.funding?'후원 연결 진행 중':{before:'후원 시작 전',ended:'후원 마감',unknown:'현재 후원 불가'}[shut]}</span></div></div>
- <p className="event-notice">{c.accepting?'학교 이메일과 수윙스로 재학 인증을 마친 뒤 교통비를 신청해 주세요.':c.funding?'지금은 이미 접수된 신청의 후원 연결만 진행하고 있어요.':c.date?'지금은 새 교통비 신청과 후원을 받지 않아요. 기존 신청은 내역에서 확인해 주세요.':'행사를 준비하고 있어요. 일정과 신청 안내를 이곳에서 알려 드려요.'}</p>
+ <p className="event-notice">{eventNote(data,shut,access.approved)}</p>
  <dl className="event-facts">{[['총회 날짜',formatDate(c.date)],['장소',c.place||'추후 공지'],['1인 최대 신청 한도',c.cap?won(c.cap):'추후 공지']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
  <p className="cap-note"><Info aria-hidden="true"/>{noPromise}</p>
  </section>

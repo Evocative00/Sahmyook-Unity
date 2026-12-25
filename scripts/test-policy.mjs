@@ -5,7 +5,7 @@ import {fareCriteria,noPromise,operation,taxiRoles} from '../app/policy.ts'
 import {privacySections,retention} from '../app/privacy.ts'
 import {noticesFor,reportFor,splitExample} from '../app/public-feed.ts'
 import {empty,photoNotice} from '../app/data.ts'
-import {homeGuide} from '../app/home-guide.ts'
+import {eventNote,homeGuide} from '../app/home-guide.ts'
 
 const none={notice:'',urgent:'',urgentId:''}
 test('공지는 서버 설정에 있는 것만, 긴급 공지를 먼저 보여준다',()=>{
@@ -47,4 +47,16 @@ test('후원·정산과 행사 종료를 최종 정산 완료로 표현하지 �
 })
 test('미리보기 예시는 서비스 코드에서 불러오지 않는다',()=>{
  for(const file of ['Ride','Taxi','NoticeBar','FinalResult'])assert.doesNotMatch(readFileSync(new URL('../app/'+file+'.tsx',import.meta.url),'utf8'),/preview\//)
+})
+test('행사 안내 문구는 아직 없는 신청이나 이미 마친 인증을 말하지 않는다',()=>{
+ const zero={waiting:0,progress:0,done:0,total:0},used={...zero,waiting:1}
+ const note=(config,stats=zero,shut='unknown',approved=false)=>eventNote({config:{...empty.config,date:'2026-12-28',...config},stats},shut,approved)
+ assert.doesNotMatch(note({stage:'pre'},zero,'before'),/기존 신청/)
+ assert.doesNotMatch(note({stage:'event'}),/기존 신청/,'당일 접수를 열기 전')
+ assert.doesNotMatch(note({stage:'pre',funding:1},zero,'before'),/이미 접수된/)
+ assert.match(note({stage:'settle',funding:1},used),/이미 접수된/)
+ assert.match(note({stage:'settle'},used),/기존 신청/)
+ assert.match(note({stage:'closed'},zero,'ended'),/기존 신청/)
+ assert.match(note({accepting:1}),/재학 인증을 마친 뒤/)
+ assert.doesNotMatch(note({accepting:1},zero,'unknown',true),/인증을 마친 뒤/)
 })

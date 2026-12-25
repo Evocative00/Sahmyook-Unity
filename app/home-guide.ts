@@ -105,7 +105,16 @@ export function homeGuide(d:Dashboard,shut:Intake,person:Person){
  }
 }
 
-const hasActivity=({stats:t}:Pick<Dashboard,'stats'>)=>!!(t.waiting||t.progress||t.done||t.total)
+export const hasActivity=({stats:t}:Pick<Dashboard,'stats'>)=>!!(t.waiting||t.progress||t.done||t.total)
+/** One line under the event name. Old records are only mentioned once there can be any. */
+export function eventNote(d:Pick<Dashboard,'config'|'stats'>,shut:Intake,approved:boolean){
+ const {accepting,funding,date}=d.config
+ if(accepting)return approved?'오는 길과 귀갓길 교통비를 각각 한 번씩 신청할 수 있어요.':'학교 이메일과 수윙스로 재학 인증을 마친 뒤 교통비를 신청해 주세요.'
+ if(funding)return hasActivity(d)?'지금은 이미 접수된 신청의 후원 연결만 진행하고 있어요.':'후원 접수는 열려 있지만 교통비 신청은 아직 받지 않아요.'
+ if(!date)return '행사를 준비하고 있어요. 일정과 신청 안내를 이곳에서 알려 드려요.'
+ if(shut==='before')return '교통비 신청과 후원은 아직 시작 전이에요. 시작 여부는 이 화면에서 확인할 수 있어요.'
+ return '지금은 새 교통비 신청과 후원을 받지 않아요.'+(hasActivity(d)||shut==='ended'?' 기존 신청은 내역에서 확인해 주세요.':'')
+}
 /** soon: nothing has started. result: closed with nothing left open. missing: the numbers did not arrive. */
 export function statsView(d:Pick<Dashboard,'config'|'stats'>,shut:Intake):'soon'|'live'|'result'|'missing'{
  const {stage,accepting,funding}=d.config,{waiting,progress,done,total}=d.stats

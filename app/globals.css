@@ -1,8 +1,8 @@
 *,::before,::after{box-sizing:border-box}
 /* Colours follow the TDS scales. --green and --mint keep their old names: they are the accent and its pale fill.
-   --warn is a local shade, because orange900 is too light for small text. */
+   --warn and --muted are local shades: orange900 and grey600 are too light for small text, grey600 only on tinted fills. */
 :root{
- --ink:#191f28;--navy:#191f28;--body:#4e5968;--muted:#6b7684;--line:#e5e8eb;--light:#f2f4f6;
+ --ink:#191f28;--navy:#191f28;--body:#4e5968;--muted:#5f6b79;--line:#e5e8eb;--light:#f2f4f6;
  --primary:#3182f6;--green:#1b64da;--mint:#e8f3ff;--gold:#ffdd78;--red:#d22030;--warn:#a84300;
 }
 html{background:#f2f4f6;--header-clearance:88px;scroll-padding-top:var(--header-clearance)}
@@ -175,7 +175,7 @@ article.box article.box .note{background:white}
 .account-totals div+div b{color:var(--green)}
 .account-summary a{border-top:1px solid var(--line);padding:13px 0;font-size:.9375rem;font-weight:600;justify-content:space-between;color:var(--body)}
 .account-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-.account-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;background:transparent;color:#6b7684;font-weight:600;min-height:46px;padding:5px}
+.account-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;background:transparent;color:var(--muted);font-weight:600;min-height:46px;padding:5px}
 .account-tabs span{font-size:.75rem;font-weight:700;color:#1b64da}
 @media(min-width:741px) and (max-width:1080px){.bar .badge{display:none}.bar nav{gap:14px;font-size:.875rem}.bar{gap:7px}.bar .personal{padding-inline:10px}}
 @media(max-width:740px){.bar .personal,.signin-link{margin-left:auto}.bar .signin-link+.personal{margin-left:0}.account-summary{padding:20px 19px 0}.account-totals b{font-size:1.25rem}.account-summary h2{font-size:1.0625rem}.account-exit{padding:7px 10px}.account-tabs button{font-size:.875rem;gap:4px}}

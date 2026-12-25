@@ -59,6 +59,8 @@ npm run dev
 | 증빙 보관 기간, 검토 후 삭제, R2 전환과 예약 작업 확인 | [사진 보관 안내](docs/SERVICE_GUIDE.md#제출한-사진은-언제-삭제되나요) · [비공개 증빙 사진 운영](docs/CLOUDFLARE.md#비공개-증빙-사진-운영) |
 | 단계별 변경 내용과 수정할 파일 찾기, 팀원과 협업하기 | [개발 내역과 코드 안내](docs/DEVELOPMENT.md) |
 | 화면별 연동 상태, 운영진이 정할 기준, 서버에 필요한 데이터 확인하기 | [프론트엔드·백엔드 통합 인수인계](docs/frontend-backend-handoff.md) |
+| 최종 화면 검수 결과와 배포 전 할 일 확인하기 | [프론트엔드 최종 QA 보고서](docs/frontend-final-qa.md) |
+| 휴대폰으로 직접 점검하기 | [실기기 점검표](docs/frontend-device-test-checklist.md) |
 | 커밋할 파일에서 비밀키 찾기, 보안 경고 대응하기 | [팀 보안 안내](SECURITY.md) |
 | 모의 행사 결과와 실제 행사 전 남은 일 확인하기 | [행사 점검 기록](docs/EVENT_CHECK.md) · [인쇄용 점검표](docs/event-check.html) |
 | 독립 서버 배포, 운영자 키 관리, 요금제 변경하기 | [Cloudflare 운영 안내](docs/CLOUDFLARE.md) |
