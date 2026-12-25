@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {publicFundingCache} from '../app/public-funding.ts'
 import {supportContact} from '../app/support-contact.ts'
 import test from 'node:test'
+import {isReadProblem,missingPage,problemText,readProblem,unknownResult} from '../app/read-problem.ts'
 import {hasLiveActivity,isPublicSummaryPage,refreshDelay,refreshGate} from '../app/refresh-policy.ts'
 
 const idle={page:'home',operator:false,active:false,notifications:false,hidden:false,loading:false}
@@ -139,4 +140,21 @@ test('통신 오류 뒤 다시 시도할 수 있다',async()=>{
  const gate=refreshGate()
  await assert.rejects(gate.request(async()=>{throw Error('offline')}),/offline/)
  assert.equal(await gate.request(async()=>'recovered'),'recovered')
+})
+
+test('불러오기 실패는 원인을 넘겨짚지 않고 알린다',()=>{
+ assert.match(readProblem(0,true).help,/네트워크 연결을 확인/)
+ assert.match(readProblem(0,false).title,/인터넷 연결이 원활하지 않아요/)
+ // An answer arrived, so the connection works whatever the browser says.
+ assert.equal(readProblem(500,false),readProblem(503,true))
+ assert.match(readProblem(429,true).title,/요청이 많아/)
+ for(const status of [0,401,404,429,500,503]){
+  const text=problemText(readProblem(status,true))
+  assert.doesNotMatch(text,/\d/);assert.equal(isReadProblem(text),true)
+ }
+ assert.equal(isReadProblem(unknownResult),false)
+})
+test('없는 주소만 안내하고 기존 주소는 그대로 연다',()=>{
+ for(const page of ['home','verify','login','apply','give','funding','taxi','guide','me','admin','_=_',''])assert.equal(missingPage(page),false,page)
+ for(const page of ['nope','apply/x','homes'])assert.equal(missingPage(page),true,page)
 })

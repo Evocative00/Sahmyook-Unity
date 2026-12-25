@@ -1,6 +1,6 @@
 .help-panel,.help-link,.help-head,.help-copy,.help-privacy{display:flex;align-items:center}
 .help-panel{width:100%;gap:12px;min-height:72px;padding:14px 18px;border:1px solid var(--line);background:white;border-radius:16px;text-align:left}
-.help-panel:hover{border-color:#abcaf8}
+@media(hover:hover){.help-panel:hover{border-color:#abcaf8}}
 .help-panel>svg:first-child{color:var(--green)}
 .help-panel>svg:last-child{color:var(--muted)}
 .help-name,.help-name>span,.help-name strong{display:block}
@@ -12,12 +12,12 @@
 .help-dialog::backdrop{background:#14203580}
 .help-head{justify-content:space-between;margin-bottom:10px}
 .help-head button{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;margin-right:-8px}
-.help-head button:hover{background:var(--light)}
+@media(hover:hover){.help-head button:hover{background:var(--light)}}
 .help-privacy{align-items:flex-start;gap:8px;color:#365473;font-size:.875rem;background:#eff6ff;border-radius:12px;padding:12px 14px;margin:14px 0 18px}
 .help-privacy svg{margin-top:2px}
 .help-dialog a.btn{width:100%;gap:8px;min-height:50px}
 .help-dialog .help-chat{background:#fee500;color:#231c19}
-.help-dialog .help-chat:hover{background:#f5dc00}
+@media(hover:hover){.help-dialog .help-chat:hover{background:#f5dc00}}
 .help-address{text-align:center;margin:12px 0 18px}
 .help-copy{justify-content:center;gap:6px;flex-wrap:wrap;font-size:.875rem;margin:4px 0 10px;color:var(--green)}
 .help-copy .link{display:inline-flex;align-items:center;min-height:44px;gap:6px}
@@ -25,4 +25,5 @@
 .help-answers details{border-top:1px solid var(--line);padding:0}
 .help-answers summary{font-weight:600;padding:14px 0;cursor:pointer}
 .help-answers p{padding:0 0 16px}
+@media(max-width:740px){main .help-panel{width:calc(100% + 2*var(--gut));margin-inline:calc(-1*var(--gut));padding:16px var(--gut);border:0;border-radius:0}}
 @media(max-width:380px){.help-dialog{padding:10px 16px 14px}.help-panel{padding:12px;gap:9px}}

@@ -9,12 +9,12 @@ export type ScanReport={hash:string;flags:string[]}
 type Props={photos:string[];amount:number;onChange:(reports:ScanReport[],busy:boolean,suggestion:number)=>void}
 
 const messages:Record<string,string>={
-  unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인하세요.',
+  unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인해 주세요.',
   estimate:'예상 요금 또는 호출 화면으로 보여요. 이용 완료 영수증을 올려 주세요.',
-  amount:'사진 속 금액과 입력한 합계가 맞는지 확인하세요.',
-  unclear:'결제 내역이나 금액이 분명하지 않아 운영자가 직접 확인합니다.',
-  unreadable:'자동 판독이 어려워 운영자가 직접 확인합니다.',
-  duplicate:'비슷한 사진이 두 장이에요. 같은 영수증을 두 번 올렸는지 확인하세요.',
+  amount:'사진 속 금액과 입력한 합계가 맞는지 확인해 주세요.',
+  unclear:'결제 내역이나 금액이 분명하지 않아 운영진이 직접 확인해요.',
+  unreadable:'자동 판독이 어려워 운영진이 직접 확인해요.',
+  duplicate:'비슷한 사진이 두 장이에요. 같은 영수증을 두 번 올렸는지 확인해 주세요.',
 }
 
 export function Scan({photos,amount,onChange}:Props){
@@ -62,10 +62,10 @@ export function Scan({photos,amount,onChange}:Props){
     <div>
       {busy?<><b>기기에서 영수증 확인 중 · {progress||1}/{count}</b>
         <p className="small">처음에는 한글·영문 판독 파일을 불러와 잠시 걸릴 수 있어요.</p>
-        <button type="button" className="link" style={{paddingLeft:0}} onClick={()=>interrupt.current?.abort()}>자동 판독을 건너뛰고 운영자에게 검토 요청</button></>
+        <button type="button" className="link" style={{paddingLeft:0}} onClick={()=>interrupt.current?.abort()}>자동 판독을 건너뛰고 운영진에게 검토 요청</button></>
       :<><b>{notes.length?'영수증 확인 안내':'영수증 자동 판독 완료'}</b>
         {notes.length?notes.map(key=><p className="small" key={key}>{messages[key]}</p>):
-          <p className="small">입력한 금액을 다시 확인해 주세요. 제출 후 운영자가 검토합니다.</p>}</>}
+          <p className="small">입력한 금액을 다시 확인해 주세요. 제출 후 운영진이 검토해요.</p>}</>}
     </div>
   </div>
 }

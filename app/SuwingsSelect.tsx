@@ -102,7 +102,7 @@ export function SuwingsSelect({image,onCancel,onSelect}:Props){
     <button type="button" aria-label="확대" disabled={zoom===8} onClick={()=>scale(zoom*2)}><ZoomIn size={19}/></button>
     {moves.map(([name,x,y,Icon])=><button type="button" key={name} aria-label={names[active]+' '+name+'로 이동'} disabled={!current} onClick={()=>move(x,y)}><Icon size={19}/></button>)}
    </div>
-   <p className="small" role="status">{current?'위에서 바꿀 모서리를 고른 뒤 화면을 누르거나 화살표로 조절하세요.':names[active]+'를 눌러 주세요. 사진이 작으면 확대할 수 있어요.'}</p>
+   <p className="small" role="status">{current?'위에서 바꿀 모서리를 고른 뒤 화면을 누르거나 화살표로 조절해 주세요.':names[active]+'를 눌러 주세요. 사진이 작으면 확대할 수 있어요.'}</p>
    {result?.preview&&<div className="suwings-crop"><img src={result.preview} width={320} height={224} alt="직접 고른 학번과 학적상태 미리보기"/></div>}
    {result?.error&&<p className="suwings-error" role="alert">{result.error}</p>}
    {result?.pixels&&!result.error&&<>

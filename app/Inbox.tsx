@@ -7,18 +7,18 @@ import {storedKey} from './Receipt'
 import {currentLogin} from './student-session'
 import './inbox.css'
 
-const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 function label(n:RideNotice,current?:string){
  const student=n.role==='student'
  switch(n.kind){
   case 'approved':return '교통비 신청이 승인됐어요'
   case 'rejected':return '신청이 반려됐어요. 사유를 확인해 주세요'
-  case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택하세요':'후원자가 연결됐어요'):'학생에게 동의를 요청했어요'
-  case 'accepted':return student?'후원에 동의했어요':current==='authorized'?'학생이 동의했어요. 송금 내역을 먼저 확인하세요':'학생이 후원에 동의했어요'
+  case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택해 주세요':'후원자가 연결됐어요'):'학생에게 동의를 요청했어요'
+  case 'accepted':return student?'후원에 동의했어요':current==='authorized'?'학생이 동의했어요. 송금 내역을 먼저 확인해 주세요':'학생이 후원에 동의했어요'
   case 'sent':return student?(current==='sent'?'송금 알림이 왔어요. 입금을 확인해 주세요':'후원자가 송금 사실을 알렸어요'):'학생에게 송금 사실을 알렸어요'
   case 'received':return student?'수령 확인이 완료됐어요':'학생이 수령을 확인했어요'
-  case 'reported':return '신고가 접수됐어요. 이체를 멈추고 내역을 확인하세요'
-  case 'reviewing':return '운영자가 신고 검토를 시작했어요'
+  case 'reported':return '신고가 접수됐어요. 이체를 멈추고 내역을 확인해 주세요'
+  case 'reviewing':return '운영진이 신고 검토를 시작했어요'
   case 'answered':return '신고 건에 거래 확인 답변이 등록됐어요'
   case 'released':return '후원 연결이 해제됐어요. 이 건으로는 송금하지 마세요'
   case 'resolved':return '운영진이 확인 요청을 처리했어요'

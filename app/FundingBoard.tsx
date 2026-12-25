@@ -4,9 +4,9 @@ import {won,type Dashboard} from './data'
 import './funding-board.css'
 
 const stages=[
- {id:'waiting',label:'후원 대기',heading:'후원 가능액',empty:'새 후원을 기다리는 신청이 없어요.'},
- {id:'progress',label:'연결 진행',heading:'수령 확인 전',empty:'수령 확인을 기다리는 후원이 없어요.'},
- {id:'done',label:'수령 완료',heading:'수령 확인액',empty:'아직 수령이 확인된 후원이 없어요.'},
+ {id:'waiting',label:'후원 대기 중',heading:'현재 필요한 후원 금액',empty:'새 후원을 기다리는 신청이 없어요.'},
+ {id:'progress',label:'후원 연결 중',heading:'수령 확인 전 금액',empty:'수령 확인을 기다리는 후원이 없어요.'},
+ {id:'done',label:'수령 확인 완료',heading:'수령 확인 금액',empty:'아직 수령이 확인된 후원이 없어요.'},
 ] as const
 const bands={
  under5:'5천 원 미만',
