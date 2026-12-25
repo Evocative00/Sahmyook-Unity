@@ -44,6 +44,8 @@ export async function requestPilot(request:PilotRequest,answer?:{challengeId:str
   result=retried.result
  }
  const status=res?.status||0
+ if(!answer&&request.requestType==='VERIFY_EMAIL'&&status===422)
+  throw new MailNotSentError('이 주소로 인증번호를 보낼 수 없어요. Outlook에서 학교 메일 주소를 확인한 후 주소를 수정해 주세요.',422)
  if(!answer&&status===428)throw new MailNotSentError('보안 확인이 끝나지 않았어요. 번호를 다시 요청하거나 Firebase 링크를 선택해 주세요.',428)
  if(!answer&&status===503&&result?.guardUnavailable===true)
   throw new MailNotSentError('보안 확인 서비스에 연결하지 못했어요. 새 번호는 보내지 않았어요. 잠시 뒤 다시 시도하거나 Firebase 링크를 선택해 주세요.',503)

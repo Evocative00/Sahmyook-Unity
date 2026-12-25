@@ -2,6 +2,7 @@
 import {useState,type FormEvent} from 'react'
 import {TriangleAlert} from 'lucide-react'
 import type {MailCapacityState,MailDeliveryState} from './data'
+import {bounceRate,bounceThreshold} from './auth/bounce-rate'
 import {Field,time,type Run} from './Ride'
 
 type Props={usage:MailCapacityState;run:Run}
@@ -12,13 +13,14 @@ const day=86_400_000
 export function MailCapacity({usage,run}:Props){
  if(!usage.hours||!usage.blocked)return <p className="small">학교 메일 발송 현황을 불러오지 못했습니다. 새로고침해 주세요.</p>
  return <>
+  {usage.delivery?.last24h&&<MailBounces history={usage.delivery.last24h}/>}
   {usage.delivery!==undefined&&<MailDelivery stats={usage.delivery}/>}
   <MailLimits usage={usage} run={run}/>
  </>
 }
 
 function MailDelivery({stats}:{stats:MailDeliveryState|null}){
- if(!stats)return <p className="small" role="status">오늘의 인증번호 메일 결과를 불러오지 못했습니다. 새로고침해 주세요.</p>
+ if(!stats)return <p className="small" role="status">인증번호 메일 결과를 불러오지 못했습니다. 새로고침해 주세요.</p>
  const {delivered,pending,failed,configured,reasons}=stats
  const failures=reasons.filter(r=>r.count>0).sort((a,b)=>b.count-a.count)
  return <section className="mail-delivery" aria-labelledby="mail-delivery-title">
@@ -39,6 +41,29 @@ function MailDelivery({stats}:{stats:MailDeliveryState|null}){
     {failures.map(({label,count})=><div key={label}><dt>{label}</dt><dd>{messages(count)}</dd></div>)}
    </dl>
   </div>}
+ </section>
+}
+
+function MailBounces({history}:{history:MailDeliveryState['last24h']}){
+ const {total,warning,label}=bounceRate(history)
+ const reasons=history.reasons.slice().sort((a,b)=>b.count-a.count)
+ return <section className="mail-delivery" aria-labelledby="mail-bounce-title">
+  <div className="row">
+   <h3 id="mail-bounce-title">학교 인증번호 반송률 · 최근 24시간</h3>
+   <strong>{label}</strong>
+  </div>
+  {warning&&<div role="alert" className="mail-webhook">
+   <TriangleAlert size={17} aria-hidden="true"/>
+   <div><strong>반송률 {bounceThreshold}% 이상</strong> · 계정 통계와 반송 사유를 확인하세요. Resend 계정의 반송률이 {bounceThreshold}%를 계속 넘으면 메일 발송이 일시 중지될 수 있습니다.</div>
+  </div>}
+  <p className="small">{total?`결과가 확인된 ${messages(total)} 중 ${messages(history.bounced)} 반송 · ${messages(history.delivered)} 전달 완료`:'아직 전달 완료나 반송이 확인된 메일이 없습니다.'}</p>
+  {reasons.length>0&&<details>
+   <summary>최근 24시간 반송 사유</summary>
+   <dl className="member-states member-reasons">
+    {reasons.map(({label,count})=><div key={label}><dt>{label}</dt><dd>{messages(count)}</dd></div>)}
+   </dl>
+  </details>}
+  <p className="small">삼육동행이 집계를 시작한 뒤 전달 완료와 반송이 확인된 메일만 셉니다. 대기·발송 차단·요청 실패는 제외합니다. <a href="https://resend.com/metrics" className="link" target="_blank" rel="noreferrer">Resend 계정 전체 통계 보기</a></p>
  </section>
 }
 

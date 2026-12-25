@@ -6,18 +6,37 @@ const challenge='00000000-0000-4000-8000-000000000001'
 const verify='VERIFY_EMAIL'
 function simulate(t,reply){
  t.mock.timers.enable({apis:['Date','setTimeout'],now:10_000})
- const calls=[],failures=[],start=Date.now()
+ const calls=[],failures=[],blocks=[],start=Date.now()
  t.mock.method(globalThis,'fetch',async(url,options)=>{
   calls.push({url,options,elapsed:Date.now()-start})
   return reply(calls.length)
  })
- const watch=(pilot,type,lifetime=300_000)=>watchMailDelivery(pilot,type,challenge,Date.now()+lifetime,()=>failures.push(Date.now()-start))
+ const watch=(pilot,type,lifetime=300_000)=>watchMailDelivery(pilot,type,challenge,Date.now()+lifetime,blocked=>{
+  failures.push(Date.now()-start)
+  blocks.push(blocked)
+ })
  const tick=async ms=>{
   t.mock.timers.tick(ms)
   await new Promise(resolve=>setImmediate(resolve))
  }
- return {calls,failures,watch,tick}
+ return {calls,failures,blocks,watch,tick}
 }
+
+test('영구 반송일 때만 번호 재발송을 막고 일시 장애와 구버전 응답은 복구 경로를 유지한다',async t=>{
+ const replies=[{blocked:true},{failed:true,blocked:true},{failed:true},{failed:true,blocked:false},{failed:true,blocked:'true'}]
+ const {blocks,calls,watch,tick}=simulate(t,n=>Response.json(replies[n-1]))
+ watch('school',verify)
+ await tick(4000)
+ assert.deepEqual(blocks,[])
+ await tick(8000)
+ assert.deepEqual(blocks,[true])
+ for(let n=0;n<3;n++){
+  watch('school',verify)
+  await tick(4000)
+ }
+ assert.deepEqual(blocks,[true,false,false,false])
+ assert.equal(calls.length,5)
+})
 
 test('학교 가입 확인은 인증 요청 ID만 보내며 반송이 확인되면 한 번 안내하고 멈춘다',async t=>{
  const {calls,failures,watch,tick}=simulate(t,n=>Response.json({failed:n===2}))

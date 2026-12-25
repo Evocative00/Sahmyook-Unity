@@ -1,6 +1,6 @@
 // 빌드된 Worker, 메모리 D1, 가상 계정만 사용한다. 모든 외부 요청은 아래 모의 서버에서 끝난다.
 const assert = require('node:assert/strict')
-const { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
+const { createHash, createHmac, generateKeyPairSync, hkdfSync, randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Miniflare, Response: MockResponse } = require('miniflare')
@@ -346,10 +346,11 @@ async function checkCodeErrors(ctx) {
 const mailApi = origin + '/api/auth-mail'
 const diagnostic = 'mock-recipient-private'
 const unknownRecipient = '받는 주소를 찾을 수 없음'
-function signedEvent(secret, emailId, type, offset = 0) {
+function signedEvent(secret, emailId, type, offset = 0, details = {}) {
   const problem = diagnostic + ' ' + email
   const data = { email_id: emailId, to: [email], subject: diagnostic }
-  if (type === 'bounced') data.bounce = { message: '550 5.1.10 RecipientNotFound ' + problem }
+  if (type === 'bounced') data.bounce = { type: 'Permanent', message: 'Email address missing',
+    diagnosticCode: ['smtp;550 5.1.10 RESOLVER.ADR.RecipientNotFound ' + problem], ...details }
   if (type === 'failed') data.failed = { reason: problem }
   if (type === 'suppressed') data.suppressed = { reason: 'Bounced' }
   // 공백과 개행을 넣어 JSON 파싱 후 재직렬화한 본문으로 검증할 수 없게 한다.
@@ -367,8 +368,12 @@ async function checkDeliveryEvents(configured) {
   const ownerKey = randomBytes(32).toString('hex')
   const secret = randomBytes(32)
   const webhookKey = 'whsec_' + secret.toString('base64')
+  const mailKey = randomBytes(32)
+  const digestKey = hkdfSync('sha256', mailKey, 'samyook-mail-v1', 'digest', 32)
+  const hold = createHmac('sha256', digestKey).update('address:mail-delivery/hold/' + email).digest('base64')
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const bindings = {
+    MAIL_KEY: mailKey.toString('hex'),
     OWNER_KEY_HASH: createHash('sha256').update(ownerKey).digest('hex'),
     SCHOOL_MAIL_MODE: 'school', MAIL_PILOT_ENABLED: '0',
     FIREBASE_MAIL_SERVICE: JSON.stringify({
@@ -386,7 +391,17 @@ async function checkDeliveryEvents(configured) {
     })
     assert.equal(login.status, 200)
     const cookie = login.headers.get('set-cookie').split(';')[0]
-    const privateValues = [email, token, diagnostic, access, resend, webhookKey, ownerKey]
+    const privateValues = [email, token, diagnostic, access, resend, webhookKey, ownerKey, hold]
+    const expiry = () => db.prepare('SELECT expires FROM auth_mail_quota WHERE bucket=?').bind(hold).first('expires')
+    const expire = () => db.prepare('UPDATE auth_mail_quota SET expires=0 WHERE bucket=?').bind(hold).run()
+    const sentCount = () => db.prepare("SELECT SUM(hits) n FROM auth_mail_quota WHERE bucket GLOB 'stat:*:sent'").first('n')
+    async function noRetry(request, status) {
+      const before = await sentCount(), attempts = calls.filter(c=>c.url.pathname==='/emails').length
+      const result = await ctx.request(request, status)
+      assert.equal(await sentCount(), before)
+      assert.equal(calls.filter(c=>c.url.pathname==='/emails').length, attempts)
+      return result.data
+    }
     async function send(body, emailId = randomUUID()) {
       // 같은 수신처로 재발급하는 테스트에서만 1분 제한을 건너뛴다.
       await db.prepare('DELETE FROM auth_mail_quota WHERE expires BETWEEN ? AND ?').bind(Date.now() + 40000, Date.now() + 61000).run()
@@ -395,7 +410,7 @@ async function checkDeliveryEvents(configured) {
       privateValues.push(emailId, pin.challengeId)
       return { pin, emailId }
     }
-    async function status(challengeId, expected, from = origin) {
+    async function status(challengeId, expected, from = origin, blocked = false) {
       const before = calls.length
       const response = await mf.dispatchFetch(mailApi + '/status', {
         method: 'POST', redirect: 'manual', body: JSON.stringify({ challengeId }),
@@ -407,7 +422,7 @@ async function checkDeliveryEvents(configured) {
       if (from !== origin) return assert.equal(response.status, 403)
       assert.equal(response.status, 200)
       assert.match(response.headers.get('cache-control') || '', /no-store/)
-      assert.deepEqual(JSON.parse(text), { failed: expected })
+      assert.deepEqual(JSON.parse(text), blocked ? { failed: true, blocked: true } : { failed: expected })
     }
     async function notify(event, accepted = true) {
       const before = calls.length
@@ -423,7 +438,11 @@ async function checkDeliveryEvents(configured) {
       const { mail } = await reply.json()
       const stats = mail.manager.capacity.delivery
       excludes(JSON.stringify(stats), ...privateValues)
-      assert.deepEqual(stats, { configured, delivered, pending, failed, reasons: stats.reasons })
+      const {last24h} = stats
+      assert.deepEqual(stats, { configured, delivered, pending, failed, reasons: stats.reasons, last24h })
+      assert.equal(last24h.delivered, delivered)
+      assert.equal(last24h.bounced, last24h.reasons.reduce((sum, item) => sum + item.count, 0))
+      assert.deepEqual(last24h.reasons, stats.reasons.filter(r=>r.label===unknownRecipient))
       const reasons = new Map()
       for (const reason of stats.reasons) {
         const { label, count } = reason
@@ -455,6 +474,7 @@ async function checkDeliveryEvents(configured) {
     await notify(signedEvent(randomBytes(32), first.emailId, 'bounced'), false)
     await notify(signedEvent(secret, first.emailId, 'bounced', -3600), false)
     await notify({ ...bounce, body: bounce.body.trim() }, false)
+    assert.equal(await expiry(), null)
     await status(id, false)
     await totals(0, 1, 0)
 
@@ -464,14 +484,19 @@ async function checkDeliveryEvents(configured) {
     await status(id, false)
     await totals(1, 0, 0)
     await Promise.all([notify(bounce), notify(bounce)])
+    const until = await expiry()
+    assert.equal(until,(await db.prepare('SELECT created FROM mail_challenges WHERE id=?').bind(id).first('created')) + 86400000)
     await notify(signedEvent(secret, first.emailId, 'delivered'))
     await notify(signedEvent(secret, first.emailId, 'suppressed'))
-    await status(id, true)
+    assert.equal(await expiry(),until)
+    await noRetry(verify,422)
+    await status(id, true, origin, true)
     await status(id, false, 'https://other.example.test')
     await status(randomUUID(), false)
     assert.equal((await totals(0, 0, 1)).get(unknownRecipient), 1)
 
-    // 같은 주소로 새 번호를 보내면 이전 반송은 남아도 새 번호에 영향을 주지 않는다.
+    // 보류 기간이 끝나면 새 번호를 다시 요청할 수 있다.
+    await expire()
     // 수신 결과가 발송 응답보다 빨라도 실제 발송과 연결될 때까지 집계하지 않는다.
     const early = randomUUID()
     await notify(signedEvent(secret, early, 'delivered'))
@@ -481,15 +506,19 @@ async function checkDeliveryEvents(configured) {
     await status(id, false)
     await status(second.pin.challengeId, false)
     await notify(signedEvent(secret, second.emailId, 'suppressed'))
-    await status(second.pin.challengeId, true)
+    await status(second.pin.challengeId, true, origin, true)
+    await totals(0, 0, 2)
+    await noRetry(verify,422)
     await notify(signedEvent(secret, second.emailId, 'bounced'))
     assert.equal((await totals(0, 0, 2)).get(unknownRecipient), 2)
     await db.prepare('UPDATE mail_challenges SET created=? WHERE id=?').bind(Date.now() - 301000, second.pin.challengeId).run()
     await status(second.pin.challengeId, false)
 
     // 배달 상태는 안내용이다. 이미 수신한 올바른 번호의 검증과 일회성은 그대로 유지한다.
+    await expire()
     const third = await send(verify)
     await notify(signedEvent(secret, third.emailId, 'failed'))
+    assert.equal(await expiry(), null)
     await status(third.pin.challengeId, true)
     await totals(0, 0, 3)
     calls.length = 0
@@ -513,6 +542,10 @@ async function checkDeliveryEvents(configured) {
     await status(recovery.pin.challengeId, false)
     await notify(signedEvent(secret, recovery.emailId, 'bounced'))
     await status(recovery.pin.challengeId, false)
+    await db.prepare('DELETE FROM auth_mail_quota WHERE expires BETWEEN ? AND ?').bind(Date.now() + 40000, Date.now() + 61000).run()
+    const simulated = await noRetry(reset,200)
+    await status(simulated.challengeId, false)
+    await noRetry(reset,429)
     assert.equal((await totals(0, 0, 4)).get(unknownRecipient), 3)
     calls.length = 0
     await confirm(recovery.pin, 200)
@@ -527,9 +560,24 @@ async function checkDeliveryEvents(configured) {
     const rows = (await db.prepare('SELECT * FROM mail_deliveries').all()).results
     assert.equal(rows.length, 4)
     excludes(JSON.stringify(rows), ...privateValues, 'RecipientNotFound')
+    await db.prepare('DELETE FROM auth_mail_quota').run()
+    mock.user = {}
+    const earlyBounce = randomUUID()
+    await notify(signedEvent(secret,earlyBounce,'bounced'))
+    assert.equal(await expiry(),null,'발송과 연결되지 않은 이벤트는 수신처를 차단하지 않음')
+    const held = await send(verify,earlyBounce)
+    await noRetry(verify,422)
+    await status(held.pin.challengeId,true,origin,true)
+    await expire()
+    const delayed = await send(verify)
+    await notify(signedEvent(secret,delayed.emailId,'bounced',0,{type:'Temporary',diagnosticCode:['451 4.3.0']}))
+    await status(delayed.pin.challengeId,true)
+    assert.equal(await expiry(),null,'일시 장애에는 주소 보류를 적용하지 않음')
+    await notify(signedEvent(secret,delayed.emailId,'suppressed'))
+    await noRetry(verify,422)
+    await expire()
     // 집계 저장소가 일시적으로 빠져도 인증과 한도 제어는 그대로 작동한다.
     await db.prepare('ALTER TABLE mail_deliveries RENAME TO unavailable_deliveries').run()
-    mock.user = {}
     const fallback = await send(verify)
     await status(fallback.pin.challengeId, false)
     await confirm(fallback.pin, 200)

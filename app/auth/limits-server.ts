@@ -1,7 +1,7 @@
 import {env} from 'cloudflare:workers'
 import type {MailCapacityState} from '../data'
 import {addressId} from './mail-digest'
-import {deliveryStats} from './delivery-server'
+import {deliveryStats,holdKey} from './delivery-server'
 import type {Kind} from './deliver-mail'
 
 const day=86_400_000, hour=3_600_000
@@ -98,23 +98,26 @@ export async function mailTraffic(ip:string,confirm:boolean){
 }
 
 // Evaluate admission and reserve all slots in the same serialized D1 batch.
-// -1 burst, -2 operator pause, -3 human verification, -4 provider cooldown.
+// -1 burst, -2 operator pause, -3 human verification, -4 provider cooldown,
+// -5 signed permanent failure or suppression on a verified signup request.
 // Pre-upgrade sends count towards signups until the next reset, preserving the reserve.
 export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean,verified:boolean){
- const [pause,cooldown,recipient,burst,total]=await Promise.all([
+ const [pause,cooldown,recipient,burst,total,hold]=await Promise.all([
   pauseKey(),addressId('pilot:'+kind+':'+email),addressId('pilot:daily:'+email),
-  addressId('pilot:burst'),totalKey()
+  addressId('pilot:burst'),totalKey(),holdKey(email)
  ])
  const now=Date.now(),midnight=nextReset(now)
  const reset=kind==='PASSWORD_RESET'
- const args=[pause,cooldown,recipient,total,temporary,burst,now,midnight,manual,resets,+reset,+(verified||!shieldReady())]
+ const args=[pause,cooldown,recipient,total,temporary,burst,now,midnight,manual,resets,+reset,+(verified||!shieldReady()),hold]
  const decision=`WITH counters AS (SELECT
    COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?4),0) AS used,
    COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?5),${free}) AS ceiling,
    COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?10),0) AS recovery,
+   EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket=?13 AND expires>?7) AS held,
    COALESCE((SELECT hits FROM auth_mail_quota WHERE bucket=?3),0) AS attempts)
-  SELECT CASE
+  SELECT held,CASE
    WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?9)=1 THEN -2
+   WHEN held AND ?11=0 THEN -5
    WHEN (SELECT expires FROM auth_mail_quota WHERE bucket=?1)>?7 THEN -4
    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?2)>=1 THEN ?7+60000
    WHEN attempts>=6 OR used>=ceiling OR (?11=0 AND used-recovery>=ceiling*9/10) THEN ?8
@@ -126,19 +129,23 @@ export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean,v
   q(decision,...args),
   q(`WITH gate AS MATERIALIZED (${decision}),
       slots(bucket,expires) AS (VALUES (?2,?7+60000),(?3,?8),(?6,?7+1000),(?4,?8),
-       (?10,?8),(?14,?15),(?16,?7+300000))
+       (?10,?8),(?15,?16),(?17,?7+300000))
     INSERT INTO auth_mail_quota(bucket,hits,expires)
     SELECT bucket,1,expires FROM slots,gate WHERE waitUntil=0
-      AND (?13 OR bucket IN (?2,?3)) AND (?11 OR bucket<>?10)
+      AND ((?14 AND NOT held) OR bucket IN (?2,?3)) AND (?11 OR bucket<>?10)
     ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,...args,+allowed,
     stat(now,'sent'),hourOf(now)+day,'last5:'+Math.floor(now/1000))
  ])
- const {waitUntil,backoff}=gate.results[0] as {waitUntil:number;backoff:number}
+ const {waitUntil,backoff,held}=gate.results[0] as {waitUntil:number;backoff:number;held:number}
+ if(waitUntil===-5)return {reason:'address'} as const
  if(waitUntil===-2)return {reason:'pause'} as const
  if(waitUntil===-3)return {reason:'proof'} as const
  if(waitUntil===-1)return {reason:'burst',retryAfter:2} as const
  if(waitUntil===-4)return {reason:'provider',retryAfter:Math.max(1,Math.ceil((backoff-now)/1000))} as const
  if(waitUntil>0)return {reason:waitUntil===midnight?'quota':'rate',retryAfter:Math.max(1,Math.ceil((waitUntil-now)/1000))} as const
- if(reserved.meta.changes!==(allowed?6+Number(reset):2))throw Error('Incomplete mail reservation')
+ // Keep the same address limits and dummy response for held and unknown
+ // password resets. Neither may use the provider or consume a send slot.
+ if(reserved.meta.changes!==(allowed&&!held?6+Number(reset):2))throw Error('Incomplete mail reservation')
+ if(held)return {reason:'address'} as const
  return null
 }

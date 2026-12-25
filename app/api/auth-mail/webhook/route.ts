@@ -18,6 +18,6 @@ export async function POST(request:Request){
  if(state===null)return reply(200)
  const id=event.data?.email_id
  if(typeof id!=='string'||!/^[\w-]{1,128}$/.test(id))return reply(400)
- try{await acceptEvent(id,state)}catch{return reply(503)}
+ try{await acceptEvent(id,state,event.data.to)}catch{return reply(503)}
  return reply(200)
 }

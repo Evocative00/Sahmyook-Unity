@@ -4,7 +4,7 @@ import type {PilotRequest} from './mail-request'
 // Status is advisory. Never check password resets, including the dummy challenges
 // returned for unknown accounts. Keep all credentials and addresses off this route.
 export function watchMailDelivery(pilot:MailState['pilot'],type:PilotRequest['requestType'],
-  challengeId:string,expires:number,onFailure:()=>void){
+  challengeId:string,expires:number,onFailure:(blocked:boolean)=>void){
  if(pilot!=='school'||type!=='VERIFY_EMAIL'||!challengeId)return
  const start=Date.now(),deadline=Math.min(start+300_000,expires)
  const checks=[4,12,25,40,55,95,155,215,275]
@@ -20,17 +20,17 @@ export function watchMailDelivery(pilot:MailState['pilot'],type:PilotRequest['re
   const controller=new AbortController()
   inflight=controller
   const timeout=setTimeout(()=>controller.abort(),5000)
-  let failed=false
+  let failure:{failed?:unknown;blocked?:unknown}|null=null
   try{
    const response=await fetch('/api/auth-mail/status',{
     method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'same-origin',cache:'no-store',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({challengeId}),signal:controller.signal
    })
-   if(response.ok)failed=(await response.json() as {failed?:unknown}|null)?.failed===true
+   if(response.ok)failure=await response.json()
   }catch{/* The number and link options remain available without delivery status. */}
   finally{clearTimeout(timeout)}
   if(!live||Date.now()>=deadline)return
-  if(failed&&!controller.signal.aborted)onFailure()
+  if(failure?.failed===true&&!controller.signal.aborted)onFailure(failure.blocked===true)
   else schedule()
  }
  schedule()
