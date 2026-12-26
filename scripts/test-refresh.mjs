@@ -1,10 +1,70 @@
 import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {donorSummaryQuery,fundingSummary} from '../app/funding-summary.ts'
 import {publicFundingCache} from '../app/public-funding.ts'
 import {supportContact} from '../app/support-contact.ts'
 import test from 'node:test'
 import {hasLiveActivity,isPublicSummaryPage,readScope,refreshDelay,refreshGate} from '../app/refresh-policy.ts'
 
 const idle={page:'home',operator:false,active:false,notifications:false,hidden:false,loading:false}
+
+test('개인 후원 기록은 같은 학생의 왕복을 한 명으로 세며 다른 후원자와 수령 전 금액은 제외한다',t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ db.exec(`
+  CREATE TABLE requests (id TEXT,student TEXT,donor TEXT,state TEXT,amount INTEGER);
+  CREATE TABLE parts (parent TEXT,donor TEXT,state TEXT,amount INTEGER);
+  CREATE TABLE match_events (donor TEXT,kind TEXT);
+  INSERT INTO match_events VALUES ('a','matched'),('a','expired'),('b','matched');
+  INSERT INTO requests VALUES ('1','student1','a','done',1000),('2','student1',NULL,'done',3000),
+   ('3','student2',NULL,'done',4000),('4','student3',NULL,'ready',5000);
+  INSERT INTO parts VALUES ('2','a','done',2000),('2','b','done',1000),
+   ('3','a','done',4000),('4','a','sent',3000),('4','a','unconfirmed',2000);
+ `)
+ const read=key=>({...db.prepare(donorSummaryQuery).get(key,key,key)})
+ assert.deepEqual(read('a'),{version:1,confirmed:7000,students:2})
+ assert.deepEqual(read('b'),{version:1,confirmed:1000,students:1})
+ assert.deepEqual(read('c'),{version:0,confirmed:0,students:0})
+})
+
+test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·수령·연결·추가 필요액을 구분한다',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const read=()=>fundingSummary({prepare:query=>({all:()=>({results:db.prepare(query).all()})})})
+ db.exec(`
+  CREATE TABLE requests (id TEXT,student TEXT,state TEXT,amount INTEGER,received INTEGER,settlement TEXT DEFAULT NULL);
+  CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER);
+  CREATE TABLE student_mail (student TEXT,account TEXT,school INTEGER,code TEXT);
+  CREATE TABLE enrollments (student TEXT,kind TEXT,state TEXT,hint TEXT);
+  CREATE TABLE taxi_settlements (id TEXT,leader TEXT,confirmed INTEGER);
+  CREATE TABLE taxi_passengers (student TEXT,settlement TEXT);
+  INSERT INTO student_mail VALUES ('student-a','account',1,'mail');
+  INSERT INTO enrollments VALUES ('student-a','student','approved','suwings-auto');
+  INSERT INTO requests(id,student,state,amount,received) VALUES
+    ('1','archived:1','done',10000,0),('2','other','pending',777,0),
+    ('3','other','rejected',777,0),('4','other','cancelled',777,0);
+ `)
+ const baseline=await read()
+ assert.deepEqual(baseline.fundingImpact,{approved:0,confirmed:0,reserved:0,needed:0,applicants:0,supported:0,waiting:0})
+ assert.equal(baseline.stats.total,10000)
+ db.exec(`
+  INSERT INTO requests(id,student,state,amount,received) VALUES
+   ('5','student-a','done',3000,0),('6','student-a','ready',5000,1000),
+   ('7','student-b','done',1000,0),('8','student-b','done',2000,0);
+  INSERT INTO parts VALUES ('6','done',1000),('6','sent',1500);
+ `)
+ const mixed=await read()
+ assert.deepEqual(mixed.fundingImpact,{approved:11000,confirmed:7000,reserved:1500,needed:2500,applicants:2,supported:1,waiting:1})
+ assert.doesNotMatch(JSON.stringify(mixed),/student-|archived:|account|mail/)
+ db.exec("UPDATE parts SET state='hold' WHERE state='sent'")
+ assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0})
+ db.exec("UPDATE parts SET state='unconfirmed' WHERE state='hold'")
+ assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,reserved:0})
+ db.exec("UPDATE enrollments SET state='rejected'")
+ assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0,reserved:0})
+ db.exec("UPDATE requests SET state='partial' WHERE id='6'; DELETE FROM parts WHERE state='unconfirmed'")
+ assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0,reserved:0})
+})
 
 test('가입·로그인·안내 간 조회만 공유하고, 홈·신청 전환 때 이전 응답을 버린다',async()=>{
  for(const next of ['home','apply','give','me','taxi','funding']){

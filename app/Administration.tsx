@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {EventSettings} from './EventSettings'
+import {CampusSettings} from './CampusSettings'
 import {kakaoCheck} from './kakao-claim'
 import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
@@ -153,7 +154,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {tab==='disputes'&&<DisputeDesk key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  {tab==='settle'&&<Settlement key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  <div className="op-narrow">
- {tab==='settings'&&<EventSettings key={d.config.rev} data={d} run={run}/>}
+ {tab==='settings'&&<><EventSettings key={d.config.rev} data={d} run={run}/>{d.proofStorage?.r2&&<CampusSettings/>}</>}
  {tab==='mail'&&<div className="stack"><MailManager data={d} run={run}/>{exceptions>0&&<EnrollmentReview data={d} run={run}/>}</div>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
  {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={choose}/>

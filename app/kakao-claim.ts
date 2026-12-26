@@ -24,7 +24,8 @@ function normalizedTrip(value:unknown):KakaoTrip|null{
  const origin=endpoint(value.origin),destination=endpoint(value.destination)
  if(!origin||!destination||typeof date!=='string'||typeof start!=='string'||typeof end!=='string'||
   typeof amount!=='number'||typeof confirmed!=='boolean')return null
- return {date,start,end,amount,confirmed,origin,destination}
+ return {date,start,end,amount,confirmed,origin,destination,
+  ...(value.paymentTimeMismatch===true?{paymentTimeMismatch:true as const}:{})}
 }
 
 // The browser may display these checks. Only the server chooses the comparison date and claimed amount.

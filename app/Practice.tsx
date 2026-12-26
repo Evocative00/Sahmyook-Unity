@@ -5,6 +5,7 @@ import {ArrowLeft,ArrowRight,CheckCircle2,ClipboardCheck,GraduationCap,HandHeart
 import {Application} from './Application'
 import {KakaoPractice} from './KakaoPractice'
 import {DonateForm} from './DonateForm'
+import {FundingBoard,MyFunding} from './FundingBoard'
 import {Card,type Run} from './Ride'
 import {Review} from './Administration'
 import {Entry} from './Settlement'
@@ -92,6 +93,7 @@ function RoleView({view,run}:{view:Snapshot;run:Run}){
       {student&&newClaim(data)&&<Application data={data} run={run} draft={draft} save={save}
         practiceReceipt={()=>sampleReceipt(data.config.date)}/>}
       {canGive&&<DonateForm data={data} run={run} practiceLimit={remaining}/>}
+      {!student&&<MyFunding data={data}/>}
       {!student&&!canGive&&!records.length&&<p className="box">운영자가 영수증을 승인하면 후원을 연결할 수 있어요.</p>}
       {records.map(r=><Card key={r.id+r.rev} r={r} run={run} student={student} approved={data.enrollment.state==='approved'} practice/>)}
     </div>
@@ -219,6 +221,7 @@ export function Practice(){
       {existing&&panel}
       {(view===null||view.role==='student')&&<KakaoPractice key={round+'-'+existing} data={view?.data} existing={existing} run={run}/>}
       {!existing&&panel}
+      {view&&<FundingBoard data={view.data} practice/>}
     </fieldset>}
   </main>
 }

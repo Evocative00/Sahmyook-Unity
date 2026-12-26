@@ -91,6 +91,13 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  const [queuedUntil,setQueuedUntil]=useState(0)
  const queueSeconds=useRemaining(queuedUntil)
  const pending=useRef<AbortController|null>(null)
+ function cancelQueue(){
+  // The button may still be visible for part of a second after a timer fires.
+  // Never label an in-flight send as cancelled.
+  if(!pending.current||Date.now()>=queuedUntil)return
+  pending.current.abort()
+  say('자동 재요청을 취소했어요. 이 화면에서 다시 요청하거나 Firebase 링크를 선택할 수 있어요.')
+ }
  const guard=useMailGuard()
  useEffect(()=>()=>pending.current?.abort(),[])
  useEffect(()=>{if(mode==='signup'&&!open)pending.current?.abort()},[mode,open])
@@ -153,6 +160,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     if(signal.aborted)throw e
     if(e instanceof MailNotSentError){
      if(e.status===422){markBlocked();return}
+     if(e.retryBurst)pause(e.retryAt)
      throw e
     }
     // An upstream rejection can arrive after the old code was retired.
@@ -329,15 +337,20 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    </div>
   </form>
   {mode==='signup'&&<div className="join-row"><span>이미 가입하셨나요?</span><a className="btn soft" href="#login">로그인</a></div>}</>}
-  {busy&&!guard.panel&&<p role="status">{queueSeconds
-   ?'인증번호 요청이 몰리고 있어요. 이 화면에서 기다리면 '+queueSeconds+'초 후 자동으로 다시 요청해요.'
-   :queuedUntil?'인증번호를 다시 요청하고 있어요…':'처리 중입니다…'}</p>}
-  {error&&<p role="alert" className="error">{error}</p>}{mode!=='reset'&&message&&<p role="status" className="success">{message}</p>}
+  {busy&&!guard.panel&&!queueSeconds&&<p role="status">{queuedUntil?'인증번호를 다시 요청하고 있어요…':'처리 중입니다…'}</p>}
+  {error&&<p role="alert" className="error">{error}</p>}{(mode!=='reset'||challenge)&&message&&<p role="status" className="success">{message}</p>}
   {!useCode&&!challenge&&!resetCode&&<details><summary>이메일 인증이나 비밀번호 재설정 링크가 안 열리나요?</summary>
    <p>직접 요청한 최신 메일의 링크를 길게 누르거나 우클릭해 주소를 복사하세요. <a href="/auth/email" target="_blank" rel="noreferrer">삼육동행 메일 링크 확인 화면</a>에 붙여넣으면 기존 Firebase 링크도 확인할 수 있어요.</p>
    <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
   </details>}
  </fieldset>
+ {busy&&!guard.panel&&queueSeconds>0&&<div className="stack">
+  <p role="status">인증번호 요청이 몰려 잠시 기다리고 있어요. 이 화면을 열어 두면 자동으로 다시 요청해요.</p>
+  <div className="row">
+   <strong role="timer">다음 요청까지 {waitLabel(queueSeconds)}</strong>
+   <button className="link" type="button" onClick={cancelQueue}>대기 취소</button>
+  </div>
+ </div>}
  {guard.panel}</>
 }
 function GuestEntry(){

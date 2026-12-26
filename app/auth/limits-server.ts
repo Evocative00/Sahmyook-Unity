@@ -28,10 +28,11 @@ export async function capacityState():Promise<MailCapacityState>{
  const now=Date.now()
  const [total,pause]=await Promise.all([totalKey(),pauseKey()])
  // The operator's delivery report can be unavailable independently of quota controls.
- const [[rows,window],delivery]=await Promise.all([
+ const [[rows,window,waiting],delivery]=await Promise.all([
   env.DB!.batch<Record<string,unknown>>([
    q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*') AND expires>?",
-     temporary,total,pause,manual,resets,now),q(recentSql('?'),now)
+     temporary,total,pause,manual,resets,now),q(recentSql('?'),now),
+   q("SELECT COUNT(*) AS queued FROM auth_mail_quota WHERE bucket GLOB 'mail-wait:*' AND expires>?",now)
   ]),
   deliveryStats().catch(()=>null)
  ])
@@ -51,7 +52,7 @@ export async function capacityState():Promise<MailCapacityState>{
   used,limit,until:byName.get(temporary)?.expires??0,pausedUntil:byName.get(pause)?.expires??0,resetAt:nextReset(now),
   manualPaused:pauseRevision%2===1,pauseRevision,turnstile:shieldReady(),
   signupUsed:Math.max(0,used-count(resets)),signupLimit:Math.floor(limit*9/10),
-  recent:Number(window.results[0].recent),hours,blocked,delivery
+  recent:Number(window.results[0].recent),queued:Number(waiting.results[0].queued),hours,blocked,delivery
  }
 }
 
@@ -97,6 +98,25 @@ export async function mailTraffic(ip:string,confirm:boolean){
    paused:Number(control.results[0]?.hits)%2===1}
 }
 
+// Only a school signup that already passed Firebase lookup gets a retry time.
+// No address, token, code or email is stored. An abandoned tab cannot send.
+// The serialized tail spaces retries below the 6/s cap. Two tabs for the same
+// address share one slot, and full queues fall back to the short client backoff.
+async function scheduleRetry(cooldown:string){
+ const now=Date.now(),key='mail-wait:'+cooldown
+ const [,,slot]=await env.DB!.batch<{expires:number}>([
+  q(`WITH next AS (SELECT MAX(?2,COALESCE((SELECT expires+210 FROM auth_mail_quota WHERE bucket='mail-wait-tail'),0)) AS at)
+     INSERT OR IGNORE INTO auth_mail_quota(bucket,hits,expires)
+     SELECT ?1,1,at FROM next WHERE at<=?3 AND NOT EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket=?4)`,
+     key,now+2000,now+110_000,cooldown),
+  q(`INSERT INTO auth_mail_quota(bucket,hits,expires)
+     SELECT 'mail-wait-tail',1,expires FROM auth_mail_quota WHERE bucket=?
+     ON CONFLICT(bucket) DO UPDATE SET expires=excluded.expires WHERE expires<excluded.expires`,key),
+  q('SELECT expires FROM auth_mail_quota WHERE bucket=?',key)
+ ])
+ return slot.results.length?Math.max(2000,slot.results[0].expires-Date.now()):undefined
+}
+
 // Evaluate admission and reserve all slots in the same serialized D1 batch.
 // -1 burst, -2 operator pause, -3 human verification, -4 provider cooldown,
 // -5 signed permanent failure or suppression on a verified signup request.
@@ -121,7 +141,8 @@ export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean,v
    WHEN (SELECT expires FROM auth_mail_quota WHERE bucket=?1)>?7 THEN -4
    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?2)>=1 THEN ?7+60000
    WHEN attempts>=6 OR used>=ceiling OR (?11=0 AND used-recovery>=ceiling*9/10) THEN ?8
-   WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?6)>=6 THEN -1
+   WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?6)>=6
+     OR (?11=0 AND EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket='mail-wait:'||?2)) THEN -1
    WHEN ?12=0 AND (attempts>=2 OR (${recentSql('?7')})>=100) THEN -3
    ELSE 0 END AS waitUntil, (SELECT expires FROM auth_mail_quota WHERE bucket=?1) AS backoff FROM counters`
  const [,gate,reserved]=await env.DB!.batch([
@@ -140,7 +161,7 @@ export async function reserveSchoolMail(kind:Kind,email:string,allowed:boolean,v
  if(waitUntil===-5)return {reason:'address'} as const
  if(waitUntil===-2)return {reason:'pause'} as const
  if(waitUntil===-3)return {reason:'proof'} as const
- if(waitUntil===-1)return {reason:'burst',retryAfter:2} as const
+ if(waitUntil===-1)return {reason:'burst',retryAfter:2,queueMs:reset?undefined:await scheduleRetry(cooldown).catch(()=>undefined)} as const
  if(waitUntil===-4)return {reason:'provider',retryAfter:Math.max(1,Math.ceil((backoff-now)/1000))} as const
  if(waitUntil>0)return {reason:waitUntil===midnight?'quota':'rate',retryAfter:Math.max(1,Math.ceil((waitUntil-now)/1000))} as const
  // Keep the same address limits and dummy response for held and unknown

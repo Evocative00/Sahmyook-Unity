@@ -5,11 +5,13 @@ export class MailRequestError extends Error {
  readonly status:number
  readonly retryAt:number
  readonly retryBurst:boolean
- constructor(message:string,status:number,retryAt=0,retryBurst=false){
+ readonly queueMs:number
+ constructor(message:string,status:number,retryAt=0,retryBurst=false,queueMs=0){
   super(message)
   this.status=status
   this.retryAt=retryAt
   this.retryBurst=retryBurst
+  this.queueMs=queueMs
  }
 }
 
@@ -17,7 +19,7 @@ export class MailRequestError extends Error {
 export class MailNotSentError extends MailRequestError {}
 type VerifyVisitor=(siteKey:string,signal:AbortSignal)=>Promise<string>
 type Gate={signal:AbortSignal;verify?:VerifyVisitor}
-type MailReply={ok?:boolean;retryBurst?:boolean;challengeId?:string;oobCode?:string;expiresAt?:number;paused?:boolean;siteKey?:string;guardUnavailable?:boolean}
+type MailReply={ok?:boolean;retryBurst?:boolean;queueMs?:number;challengeId?:string;oobCode?:string;expiresAt?:number;paused?:boolean;siteKey?:string;guardUnavailable?:boolean}
 async function postMail(fields:object,confirm:boolean,signal?:AbortSignal){
  signal?.throwIfAborted()
  const timeout=AbortSignal.timeout(50000)
@@ -60,7 +62,12 @@ export async function requestPilot(request:PilotRequest,answer?:{challengeId:str
   const message=answer?'번호 확인 요청이 많아요. 잠시 후 다시 입력해 주세요.':
    retryBurst?'인증번호 요청이 계속 몰리고 있어요. 잠시 후 다시 요청하거나 ‘Firebase 링크’를 선택해 주세요.':
    '인증번호 발송이 제한됐어요. 표시된 시간이 지나면 다시 요청하거나 지금 ‘Firebase 링크’를 선택해 주세요.'
-  throw new MailRequestError(message,status,retryAt,retryBurst)
+  if(retryBurst){
+   const ms=result?.queueMs
+   const queueMs=request.requestType==='VERIFY_EMAIL'&&typeof ms==='number'&&Number.isSafeInteger(ms)&&ms>=2000&&ms<=110_000?ms:0
+   throw new MailNotSentError(message,status,retryAt,true,queueMs)
+  }
+  throw new MailRequestError(message,status,retryAt)
  }
  if(answer&&status===400)throw new MailRequestError('인증번호가 틀렸거나 만료됐어요. 최근에 받은 번호를 확인하거나 새 번호를 받아 주세요.',status)
  if(status===401||status===403)throw new MailRequestError('인증을 계속할 수 없어요. 다시 로그인하거나 Firebase 링크를 이용해 주세요.',status)
@@ -90,7 +97,8 @@ function waitForRetry(ms:number,signal:AbortSignal){
 // Only the number request is repeated. Sign-up, code confirmation, and
 // user-selected Firebase delivery never enter the loop.
 export async function requestSchoolCode(request:PilotRequest,signal:AbortSignal,onWait:(until:number)=>void,verify?:VerifyVisitor){
- const deadline=Date.now()+45_000
+ const start=Date.now()
+ let deadline=start+45_000
  for(let attempt=0; ;attempt++){
   signal.throwIfAborted()
   try{
@@ -98,13 +106,17 @@ export async function requestSchoolCode(request:PilotRequest,signal:AbortSignal,
   }catch(error){
    if(!(error instanceof MailRequestError&&error.retryBurst)||attempt>=3)throw error
    signal.throwIfAborted()
-   // Honor Retry-After and spread out clients that arrived at the same time.
-   const until=error.retryAt+Math.floor(Math.random()*4000*2**attempt)
+   // A server slot allows a longer wait with just one retry. Keep short
+   // exponential backoff for resets, old servers and a saturated queue.
+   if(error.queueMs)deadline=start+120_000
+   const until=error.queueMs
+    ?Date.now()+error.queueMs+Math.floor(Math.random()*80)
+    :error.retryAt+Math.floor(Math.random()*4000*2**attempt)
    if(until>deadline)throw error
    onWait(until)
    await waitForRetry(Math.max(0,until-Date.now()),signal)
    // A suspended tab may wake up much later. Don't issue a stale request.
-   if(Date.now()>deadline)throw error
+   if(Date.now()>Math.min(deadline,until+15_000))throw error
   }
  }
 }

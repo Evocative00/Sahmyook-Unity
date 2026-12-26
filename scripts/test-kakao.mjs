@@ -3,6 +3,7 @@ import test from 'node:test'
 import {conflictingPayment,matchesField,readDate,readTimes,payment} from '../app/kakao-parse.ts'
 import {evaluateKakao,practiceMark,tripKey} from '../app/kakao-rules.ts'
 import {classifyCampus} from '../app/kakao-campus.ts'
+import {wonWidth} from '../app/kakao-layout.ts'
 
 const day='2026-12-20'
 const outside=classifyCampus('석계역')
@@ -68,6 +69,22 @@ test('날짜와 시간은 실제 달력과 24시간 표기만 허용한다',()=>
   assert.deepEqual(readTimes('23:58 – 0:12'),{start:'23:58',end:'00:12'})
   assert.equal(readTimes('16:05 - 24:07'),null)
 })
+test('원 글자의 실제 너비와 마지막 숫자 사이의 여백을 우선한다',()=>{
+  for(const [height,unit] of [[12,10],[12,13],[31,24],[38,42]]){
+    const ink=new Uint8Array(100).fill(1)
+    ink[99-unit]=0
+    assert.equal(wonWidth(ink,height),unit+1)
+  }
+  assert.equal(wonWidth(new Uint8Array(100).fill(1),30),29)
+})
+test('상충하는 결제 표시가 있으면 숫자만 두 번 일치해도 확정하지 않는다',()=>{
+  const digits=[read('5300'),read('5,300')]
+  for(const line of ['환불 5,300원','-5,300원','5,300원 1,200원','−5,300원','Payment not completed'])
+    assert.equal(payment([read('5,300원'),read(line)],digits).confirmed,false,line)
+  assert.equal(payment([read('1,000.000원')],[read('1000000'),read('1000000')]).amount,0)
+  assert.equal(payment([read('5,300원')],[read('5300'),read(''),read('5300')]).confirmed,true)
+  assert.equal(payment([read('5,300원')],[read('5300'),read('5306'),read('5300')]).confirmed,false)
+})
 test('학교 쪽만 방향별로 판단하고 행사일, 금액과 시간을 대조한다',()=>{
   const state=(over={},dir='inbound',date=day)=>evaluateKakao({...trip,...over},dir,date).state
   assert.equal(state(),'pass')
@@ -76,6 +93,7 @@ test('학교 쪽만 방향별로 판단하고 행사일, 금액과 시간을 대
   assert.equal(state({destination:near}),'review')
   assert.equal(state({origin:campus}),'review')
   assert.equal(state({confirmed:false}),'review')
+  assert.equal(state({paymentTimeMismatch:true}),'review')
   assert.equal(state({destination:outside}),'block')
   assert.equal(state({destination:{state:'unknown'}}),'block')
   for(const override of [{date:'2026-12-21'},{start:'25:12'},{end:''},{amount:0},{amount:Infinity}]){

@@ -30,6 +30,7 @@ export type MailDeliveryState={
  last24h:{delivered:number;bounced:number;reasons:Array<{label:string;count:number}>}
 }
 export type MailCapacityState={
+ queued?:number
  used:number;limit:number;until:number;pausedUntil:number;resetAt:number
  manualPaused:boolean;pauseRevision:number;signupUsed:number;signupLimit:number;recent:number;turnstile:boolean
  blocked:{rate:number;bot:number;quota:number;pause:number;burst:number}
@@ -58,11 +59,19 @@ export type Phase=keyof typeof phases
 export type RideNotice={id:string;ref:string;kind:'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder'|'unconfirmed'|'reopened';role:'student'|'donor';amount:number;at:number;read:boolean}
 export type FundingRange={range:'under5'|'5to10'|'10to20'|'over20';count:number;amount:number}
 export type FundingSummary={waiting:FundingRange[];progress:FundingRange[];done:FundingRange[]}
+export type FundingImpact={
+ approved:number;confirmed:number;reserved:number;needed:number
+ applicants:number;supported:number;waiting:number
+}
 export type ProofStorage={
  r2:boolean;d1Bytes:number;d1Limit:number;d1Count:number
  reviewPending:number;retryPending:number
 }
-export type Dashboard={proofStorage?:ProofStorage;matchVersion?:number;paymentReady?:boolean;disputes?:Dispute[];reconciliationLog?:ReconciliationEvent[];fundingBoard?:FundingSummary;inbox:RideNotice[];serverNow:number;matchOps?:{expired:number};config:Config; admin:boolean; stats:{waiting:number; total:number; done:number;progress:number}; mine:RecordView[]; giving:RecordView[]; queue:RecordView[]; tickets:string[];taxi:TaxiState;mail:MailState;enrollment:EnrollmentState;alerts?:boolean}
+export type Dashboard={health?:import('./health').Health;
+ myImpact?:{confirmed:number;students:number}
+ fundingImpact?:FundingImpact
+ proofStorage?:ProofStorage;matchVersion?:number;paymentReady?:boolean;disputes?:Dispute[];reconciliationLog?:ReconciliationEvent[];fundingBoard?:FundingSummary;inbox:RideNotice[];serverNow:number;matchOps?:{expired:number};config:Config; admin:boolean; stats:{waiting:number; total:number; done:number;progress:number}; mine:RecordView[]; giving:RecordView[]; queue:RecordView[]; tickets:string[];taxi:TaxiState;mail:MailState;enrollment:EnrollmentState;alerts?:boolean
+}
 export const empty:Dashboard={inbox:[],serverNow:0,config:defaults,admin:false,stats:{waiting:0,total:0,done:0,progress:0},mine:[],giving:[],queue:[],tickets:[],taxi:{slots:[],verified:false,current:null,groups:[]},mail:{open:false,verified:false},enrollment:{state:'none'}}
 // Signed-in alumni may sponsor, but student aid and shared taxis stay closed to them.
 export const alumniAccount=(d:Pick<Dashboard,'mail'|'enrollment'>)=>d.mail.verified&&(d.mail.school===false||d.enrollment.state==='alumni')

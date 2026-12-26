@@ -169,6 +169,9 @@ async function drill() {
   const ready = await get()
   assert.equal(ready.stats.waiting, students.length)
   assert.equal(sum(ready.fundingBoard.waiting), total)
+  assert.deepEqual(ready.fundingImpact, {
+    approved: total, confirmed: 0, reserved: 0, needed: total, applicants: students.length, supported: 0, waiting: students.length,
+  })
 
   // Per 50 students, 40 x 4,000 + 10 x (5,000 + 3,000) leaves exactly 60 shares.
   const offer = { consent: true, split: true, max: 5000, sender: '모의후원', configRev: rev }
@@ -186,6 +189,7 @@ async function drill() {
   const active = await get(owner)
   assert.deepEqual(active.stats, progress)
   assert.equal(sum(active.fundingBoard.progress), total)
+  assert.deepEqual(active.fundingImpact, { ...ready.fundingImpact, needed: 0, reserved: total, waiting: 0 })
   const parts = active.queue.flatMap(row => {
     assert.equal(row.remaining, 0)
     assert.equal(sum(row.parts), row.amount)
@@ -203,6 +207,7 @@ async function drill() {
   await phase('대시보드 새로고침', dashboard, scale === 1 ? 16 : 32, async actor => {
     const view = await get(actor)
     assert.deepEqual(view.stats, progress)
+    assert.deepEqual(view.fundingImpact, active.fundingImpact)
     assert.equal(view.admin, actor === owner)
     assert.equal(view.queue.length, actor === owner ? students.length : 0)
     if (actor !== owner) assert.equal(view.reconciliationLog, undefined)
@@ -236,6 +241,7 @@ async function drill() {
   const settled = await get(owner)
   const done = { waiting: 0, progress: 0, done: students.length, total }
   assert.deepEqual(settled.stats, done)
+  assert.deepEqual(settled.fundingImpact, { ...active.fundingImpact, confirmed: total, reserved: 0, supported: students.length })
   assert.equal(settled.queue.length, students.length)
   for (const row of settled.queue) {
     assert.equal(row.state, 'done')
@@ -259,6 +265,7 @@ async function drill() {
   assert.equal(sum(final.reconciliationLog), total)
   const summary = await get()
   assert.deepEqual(summary.stats, done)
+  assert.equal(summary.fundingImpact, undefined)
   assert.equal(sum(summary.fundingBoard.done), total)
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM parts WHERE payment IS NOT NULL').first('n'), 0)
   assert.equal(external, 0)

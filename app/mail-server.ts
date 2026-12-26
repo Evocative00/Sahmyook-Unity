@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers'
+import {noteSuccess} from './health-server'
 import type {MailState} from './data'
 import {pilotAddresses} from './auth/deliver-mail'
 import {mailCredential} from './auth/google-mail'
@@ -196,6 +197,7 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   if(!cfg.enabled)return response('회원가입이 닫혀 있어 이전에 가입을 마친 회원만 로그인할 수 있습니다.',403)
   return response('기존에 인증한 계정 정보와 일치하지 않습니다. 운영자에게 문의해 주세요.',409)
  }
+ if(results[2].meta.changes)noteSuccess('signup',now)
  return Response.json({ok:true,session,expiresAt,masked:email.slice(0,1)+'***'+email.slice(email.indexOf('@'))},{headers:{'Cache-Control':'private, no-store'}})
 }
 // D1 serializes concurrent reservations. Expired rows are reclaimed on the next request.

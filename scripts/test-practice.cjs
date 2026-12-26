@@ -171,6 +171,8 @@ async function exercise(mode) {
     const baseline = await json('/api', owner)
     assert.equal(baseline.config.accepting + baseline.config.funding, 0)
     assert.equal(baseline.stats.total, 7200)
+    const emptyImpact = { approved: 0, confirmed: 0, reserved: 0, needed: 0, applicants: 0, supported: 0, waiting: 0 }
+    assert.deepEqual(baseline.fundingImpact, emptyImpact)
     assert.equal(baseline.queue[0].id, live.id)
     await denied(student, liveStudent)
     await denied(admin, liveStudent, start)
@@ -184,6 +186,9 @@ async function exercise(mode) {
         assert.deepEqual(view.fundingBoard, baseline.fundingBoard)
       }
       assert.deepEqual(operator.queue, baseline.queue)
+      assert.deepEqual(operator.fundingImpact, emptyImpact)
+      assert.equal(publicView.fundingImpact, undefined)
+      assert.equal(member.fundingImpact, undefined)
       assert.deepEqual(operator.enrollment, baseline.enrollment)
       assert.deepEqual(operator.reconciliationLog, [])
       assert.equal(operator.mail.manager.total, 1)
@@ -241,6 +246,8 @@ async function exercise(mode) {
     await practice(admin, approve)
     await denied(admin + proof, session, undefined, [404])
     assert.equal((await practice(donor)).stats.waiting, 1)
+    const approvedImpact = { ...emptyImpact, approved: 3500, needed: 3500, applicants: 1, waiting: 1 }
+    assert.deepEqual((await practice(donor)).fundingImpact, approvedImpact)
     const gift = { action: 'match', max: 3500, sender: '연습후원자', split: false, consent: true, configRev: guest.config.rev }
     await blocked(student, gift)
     const [match] = await Promise.all([practice(donor, gift), regular()])
@@ -269,6 +276,7 @@ async function exercise(mode) {
     await practice(donor, { action: 'send', ...ref(authorized) })
     const sent = await share()
     assert.equal(sent.state, 'sent')
+    assert.deepEqual((await practice(student)).fundingImpact, { ...approvedImpact, reserved: 3500, needed: 0, waiting: 0 })
     assert.equal((await practice(admin)).stats.total, 0)
     assert.equal(await sandbox.prepare('SELECT payment FROM parts WHERE id=?').bind(sent.id).first('payment'), null)
     await blocked(donor, { action: 'reveal', ...ref(sent) })
@@ -276,6 +284,13 @@ async function exercise(mode) {
     await Promise.all([practice(student, { action: 'receive', ...ref(sent) }), regular()])
     const completed = await practice(admin)
     assert.equal(completed.stats.total, 3500)
+    assert.deepEqual((await practice(donor)).myImpact, { confirmed: 3500, students: 1 })
+    assert.equal(completed.myImpact, undefined)
+    assert.equal((await practice(student)).myImpact, undefined)
+    assert.deepEqual(completed.fundingImpact, { ...approvedImpact, confirmed: 3500, needed: 0, waiting: 0, supported: 1 })
+    for (const headers of [consoleView, session, { 'x-ride-summary': 'public' }]) {
+      assert.equal((await json('/api', headers)).fundingImpact, undefined)
+    }
     const [done] = completed.queue
     assert.equal(done.state, 'done')
     assert.equal(done.received, 3500)

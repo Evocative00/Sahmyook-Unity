@@ -69,6 +69,7 @@ test('서버 설정 행사일·금액과 방향별 학교 위치를 다시 대�
   [{date:'2026-12-29',eventDate:'2026-12-29'},/행사일/],
   [{date:'2026-02-29'},/날짜/],[{start:'24:00'},/시간/],
   [{amount:11900},/신청 금액/],[{confirmed:false},/불확실/],
+  [{paymentTimeMismatch:true},/결제 시각/],
   [{destination:outside,origin:campus},/도착지/],[{origin:campus},/모두 교내/],
   [{destination:{state:'near'}},/학교 인근/],[{destination:{state:'unknown'}},/학교 위치/],
   [{destination:{state:'campus',label:'비공개 주소'}},/판독 불가/],

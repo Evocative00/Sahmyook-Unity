@@ -1,0 +1,28 @@
+.sh-panel h2,.sh-panel .link,.sh-panel li {display:flex;align-items:center;gap:7px}
+.sh-panel h2 svg,.sh-panel .link {color:var(--green)}
+.sh-status {font-size:.88rem;color:#087550;background:#e3f8f1;padding:5px 10px;border-radius:8px}
+.sh-status[data-warn=true],.sh-panel ul {color:#944707;background:#fff3e0}
+.sh-panel ul {display:grid;gap:6px;list-style:none;margin:13px 0 0;padding:12px 14px;border-radius:10px;font-size:.93rem}
+.sh-panel li svg {flex:none}
+.sh-numbers {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:20px 0;gap:14px 8px}
+.sh-numbers dt,.sh-labels {font-size:.88rem;color:var(--muted)}
+.sh-numbers dd {margin:4px 0 0;font-size:1.24rem;font-weight:700}
+.sh-split {border-top:1px solid var(--line);padding-top:16px}
+.sh-choice {padding:3px;border-radius:10px;background:var(--light)}
+.sh-choice button {padding:8px 14px;font-size:.91rem;border-radius:8px;font-weight:600}
+.sh-choice button[aria-pressed=true] {background:white;color:var(--green);box-shadow:0 1px 3px #12203919}
+.sh-graph {display:grid;grid-template-columns:repeat(12,1fr);gap:clamp(4px,1vw,12px);margin:16px 0 4px;height:64px}
+.sh-graph div {display:flex;align-items:end;background:var(--light);border-radius:5px;overflow:hidden}
+.sh-graph i {background:var(--green);border-radius:5px;width:100%}
+.sh-graph div:last-child i {opacity:.6}
+.sh-labels {display:flex;justify-content:space-between}
+.sh-panel details {margin-top:12px;font-size:.91rem}
+.sh-panel summary {cursor:pointer;padding:6px 0;font-weight:600}
+.sh-panel details p {margin:8px 0;line-height:1.55}
+.sh-scroll {overflow-x:auto;margin:8px 0}
+.sh-scroll table {width:100%;border-collapse:collapse;font-size:.87rem}
+.sh-scroll td,.sh-scroll th {padding:6px;white-space:nowrap;text-align:right;border-bottom:1px solid var(--line)}
+.sh-panel .sh-bottom {margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.sh-panel .link {font-size:.94rem;min-height:38px}
+@media(max-width:880px){.sh-numbers {grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:470px){.sh-numbers {grid-template-columns:repeat(2,minmax(0,1fr))}.sh-choice button {padding:8px 10px}}

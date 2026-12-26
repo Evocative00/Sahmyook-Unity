@@ -6,7 +6,7 @@ import {startNumber,consumeNumber,fulfillNumber} from './number-server'
 import {mailTraffic,recordBlock,reserveSchoolMail,shieldReady} from './limits-server'
 import {publicSiteUrl} from '../site.mjs'
 
-function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean;siteKey?:string;paused?:boolean;guardUnavailable?:boolean}={},retryAfter=60){
+function reply(status=200,extra:{challengeId?:string;oobCode?:string;expiresAt?:number;retryBurst?:boolean;queueMs?:number;siteKey?:string;paused?:boolean;guardUnavailable?:boolean}={},retryAfter=60){
  const headers:Record<string,string>={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
   'X-Content-Type-Options':'nosniff'}
  if(status===429)headers['Retry-After']=String(retryAfter)
@@ -42,9 +42,9 @@ async function human(token:string){
  if(result.success!==true||result.hostname!==new URL(publicSiteUrl).hostname||result.action!=='school_mail')return false
  return reserveMailSlot('proof:'+token,1,300_000)
 }
-async function denied(reason:Parameters<typeof recordBlock>[0],after=60,manual=false){
+async function denied(reason:Parameters<typeof recordBlock>[0],after=60,manual=false,queueMs?:number){
  await recordBlock(reason)
- return manual?reply(503,{paused:true}):reply(429,reason==='burst'?{retryBurst:true}:{},after)
+ return manual?reply(503,{paused:true}):reply(429,reason==='burst'?{retryBurst:true,queueMs}:{},after)
 }
 const challenge=()=>reply(428,{siteKey:env.TURNSTILE_SITE_KEY})
 
@@ -123,7 +123,7 @@ async function processPilot(request:Request,confirm:boolean){
    if(gate?.reason==='address')return kind==='VERIFY_EMAIL'?reply(422):reply(200,{challengeId,expiresAt:Date.now()+300000})
    if(gate?.reason==='proof')return challenge()
    if(gate?.reason==='pause')return await denied('pause',60,true)
-   if(gate)return await denied(gate.reason==='provider'?'pause':gate.reason,gate.retryAfter)
+   if(gate)return await denied(gate.reason==='provider'?'pause':gate.reason,gate.retryAfter,false,gate.reason==='burst'?gate.queueMs:undefined)
   }else{
    if(!await reserveMailSlot(kind+':'+email,1,60_000))return reply(429)
    if(!await reserveMailSlot('daily:'+email,6,86_400_000))return reply(429)

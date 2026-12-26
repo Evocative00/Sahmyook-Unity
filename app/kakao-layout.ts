@@ -71,21 +71,41 @@ export async function locateRows(file:File):Promise<Layout>{
   return {paper,rows}
 }
 
+// The width of 원 varies by font and pixel density. A fixed crop can clip the
+// last zero or leave a fragment of 원 that the numeric pass reads as a six.
+// Prefer an actual whitespace gutter near the expected character boundary.
+export function wonWidth(ink:ArrayLike<number>,height:number){
+  const estimate=Math.round(height*.95)
+  for(let d=0;d<=Math.ceil(height*.28);d++){
+    for(const cut of [estimate+d,estimate-d]){
+      const x=ink.length-cut
+      if(x>0&&ink[x]===0)return cut
+    }
+  }
+  return estimate
+}
+
 // Enlarge a single line with quiet margins. Never copy full screenshots into
 // the worker: each field is decoded separately and cannot borrow a nearby fare.
 export function cropLine({paper,rows}:Layout,index:number,side:'left'|'right'|'all',size=44,cutUnit=false){
   const {left,right,top,bottom,gap}=rows[index]
   const height=bottom-top
   const l=side==='right'&&gap?gap:left
-  const r=(side==='left'&&gap?gap:right)-(cutUnit?Math.round(height*.95):0)
+  const r=side==='left'&&gap?gap:right
   const width=Math.max(1,r-l),pad=Math.ceil(size*.42)
   const data=paper.getImageData(l,top,width,height)
+  const ink=cutUnit?new Uint8Array(width):undefined
   let a=width,b=0
   for(let i=0;i<data.data.length;i+=4){
     const v=Math.max(0,Math.min(255,(data.data[i]-95)*1.8))
     data.data[i]=data.data[i+1]=data.data[i+2]=v
-    if(v<175){a=Math.min(a,(i>>2)%width);b=Math.max(b,(i>>2)%width+1)}
+    if(v<175){
+      const x=(i>>2)%width
+      if(ink)ink[x]=1
+      a=Math.min(a,x);b=Math.max(b,x+1)
+    }
   }
+  if(ink)b-=wonWidth(ink.subarray(0,b),height)
   if(a>=b)throw Error(wrongScreen)
   const src=surface(width,height)
   src.putImageData(data,0,0)

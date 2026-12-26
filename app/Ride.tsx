@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState,useCallback,useRef, type ReactNode} from 'react';
 import {LogOut,CarTaxiFront,ChevronRight,Ticket,UserRound,Check,Menu,X,RefreshCw,ShieldCheck,House,Heart,Info,Route,LogIn,GraduationCap} from 'lucide-react';
-import {FundingBoard} from './FundingBoard'
+import {FundingBoard,FundingProgress,MyFunding} from './FundingBoard'
 import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
@@ -103,9 +103,11 @@ function Home({data}:{data:Dashboard}){
  <dl className="event-facts">{[['총회 날짜',formatDate(c.date)],['장소',c.place||'추후 공지'],['1인 지원 한도',c.cap?won(c.cap):'추후 공지']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
  </section>
  <section className="box stats"><div className="row"><h2>교통비 지원 현황</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
+ {data.fundingImpact?<FundingProgress impact={data.fundingImpact}/>:<>
  <div className="fund-figures"><div className="fund-total"><span>전달된 교통비</span><b>{won(t.total)}</b></div>
   <dl className="fund-counts">{[['후원 가능',t.waiting],['연결 진행 중',t.progress],['수령 확인',t.done]].map(([key,n])=><div key={key}><dt>{key}</dt><dd>{n}건</dd></div>)}</dl></div>
  <p className="small">학생이 실제로 받았다고 확인한 금액만 집계해요. 분할 후원 한 건이 여러 상태에 표시될 수 있어요.</p>
+ </>}
  </section>
  <section className="box menu-list"><h2>어떻게 참여하나요?</h2>
  <a className="menu-row" href="#apply"><div><h3>학생으로 신청하기</h3><p>재학 인증 후 오는 길과 귀갓길을 한 번에 또는 따로 신청하세요. 실제 결제한 금액과 개인정보를 가린 영수증이 필요해요.</p></div><ChevronRight aria-hidden="true"/></a>
@@ -251,6 +253,7 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
   </div>
   {!awaitingRecord&&!reason&&<a className="btn main" href="#give"><Heart aria-hidden="true"/>{pending?'다른 학생 후원하기':'다시 후원하기'}</a>}
   {reason&&(pending>0||blocked==='hold')&&<Note>{reason}</Note>}
+  <MyFunding data={d}/>
   {list(d.giving,false)}
  </section>
  if(!signed)return <div className="stack">
@@ -438,7 +441,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   const schedule=()=>{
    window.clearInterval(timer)
    const delay=refreshDelay({page,operator:consolePage,active:participating,notifications,hidden:document.hidden,loading})
-   if(delay)timer=window.setInterval(tick,delay)
+   // Stagger background reads when a group arrives together. Manual refresh is immediate.
+   if(delay)timer=window.setInterval(tick,consolePage?delay:delay+Math.floor(Math.random()*2000))
   }
   const resume=()=>{schedule();if(!document.hidden&&!lock.current)void sync(!consolePage&&isAccessPage(page)?'access':false)}
   schedule()

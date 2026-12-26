@@ -2,7 +2,7 @@ import type {Dashboard,FundingSummary} from './data'
 
 // Only the anonymous amount/count projection is reusable. Keep request-bound
 // promises, Response objects and the rest of the dashboard out of shared state.
-type Totals={stats:Dashboard['stats'];fundingBoard:FundingSummary}
+type Totals={stats:Dashboard['stats'];fundingBoard:FundingSummary;fundingImpact?:Dashboard['fundingImpact']}
 export function publicFundingCache(now=Date.now){
  let value:{at:number;data:Totals}|undefined
  let generation=0
@@ -11,8 +11,8 @@ export function publicFundingCache(now=Date.now){
   async read(load:()=>Promise<Totals>){
    const at=now(),version=generation
    if(value&&at>=value.at&&at-value.at<10_000)return value.data
-   const {stats,fundingBoard}=await load()
-   const data={stats,fundingBoard}
+   const {stats,fundingBoard,fundingImpact}=await load()
+   const data={stats,fundingBoard,...(fundingImpact?{fundingImpact}:{})}
    // A slow query finishing after a mutation must not warm the cache.
    if(version===generation&&(!value||value.at<at))value={at,data}
    return data

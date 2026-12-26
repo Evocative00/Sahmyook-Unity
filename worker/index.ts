@@ -51,6 +51,10 @@ async function standaloneRoute(request:Request,env:Cloudflare.Env,pages:Pages){
 // headers from the internet. Only enable the production path behind Sites.
 export default {
   async scheduled(controller:ScheduledController){
+    if(controller.cron==='*/5 * * * *'){
+      const {checkOperations}=await import('../app/api/handlers')
+      return checkOperations(Date.now())
+    }
     if(controller.cron!=='17 * * * *')return
     await pruneDeliveryHistory(controller.scheduledTime).catch(()=>{})
     try{await maintainProofs(controller.scheduledTime)}

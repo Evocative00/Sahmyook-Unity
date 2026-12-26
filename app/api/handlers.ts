@@ -3,6 +3,7 @@ import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
 import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
+import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
@@ -14,7 +15,7 @@ import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
-import {fundingSummary} from '../funding-summary'
+import {donorSummaryQuery,fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
 import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
 import {supportContact} from '../support-contact'
@@ -22,6 +23,7 @@ import {phases,defaults, type Config, type RecordView, type State, type Reconcil
 
 import {practiceAction,practiceIdentity,type PracticeRole} from './practice-server'
 import {failureLabels} from '../enrollment-feedback'
+import {checkIncidents,noticeAddress,readHealth} from '../health-server'
 import {feedbackToday,recordFeedback} from '../enrollment-feedback-server'
 type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number}
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
@@ -116,6 +118,15 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  try{
  const {user,admin,legacyKey}=practice?practiceIdentity(practice):await identity(req)
  const query=new URL(req.url).searchParams,operator=practice?admin:operatorView(req,admin)
+ if(query.has('campus')){
+  check(!practice&&(operator||user&&req.headers.has('x-ride-session')&&(await settings()).accepting&&
+   await sql('SELECT 1 WHERE '+eligibleStudent('?'),user).first()),'학교 지점 조회 권한이 없습니다.',403)
+  check(env.BUCKET,'추가 지점 설정을 사용할 수 없습니다.',503)
+  const item=await env.BUCKET.get(campusPath)
+  const names=item?campusNames(await item.json()):[]
+  check(names,'추가 지점 설정을 확인하세요.',503)
+  return json({names,version:operator?item?.etag||'':undefined})
+ }
  if(query.has('evidence')){
   check(admin,'열람 권한이 없습니다.',403)
   const image=await sql("SELECT image FROM enrollments WHERE state='pending' AND id=?",query.get('evidence')).first<string>('image')
@@ -140,8 +151,13 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  if(await settleDeadlines()&&!practice)publicFunding.clear()
  const serverNow=Date.now(),config=await settings()
  const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
- const {stats,fundingBoard}=await (reusable?publicFunding.read(fundingSummary):fundingSummary())
+ const loadFunding=()=>fundingSummary(env.DB!)
+ const {stats,fundingBoard,fundingImpact:impact}=await (reusable?publicFunding.read(loadFunding):loadFunding())
+ // Check the current gate after every cache hit. Only the isolated rehearsal
+ // and the authenticated console can preview the event while funding is closed.
+ const fundingImpact=practice||operator||config.funding===1?impact:undefined
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
+ let myImpact:{confirmed:number;students:number}|undefined
  let disputes:Record<string,unknown>[]|undefined,matchVersion=0
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
@@ -155,10 +171,14 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
    sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
    disputeQuery(false,user),
-   sql("SELECT COUNT(*) AS version FROM match_events WHERE donor=? AND kind='matched'",user)
+   sql(donorSummaryQuery,user,user,user)
   ]
   const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
-  if(!operator)matchVersion=Number(changes.results[0].version)
+  if(!operator){
+   const {version,confirmed,students}=changes.results[0]
+   matchVersion=Number(version)
+   if(confirmed)myImpact={confirmed:Number(confirmed),students:Number(students)}
+  }
   disputes=cases.results
   const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
   const latest=new Map<string,Reconciliation>()
@@ -199,7 +219,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   }
  }
  if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
- const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
+ const [alerts,health]=operator&&!practice?await Promise.all([
+  sql('SELECT 1 FROM alerts WHERE id=1').first().then(Boolean),
+  readHealth(serverNow).catch(()=>undefined)
+ ]):[undefined,undefined]
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
  if(operator&&!practice)enrollment.feedback=await feedbackToday(serverNow).catch(()=>undefined)
  restrictMailOrigin(req,mail)
@@ -215,11 +238,13 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,matchVersion})
+ return json({config:displayConfig,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion})
  }catch(e){return error(e)}
 }
 
+const campusPath='settings/kakao-campus-v1.json'
 const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'회원 인증 검토 요청',taxiConfirm:'동행 출발 확정'}
+export function checkOperations(now:number){return checkIncidents(now,unlock)}
 async function notify(action:string){
  const event=events[action];if(!event)return
  try{
@@ -269,13 +294,33 @@ export async function performAction(req:Request,practice?:PracticeRole){
   if(a==='enroll')check(req.headers.has('x-ride-session'),'이메일로 먼저 로그인해 주세요.',403)
   return await enrollAction(b,user,admin,()=>notify('enroll'))
  }
+ if(a==='campusNames'){
+  check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
+  check(env.BUCKET,'추가 지점 설정을 사용할 수 없습니다.',503)
+  const names=campusNames(b.names),version=str(b.version,128,false)
+  check(names&&(!version||/^[A-Za-z0-9_-]+$/.test(version)),'추가 지점 설정을 확인하세요.')
+  const item=await env.BUCKET.put(campusPath,JSON.stringify(names),{
+   onlyIf:version?{etagMatches:version}:{etagDoesNotMatch:'*'}
+  })
+  check(item,'다른 창에서 지점이 변경되었습니다. 다시 불러온 후 저장하세요.',409)
+  return json({names,version:item.etag})
+ }
+ if(a==='healthMail'){
+  check(!practice&&operatorView(req,admin)&&b.consent===true,'운영자 전용입니다.',403)
+  const address=str(b.address,254,false)
+  if(address){
+   check(env.RESEND_API_KEY&&noticeAddress(address),'운영자 이메일 주소와 발송 설정을 확인하세요.')
+   await sql('INSERT OR REPLACE INTO alerts(id,hook) VALUES(2,?)',await lock('alerts:health',address)).run()
+  }else await sql('DELETE FROM alerts WHERE id=2').run()
+  return json({ok:true})
+ }
  if(a==='alertSave'){
   check(admin&&b.consent===true,'운영자 전용입니다.',403)
   const url=str(b.url,320,false)
   if(url){
    check(validUrl(url),'Discord 웹후크 주소를 확인하세요.')
    await sql('INSERT OR REPLACE INTO alerts(id,hook) VALUES(1,?)',await lock('alerts:discord',url)).run()
-  }else await sql('DELETE FROM alerts').run()
+  }else await sql('DELETE FROM alerts WHERE id=1').run()
   return json({ok:true})
  }
  if(await settleDeadlines()&&!practice)publicFunding.clear()

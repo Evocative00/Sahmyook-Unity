@@ -11,7 +11,8 @@ export function proofConfig(worker,url){
  const vars={FREE_PROOFS:'1'}
  if((worker===production)!==(url.href===publicUrl.href))fail('운영 Worker와 공유 주소가 일치하지 않습니다.')
  if(worker!==production)return {vars}
- return {vars,r2_buckets:[{binding:'BUCKET',bucket_name:proofBucket}],triggers:{crons:['17 * * * *']}}
+ return {vars,r2_buckets:[{binding:'BUCKET',bucket_name:proofBucket}],
+   tail_consumers:[{service:'samyook-donghaeng-monitor'}],triggers:{crons:['17 * * * *','*/5 * * * *']}}
 }
 
 export function stageWorker({worker,url,name,id,practiceId,forbidden}){

@@ -4,7 +4,7 @@ export type Direction='inbound'|'outbound'
 type Place={state:'campus'|'near'|'outside'|'unknown';label?:string}
 export type KakaoResult={
   date:string;start:string;end:string;amount:number;confirmed:boolean
-  origin:Place;destination:Place;proof:string
+  origin:Place;destination:Place;proof:string;paymentTimeMismatch?:true
 }
 export type KakaoTrip=Omit<KakaoResult,'proof'>
 type Decision={state:'pass'|'review'|'block';reasons:string[]}
@@ -27,6 +27,7 @@ export function evaluateKakao(r:KakaoTrip,direction:Direction,eventDate:string):
   else if(!validDate(eventDate))block.push('비교할 행사 날짜를 선택해 주세요.')
   else if(r.date!==eventDate)block.push('택시 이용일이 연습 기준일과 달라요.')
   if(!validTime(r.start)||!validTime(r.end))block.push('운행 시작·종료 시간을 확인할 수 없어요.')
+  else if(r.paymentTimeMismatch)review.push('운행 종료 시각과 결제 시각이 달라요. 원본에서 결제 일시와 운행 시간을 대조해 주세요.')
   if(!Number.isSafeInteger(r.amount)||r.amount<=0||r.amount>1000000)block.push('결제 금액을 확인할 수 없어요. 금액과 원 단위까지 포함해 주세요.')
   else if(!r.confirmed)review.push('결제 금액 판독 결과가 불확실해 원본과 대조해 주세요.')
   const inbound=direction==='inbound'

@@ -369,6 +369,19 @@ async function main() {
     assert.equal(await bucket.head(last), null)
     assert.deepEqual((await bucket.list()).objects.map(o => o.key).sort(), [...retained, ...unrelated].sort())
     console.log('첫 페이지에 삭제할 사진이 없어도 다음 예약 작업에서 나머지 미참조 증빙 정리')
+    const readNames=async headers=>(await request('/api?campus=1',headers)).json()
+    await request('/api?campus=1',{},null,403)
+    assert.deepEqual(await readNames(owner),{names:[],version:''})
+    const custom={action:'campusNames',names:['삼육대학교 후문 회차장'],version:''}
+    await api(student,custom,403)
+    await api(owner,{...custom,names:['삼육대학교 정문 맞은편']},400)
+    const updated=await api(owner,custom)
+    assert(updated.version)
+    assert.deepEqual((await readNames(owner)).names,custom.names)
+    await api(owner,custom,409)
+    await api(owner,{...custom,names:[],version:updated.version})
+    assert.deepEqual((await readNames(owner)).names,[])
+    console.log('운영자 학교 지점 추가·삭제, 교외 표기 거부, 덮어쓰기 차단 통과')
   } finally { await mf.dispose() }
 }
 

@@ -205,7 +205,8 @@ async function exercise(scenario) {
     if (!data.ok) {
       assert(!messages.has(email), '제한된 요청에서 메일 발송')
       assert(data.retryBurst && wait === 2, '순간 요청 제한 이외의 거부 발생')
-      return user
+      assert(Number.isSafeInteger(data.queueMs) && data.queueMs >= 2000 && data.queueMs <= 110000, '재시도 시각 누락')
+      return { user, retryAt: now + data.queueMs }
     }
     assert.equal(data.expiresAt, now + 300000)
     const code = messages.get(email)
@@ -234,6 +235,37 @@ async function exercise(scenario) {
       assert(!results.some(Boolean), '정상 속도 요청 거부')
       now += 1000
     }
+  }
+
+  // All first attempts use the same virtual instant. Bound local TCP connections,
+  // then replay the assigned slots (with 0–79 ms jitter) without polling.
+  async function surge(db, users) {
+    const initial = now
+    const waiting = []
+    for (let i = 0; i < users.length; i += 24) {
+      waiting.push(...(await Promise.all(users.slice(i, i + 24).map(verify))).filter(Boolean))
+    }
+    assert.equal(messages.size, 6)
+    assert.equal(waiting.length, users.length - 6)
+    waiting.sort((a, b) => a.retryAt - b.retryAt)
+    assert.equal(waiting[0].retryAt, initial + 2000)
+    for (const [i, item] of waiting.entries()) {
+      if (i) assert(item.retryAt - waiting[i - 1].retryAt >= 200)
+    }
+    const last = waiting.at(-1)
+    assert.deepEqual(await verify(last.user), last, '중복 요청이 예약을 두 번 사용')
+    const queued = await db.prepare("SELECT bucket FROM auth_mail_quota WHERE bucket GLOB 'mail-wait:*'").all()
+    assert.equal(queued.results.length, waiting.length)
+    assert(queued.results.every(({bucket}) => /^mail-wait:[a-zA-Z0-9+/]{43}=$/.test(bucket)), '대기열에 주소가 남음')
+    for (const [i, { user, retryAt }] of waiting.entries()) {
+      now = retryAt + (i % 2 ? 79 : 0)
+      assert.equal(await verify(user), undefined, '예약 시각에 재차 대기 발생')
+    }
+    assert.equal(messages.size, users.length)
+    assert.equal(sessions.size, users.length)
+    assert.equal(await db.prepare("SELECT COUNT(*) n FROM auth_mail_quota WHERE bucket GLOB 'mail-wait*'").first('n'), 0)
+    console.log(users.length + '명 동시점 모의 요청, 즉시 6건 및 대기 ' + waiting.length + '건, 중복 요청 1건 재예약 없이 동일 슬롯 사용, 가상 경과 ' + (now - initial) / 1000 + '초')
+    now += 1000
   }
 
   async function expectQuota(users, isReset = false) {
@@ -350,6 +382,12 @@ async function exercise(scenario) {
     const shared = scenario === 'shared'
     const signupCount = shared ? 72 : Math.min(total, 1350)
     const users = Array.from({ length: signupCount }, (_, i) => signup(i))
+    if (scenario === 'burst') {
+      await db.prepare("INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES('school-limit-v1',1500,?)")
+        .bind(Math.ceil(now / 86400000) * 86400000).run()
+      await surge(db, users.slice(0, 500))
+      return
+    }
     if (shared) {
       // 별도 DB에서 전체 급증 기준(100건)에 이르기 전에 공용 IP만으로 발생한 검증을 확인한다.
       for (const user of users) user.ip = '192.0.2.17'
@@ -366,17 +404,8 @@ async function exercise(scenario) {
       return
     }
     const begin = performance.now()
-    // 24명이 동시에 시작한다. 한 구간에 최대 6명만 발송하고 나머지는
-    // 명시적으로 미발송된 429에 한해 최대 3회 재시도한다. 지연 난수를
-    // 0으로 고정해 모두가 최소 대기 시간(2초) 뒤에 다시 몰리게 한다.
-    let group = users.slice(0, 24)
-    while (group.length) {
-      const retry = (await Promise.all(group.map(verify))).filter(Boolean)
-      assert.equal(group.length - retry.length, 6, '동시 요청 제한이 적용되지 않음')
-      group = retry
-      now += 2000
-    }
-    assert.equal(denied, 36)
+    await surge(db, users.slice(0, 24))
+    assert.equal(denied, 19)
     await batches(users.slice(24, 81), verify)
     assert.equal(messages.size, 81)
     await expectQuota([users[81]])
@@ -385,7 +414,7 @@ async function exercise(scenario) {
       .bind(Math.ceil(now / 86400000) * 86400000).run()
     now += 1000
     await batches(users.slice(81), verify)
-    assert.equal(denied, 37)
+    assert.equal(denied, 20)
     assert.equal(messages.size, signupCount)
     assert.equal(sessions.size, signupCount)
     assert.equal(await db.prepare('SELECT COUNT(*) n FROM student_mail WHERE school=1 AND account IS NOT NULL').first('n'), signupCount)
@@ -400,7 +429,7 @@ async function exercise(scenario) {
     assert.equal(resets.size, resetCount)
     if (total === 1500) {
       await expectQuota(users.slice(150, 152), true)
-      assert.equal(denied, 41)
+      assert.equal(denied, 24)
       console.log('재설정 150회 발송·번호 확인 성공, 총 1,500회 이후 재설정 동시 요청 2건 모두 발송 전 차단')
     }
     const elapsed = (performance.now() - begin) / 1000
@@ -412,7 +441,7 @@ async function exercise(scenario) {
     latencies.sort((a, b) => a - b)
     const p95 = latencies[Math.ceil(latencies.length * 0.95) - 1]
     console.log('학교 메일 가입 ' + signupCount + '명, 가상 발송 ' + (messages.size + resets.size) + '회, 로그인 ' + sessions.size + '명, 중복·누락 0건')
-    console.log('24명 동시 시작, 순간 제한 36회 모두 재시도 성공, 기본 한도 81회 이후 가입 발송 차단과 임시 상향 확인')
+    console.log('24명 동시 시작, 혼잡 시 예약 재요청 성공, 기본 한도 81회 이후 가입 발송 차단과 임시 상향 확인')
     console.log('개별 IP 모의 봇 검증 ' + challenged + '회')
     console.log('성공 요청 ' + latencies.length + '건, 예상된 429 응답 ' + denied + '건, 가상 경과 ' + (now - start) / 1000 + '초')
     console.log('로컬 실측 ' + elapsed.toFixed(2) + '초, 초당 ' + (latencies.length / elapsed).toFixed(1) +
@@ -420,5 +449,5 @@ async function exercise(scenario) {
   } finally { await mf.dispose() }
 }
 
-exercise('protection').then(() => exercise('shared')).then(() => exercise('load'))
+exercise('protection').then(() => exercise('shared')).then(() => exercise('load')).then(() => total >= 500 && exercise('burst'))
   .catch(error => { console.error(error); process.exitCode = 1 })
