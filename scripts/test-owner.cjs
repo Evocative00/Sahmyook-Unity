@@ -86,7 +86,23 @@ async function exercise(configured) {
     const home = await mf.dispatchFetch(origin + '/')
     assert.equal(home.status, 200)
     assert.equal(home.headers.get('x-admin-shell'), null)
-    assert.doesNotMatch(await home.text(), /href="tel:112"/, '홈 상단에는 긴급 전화 링크를 표시하지 않음')
+    assert.equal(home.headers.get('x-public-shell'), '1')
+    assert.match(home.headers.get('cache-control'), /no-store/)
+    const publicHtml = await home.text()
+    assert.doesNotMatch(publicHtml, /href="tel:112"/, '홈 상단에는 긴급 전화 링크를 표시하지 않음')
+    assert.match(publicHtml, /public-header/)
+    assert.doesNotMatch(publicHtml, /data-owner-/)
+    const head = await mf.dispatchFetch(origin + '/', { method: 'HEAD' })
+    assert.equal(head.headers.get('x-public-shell'), '1')
+    assert.equal(await head.text(), '')
+    const access = { 'x-ride-summary': 'access' }
+    const brief = await api(access)
+    assert.deepEqual(Object.keys(brief).sort(), ['accessOnly', 'config', 'mail', 'serverNow'])
+    assert.equal(brief.accessOnly, true)
+    assert.equal(brief.mail.verified, false)
+    assert.deepEqual(brief.mail, (await api({})).mail)
+    assert.equal((await api({...access, 'x-ride-receipt': hex(20)})).accessOnly, undefined)
+    await request('/api', {...access, 'x-ride-session': hex()}, undefined, 401)
     await adminPage({}, false)
     await adminPage({ ...consoleView, 'oai-authenticated-user-id': 'test', 'oai-authenticated-user-email': 'admin@example.test',
       cookie: '__Host-syu-owner=' + hex() }, false, '/admin?expired=1')
@@ -113,6 +129,9 @@ async function exercise(configured) {
     assert(!/;\s*Domain=/i.test(cookie) && !cookie.includes(key))
     const session = { cookie: cookie.split(';')[0] }
     const owner = { ...session, ...consoleView }
+    assert.equal((await api({...owner, ...access})).accessOnly, undefined)
+    const publicForOwner = await request('/?source=test', session)
+    assert.equal(await publicForOwner.text(), publicHtml)
     await adminPage(session, true)
     // A session must not leak the console shell to the next anonymous request.
     await adminPage({}, false)

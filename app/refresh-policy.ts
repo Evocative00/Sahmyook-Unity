@@ -8,6 +8,14 @@ export function isPublicSummaryPage(page:string):boolean{
  return page==='home'||page==='funding'
 }
 
+export function isAccessPage(page:string){
+ return page==='login'||page==='verify'||page==='guide'
+}
+export type ReadScope=boolean|'access'
+export function readScope(page:string):ReadScope{
+ return isAccessPage(page)?'access':isPublicSummaryPage(page)
+}
+
 export function hasLiveActivity(data:Dashboard){
  const ongoing=(r:RecordView)=>liveStates.has(r.state)||r.parts?.some(p=>liveStates.has(p.state))
  return data.enrollment.state==='pending'||!!data.taxi.current||
@@ -25,11 +33,11 @@ export function refreshDelay({page,operator,active,notifications,hidden,loading}
 
 // Share concurrent reads. A mutation or an identity change invalidates the old snapshot.
 export function refreshGate<T>(){
- let current:{controller:AbortController;promise:Promise<T>;publicSummary:boolean}|undefined
+ let current:{controller:AbortController;promise:Promise<T>;scope:ReadScope}|undefined
  return {
-  request(load:(signal:AbortSignal)=>Promise<T>,publicSummary=false){
+  request(load:(signal:AbortSignal)=>Promise<T>,scope:ReadScope=false){
    if(current){
-    if(!current.publicSummary||publicSummary)return current.promise
+    if(!current.scope||current.scope===scope)return current.promise
     // Never reuse a display-only read for a donation form or explicit reload.
     current.controller.abort()
    }
@@ -39,7 +47,7 @@ export function refreshGate<T>(){
     clearTimeout(timer)
     if(current?.controller===controller)current=undefined
    })
-   current={controller,promise,publicSummary}
+   current={controller,promise,scope}
    return promise
   },
   cancel(){

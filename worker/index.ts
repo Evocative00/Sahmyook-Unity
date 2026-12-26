@@ -5,23 +5,43 @@ import {ownerSession} from '../app/owner-server'
 
 // These are static, empty page templates, never responses from users. The
 // production build supplies them from the private Worker module graph.
-type AdminPages=Readonly<Record<'login'|'console'|'consoleWithPractice'|'practiceLogin'|'practice',string>>
-async function adminPage(request:Request,env:Cloudflare.Env,pages:AdminPages){
-  if(request.method!=='GET'&&request.method!=='HEAD')return
-  const path=new URL(request.url).pathname
-  if(path!=='/admin'&&path!=='/admin/practice')return
-  const practice=path==='/admin/practice'
-  if(practice&&!env.PRACTICE_DB)return
+type Pages=Readonly<Record<'home'|'login'|'console'|'consoleWithPractice'|'practiceLogin'|'practice',string>>
+async function standaloneRoute(request:Request,env:Cloudflare.Env,pages:Pages){
   const h=request.headers
   if(h.has('rsc')||h.has('next-action')||h.has('next-router-prefetch')||
      h.has('next-router-state-tree')||h.get('accept')?.includes('text/x-component'))return
+  const path=new URL(request.url).pathname
+  // These exact routes consume only the sanitized Request and Worker bindings.
+  // Reuse the same handlers (including their validation and cache invalidation)
+  // without starting the React router. Never retry a partially handled write.
+  if(path==='/api'||path.startsWith('/api/auth-mail')){
+    try{
+      switch(request.method+' '+path){
+        case 'GET /api': return await (await import('../app/api/route')).GET(request)
+        case 'POST /api': return await (await import('../app/api/route')).POST(request)
+        case 'GET /api/auth-mail': return await (await import('../app/api/auth-mail/route')).GET(request)
+        case 'POST /api/auth-mail': return await (await import('../app/api/auth-mail/route')).POST(request)
+        case 'POST /api/auth-mail/confirm': return await (await import('../app/api/auth-mail/confirm/route')).POST(request)
+        case 'POST /api/auth-mail/status': return await (await import('../app/api/auth-mail/status/route')).POST(request)
+        case 'POST /api/auth-mail/webhook': return await (await import('../app/api/auth-mail/webhook/route')).POST(request)
+      }
+    }catch{
+      return Response.json({error:'처리 결과를 확인하지 못했습니다. 다시 시도하기 전에 내역을 확인해 주세요.'},{status:500})
+    }
+    return
+  }
+  if(request.method!=='GET'&&request.method!=='HEAD')return
+  const home=path==='/'
+  if(!home&&path!=='/admin'&&path!=='/admin/practice')return
+  const practice=path==='/admin/practice'
+  if(practice&&!env.PRACTICE_DB)return
   // Check the current session, including expiry and revocation, before
   // selecting a template. The APIs check authorization independently.
-  const signedIn=await ownerSession(h)
-  const html=practice?(signedIn?pages.practice:pages.practiceLogin)
+  const signedIn=!home&&await ownerSession(h)
+  const html=home?pages.home:practice?(signedIn?pages.practice:pages.practiceLogin)
     :!signedIn?pages.login:env.PRACTICE_DB?pages.consoleWithPractice:pages.console
   return new Response(request.method==='HEAD'?null:html,{headers:{
-    'Content-Type':'text/html; charset=utf-8','X-Admin-Shell':'1',
+    'Content-Type':'text/html; charset=utf-8',[home?'X-Public-Shell':'X-Admin-Shell']:'1',
     'Vary':'Cookie, RSC, Next-Router-State-Tree, Next-Router-Prefetch, Accept'
   }})
 }
@@ -36,15 +56,15 @@ export default {
     try{await maintainProofs(controller.scheduledTime)}
     catch{throw Error('Private proof cleanup incomplete')}
   },
-  async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, pages?:AdminPages) {
+  async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, pages?:Pages) {
     if (!import.meta.env.DEV && env.TRUST_SITES_AUTH !== '1') {
       const clean = new Headers(request.headers)
       for (const key of [...clean.keys()]) {
         if (key.startsWith('oai-authenticated-user-')) clean.delete(key)
       }
       request = new Request(request, { headers: clean })
-      const shell=pages&&await adminPage(request,env,pages)
-      const res = shell??await handler.fetch(request, env, ctx)
+      const direct=pages&&await standaloneRoute(request,env,pages)
+      const res = direct??await handler.fetch(request, env, ctx)
       const response = new Response(res.body, res)
       const headers = response.headers
       headers.set('X-Frame-Options', 'DENY')

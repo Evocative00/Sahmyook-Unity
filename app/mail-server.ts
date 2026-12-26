@@ -3,7 +3,7 @@ import type {MailState} from './data'
 import {pilotAddresses} from './auth/deliver-mail'
 import {mailCredential} from './auth/google-mail'
 import {capacityState,saveCapacity,saveMailPause} from './auth/limits-server'
-import {addressId} from './auth/mail-digest'
+import {addressId,withMailDigests} from './auth/mail-digest'
 export {addressId}
 
 type Provider={apiKey:string;project:string}
@@ -58,10 +58,16 @@ function provider(cfg:Config):Provider|null{
  const [prefix,project,apiKey,...more]=cfg.secret.split(':')
  return prefix==='firebase-v1'&&projectId.test(project)&&webKey.test(apiKey)&&!more.length?{apiKey,project}:null
 }
+// Read the registration switch and project from the same D1 snapshot.
+export async function mailDeliveryConfig(){
+ const row=await saved()
+ if(!row||!keyReady())return null
+ const connection=provider(row)
+ return connection?{provider:connection,open:!!row.enabled,rev:row.rev}:null
+}
 // Only the public web configuration used for sign-in is sent to the action page.
 export async function emailActionProject(){
- const row=await saved()
- return row&&keyReady()?provider(row):null
+ return (await mailDeliveryConfig())?.provider??null
 }
 export function pilotEnabled(project:string){
  return !env.SCHOOL_MAIL_MODE&&env.MAIL_PILOT_ENABLED==='1'&&!!project&&project===env.FIREBASE_PROJECT_ID&&
@@ -86,7 +92,7 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  if(admin){
   const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
   data.manager={connected:!!p,rev:cfg.rev,total:total||0,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
-  if(data.pilot==='school')data.manager.capacity=await capacityState()
+  if(data.pilot==='school')data.manager.capacity=await withMailDigests(capacityState)
  }
  return data
 }
@@ -167,7 +173,7 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
  const {email,uid,school}=accountInfo
  // Use the verified address to find a pre-upgrade student, then pin that row
  // to the Firebase project + UID. A new account never inherits a guest key.
- const [address,account]=await Promise.all([addressId(email),addressId('firebase:'+p.project+':'+uid)])
+ const [address,account]=await withMailDigests(()=>Promise.all([addressId(email),addressId('firebase:'+p.project+':'+uid)]))
  // A personal address signs in to its existing alumni account, or creates one only on request.
  if(!school&&b.kind!=='alumni'&&!await q('SELECT 1 FROM student_mail WHERE address=? AND account=?',address,account).first())
   return response('재학생은 삼육대 학교 이메일로 가입해 주세요. 개인 이메일은 동문 회원가입에서 사용할 수 있습니다.',403)

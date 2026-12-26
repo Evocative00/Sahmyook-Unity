@@ -4,10 +4,29 @@ import {extractSuwings} from '../app/suwings-layout.ts'
 import {inspectSuwings} from '../app/suwings-ocr.ts'
 import {prepareSuwings} from '../app/suwings-crop.ts'
 import {marksExtra,digitsExtra,inactiveExtra} from '../app/suwings-prototypes.js'
+import {buildModel} from '../app/suwings-templates.ts'
+import {suwingsTemplates} from './suwings-plugin.ts'
 import fixtures from './suwings-fixture.cjs'
 
 const {fixture}=fixtures
 const number='2023987654'
+
+test('서버 전용 빌드는 브라우저와 모든 판독 벡터가 같고 추가 디코딩 없이 한 버퍼를 공유한다',async t=>{
+ const plugin=suwingsTemplates()
+ const load=(name,id)=>plugin.load.call({environment:{name}},id)
+ const file='/src/app/suwings-templates.ts'
+ for(const env of ['client','ssr'])assert.equal(load(env,file),undefined)
+ assert.equal(load('rsc','/src/app/suwings-ocr.ts'),undefined)
+ const expected=buildModel()
+ const source=load('rsc',file)
+ const server=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
+ const decode=t.mock.method(globalThis,'atob')
+ const packed=server.buildModel()
+ assert.equal(decode.mock.callCount(),0)
+ assert.deepEqual(packed,expected)
+ const buffer=packed.templates[0].id.raw.buffer
+ assert.equal(packed.oldStyle.at(-1).at(-1).buffer,buffer)
+})
 
 test('수윙스 템플릿은 첫 판독에서만 디코딩하고 이후에는 재사용한다',async t=>{
  const decode=t.mock.method(globalThis,'atob')

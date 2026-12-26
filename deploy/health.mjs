@@ -42,6 +42,9 @@ export async function smoke(expected=[]){
   assert.match(denied.headers.get('cache-control')||'',/no-store/)
   assert.equal((await denied.json()).error,'열람 권한이 없습니다.')
   if(expected.length){
+    assert.equal(page.headers.get('x-public-shell'),'1','홈 화면 사전 렌더링 누락')
+    assert.match(page.headers.get('cache-control')||'',/no-store/)
+    assert(!html.includes('data-owner-'))
     const login=await get('/admin')
     assert.equal(login.status,200,'운영자 로그인 화면을 열 수 없습니다.')
     assert.equal(login.headers.get('x-admin-shell'),'1','운영자 화면 사전 렌더링 누락')

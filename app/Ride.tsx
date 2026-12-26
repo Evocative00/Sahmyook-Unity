@@ -5,7 +5,7 @@ import {FundingBoard} from './FundingBoard'
 import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
 import {Inbox} from './Inbox'
-import {hasLiveActivity,isPublicSummaryPage,refreshDelay,refreshGate} from './refresh-policy'
+import {hasLiveActivity,isAccessPage,readScope,refreshDelay,refreshGate,type ReadScope} from './refresh-policy'
 import {ReportForm,MyDisputes,focusDispute} from './Dispute'
 import {ledger} from './ledger'
 import {OfferClock, ServerOffset} from './OfferClock'
@@ -29,7 +29,7 @@ import {Share} from './Share'
 import {Support} from './Support'
 import {ReadState} from './ReadState'
 import {NotFound} from './NotFound'
-import {readProblem,type ReadProblem} from './read-problem'
+import {actionProblem,readProblem,type ReadProblem} from './read-problem'
 import {RouteLine} from './RouteLine'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
@@ -303,8 +303,10 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
 }
 export default function Ride({consolePage=false,logout,practiceAvailable}:{consolePage?:boolean,logout?:string,practiceAvailable?:boolean}){
  const ownerConsole=consolePage&&logout==='/owner'
- const [d,set]=useState(empty), [route,view]=useState('home'),[menu,toggle]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
+ const [d,set]=useState<Dashboard&{accessOnly?:boolean}>(empty), [route,view]=useState('home'),[menu,toggle]=useState(false),[waiting,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,fail]=useState(''),[notice,notify]=useState('');
  const page=route===personalRoute?'apply':route
+ // Never display placeholder totals or enable forms when leaving an access-only screen.
+ const loading=waiting||!!d.accessOnly&&!isAccessPage(page)
  const [readError,setReadError]=useState<ReadProblem>()
  const [paymentStale,setPaymentStale]=useState(false)
  const [focus,setFocus]=useState<RecordFocus>()
@@ -372,26 +374,27 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   if(reloadHere)navigateAfterRead(target)
   else jump(target)
  },[invalidate,navigateAfterRead])
- const sync=useCallback((publicSummary=false)=>reads.request(async (signal):Promise<'updated'|'expired'|'failed'|'cancelled'>=>{
+ const sync=useCallback((scope:ReadScope=false)=>reads.request(async (signal):Promise<'updated'|'expired'|'failed'|'cancelled'>=>{
   const i=++counter.current
   const login=consolePage?null:currentLogin()
   let status=0
   try{
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
    if(login)headers['x-ride-enrollment']=enrollmentFormat
-   if(publicSummary&&!consolePage)headers['x-ride-summary']='public'
+   if(scope&&!consolePage)headers['x-ride-summary']=scope==='access'?'access':'public'
    const res=await fetch('/api',{cache:'no-store',headers,signal})
    if(i!==counter.current)return 'cancelled'
    status=res.status
    if(ownerConsole&&res.status===401)return leaveConsole(true)
    if(login&&res.status===401){resetAccount('로그인이 만료되었습니다. 다시 로그인해 주세요.',true);return 'expired'}
    if(!res.ok)throw Error()
-   const j=await res.json() as Dashboard
+   const j=await res.json() as Dashboard&{accessOnly?:boolean}
    if(i!==counter.current)return 'cancelled'
+   if(j.accessOnly&&(scope!=='access'||login||consolePage))throw Error()
    if(ownerConsole&&!j.admin)return leaveConsole(true)
    if(login&&!j.mail.verified){resetAccount('계정을 다시 확인해 주세요.',true);return 'expired'}
    setPaymentStale(false)
-   setOffset(j.serverNow-Date.now());set(j);setLoading(false);setReadError(undefined)
+   setOffset(j.serverNow-Date.now());set(j.accessOnly?{...empty,...j}:j);setLoading(false);setReadError(undefined)
    return 'updated'
   }catch{
    if(i!==counter.current)return 'cancelled'
@@ -399,7 +402,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    setReadError(readProblem(status,navigator.onLine))
    return 'failed'
   }
- },publicSummary),[consolePage,reads,resetAccount,ownerConsole,leaveConsole])
+ },scope),[consolePage,reads,resetAccount,ownerConsole,leaveConsole])
  const refreshPayment=useCallback(()=>{
   setPaymentStale(true)
   if(lock.current)return
@@ -421,7 +424,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    const fresh=!!event&&refreshedRoute.current===screen
    refreshedRoute.current=''
    view(consolePage?'admin':screen);toggle(false);window.scrollTo(0,0)
-   if(!fresh&&!lock.current){fail('');setReadError(undefined);void sync(!consolePage&&isPublicSummaryPage(screen))}
+   if(!fresh&&!lock.current){fail('');setReadError(undefined);void sync(!consolePage&&readScope(screen))}
   }
   const restored=(e:PageTransitionEvent)=>{if(e.persisted&&(!consolePage||ownerConsole))location.reload()}
   const changed=(event:StorageEvent)=>{if(!consolePage&&!currentLogin()&&(!event.key||event.key==='samyook.receipt.v1'))location.reload()}
@@ -431,13 +434,13 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const participating=hasLiveActivity(d)
  useEffect(()=>{
   let timer:number|undefined
-  const tick=()=>{if(!lock.current)void sync(!consolePage&&isPublicSummaryPage(page))}
+  const tick=()=>{if(!lock.current)void sync(!consolePage&&readScope(page))}
   const schedule=()=>{
    window.clearInterval(timer)
    const delay=refreshDelay({page,operator:consolePage,active:participating,notifications,hidden:document.hidden,loading})
    if(delay)timer=window.setInterval(tick,delay)
   }
-  const resume=()=>{schedule();if(!document.hidden&&!lock.current)void sync()}
+  const resume=()=>{schedule();if(!document.hidden&&!lock.current)void sync(!consolePage&&isAccessPage(page)?'access':false)}
   schedule()
   document.addEventListener('visibilitychange',resume)
   return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',resume)}
@@ -536,7 +539,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    setLoading(true)
    fail('송금 알림이 저장됐는지 확인할 수 없어요. 추가 이체는 하지 말고 은행 앱과 후원 내역을 확인해 주세요.')
    setReadError(readProblem(0,navigator.onLine))
-  }else fail('통신이 원활하지 않습니다. 다시 진행하기 전에 내역을 확인해 주세요.')
+  }else fail(actionProblem(action))
  }
  finally{lock.current=false;setBusy(false)}
  }
@@ -544,7 +547,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const inProgress=!!d.taxi.current||[...d.mine,...d.giving].some(r=>active.includes(r.state)||r.parts?.some(p=>active.includes(p.state)))
  const guest=hasGuestRecords(d)
  const missing=!consolePage&&/^[a-z]/i.test(page)&&page!=='funding'&&!nav.some(([id])=>id===page)
- const retry=()=>{if(!lock.current){setReadError(undefined);void sync()}}
+ const retry=()=>{if(!lock.current){setReadError(undefined);void sync(!consolePage&&isAccessPage(page)?'access':false)}}
  // Keep the existing form and any more important action warning on a background read failure.
  const warning=error||(!loading&&readError?readError.title+' '+readError.help:'')
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)

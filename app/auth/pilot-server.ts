@@ -1,5 +1,6 @@
 import {env} from 'cloudflare:workers'
-import {emailActionProject,knownSchoolAccount,mailOpen,passwordAccount,pilotEnabled,resendBackoff,reserveMailSlot,schoolCodes} from '../mail-server'
+import {mailDeliveryConfig,knownSchoolAccount,passwordAccount,pilotEnabled,resendBackoff,reserveMailSlot,schoolCodes} from '../mail-server'
+import {withMailDigests} from './mail-digest'
 import {deliverMail, pilotAddresses, schoolAddress} from './deliver-mail'
 import {startNumber,consumeNumber,fulfillNumber} from './number-server'
 import {mailTraffic,recordBlock,reserveSchoolMail,shieldReady} from './limits-server'
@@ -47,7 +48,11 @@ async function denied(reason:Parameters<typeof recordBlock>[0],after=60,manual=f
 }
 const challenge=()=>reply(428,{siteKey:env.TURNSTILE_SITE_KEY})
 
-export async function handlePilot(request:Request,confirm:boolean){
+export function handlePilot(request:Request,confirm:boolean){
+ return withMailDigests(()=>processPilot(request,confirm))
+}
+
+async function processPilot(request:Request,confirm:boolean){
  const school=env.SCHOOL_MAIL_MODE==='school'
  if(!school&&(env.SCHOOL_MAIL_MODE||env.MAIL_PILOT_ENABLED!=='1'))return reply(404)
  const numbers=school||env.MAIL_PILOT_FORMAT!=='link'
@@ -65,7 +70,8 @@ export async function handlePilot(request:Request,confirm:boolean){
  if(confirm&&(typeof data.challengeId!=='string'||!/^[a-f0-9-]{36}$/.test(data.challengeId)||
     typeof data.code!=='string'||!/^\d{6}$/.test(data.code)))return reply(400)
  try{
-  const p=await emailActionProject()
+  const config=await mailDeliveryConfig()
+  const p=config?.provider
   if(!p||!(school?schoolCodes(p.project):pilotEnabled(p.project)))return reply(503)
   const ip=request.headers.get('cf-connecting-ip')||'local'
   if(school){
@@ -88,7 +94,13 @@ export async function handlePilot(request:Request,confirm:boolean){
   let uid=''
   if(kind==='VERIFY_EMAIL'){
    if(typeof data.idToken!=='string')return reply(400)
-   if(!await mailOpen())return reply(403)
+   if(!config.open)return reply(403)
+   // A remote Turnstile check can outlast a settings change. Recheck the
+   // snapshot before using the previously selected Firebase project.
+   if(hasProof){
+    const latest=await mailDeliveryConfig()
+    if(!latest?.open||latest.rev!==config.rev)return reply(403)
+   }
    const account=await passwordAccount(data.idToken,p,'verify')
    if(account instanceof Response)return reply(account.status)
    email=account.email

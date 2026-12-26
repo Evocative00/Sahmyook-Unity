@@ -221,6 +221,11 @@ async function main() {
     // Failure after the first photo must not leave an unreferenced object or a half-written form.
     const [left, right] = [jpeg(8192), jpeg(16384)]
     const pair = { ...bill(left, right), inbound: 0, outbound: 2100 }
+    for (const invalid of ['/9j/2R==', '/9j/    2Q==', '/9j/2Q==!!!!']) {
+      await api(student, { ...pair, photos: [photo(left), 'data:image/jpeg;base64,' + invalid] }, 400)
+      assert.deepEqual(await objects(), [png])
+      assert.equal(await chunks(), 2)
+    }
     await api({ ...student, 'x-test-storage': 'r2-only' }, pair, 503)
     assert.deepEqual(await objects(), [png])
     assert.equal(await chunks(), 2)
@@ -248,6 +253,9 @@ async function main() {
     const alumni = await signup('alumni')
     const diploma = jpeg(4096)
     const submitDiploma = { action: 'enroll', kind: 'alumni', image: photo(diploma), consent: true }
+    await api(alumni, { ...submitDiploma, image: photo(diploma) + '!!!!' }, 400)
+    assert.equal((await api(alumni)).enrollment.state, 'none')
+    assert.deepEqual(await objects(), [...live, orphan].sort())
     // A diploma can still be reviewed after switching from D1 to R2.
     await api({ ...alumni, 'x-test-storage': 'legacy' }, submitDiploma)
     const { id: d1Grad } = (await queue()).find(e => e.kind === 'alumni')
@@ -270,7 +278,7 @@ async function main() {
     const number = '2023987652'
     assert.equal((await api(automatic, { action: 'enroll', number, consent: true,
       suwings: fixture(number).toString('base64') })).state, 'approved')
-    const bytes = jpeg(4000)
+    const bytes = jpeg(1024 * 1024)
     const { id } = await api(automatic, bill(bytes))
     const [receipt] = JSON.parse((await claim(id)).proof)
     assert.match(receipt, /^proof\/[^/]+\.jpg$/)

@@ -2,8 +2,8 @@ import {env} from 'cloudflare:workers'
 import {enrollmentFormat,selectedFormat,type Evidence,type EnrollmentState,type MemberKind} from './data'
 import {mailState} from './mail-server'
 import {ProofUpload} from './proof-store'
+import {decodeProofJpeg} from './proof-jpeg'
 import {clearEvidence} from './proof-cleanup'
-import {inspectSuwings} from './suwings-ocr'
 import {hasReviewCells} from './suwings-manual'
 import {decodeSuwings,suwingsPng} from './suwings-png'
 import {wingsHints,eligibleStudent,eligibleAccountWhere} from './eligibility-server'
@@ -62,12 +62,9 @@ export async function enrollmentState(user:string|null,admin:boolean):Promise<En
  return data
 }
 async function submitAlumni(b:Record<string,unknown>,user:string,now:number,notifyPending:()=>Promise<void>){
- const photo=str(b.image)
- if(b.consent!==true||!photo.startsWith('data:image/jpeg;base64,')||photo.length>=2200000)return json('졸업 증빙 사진과 동의 여부를 확인하세요.')
- let bytes:Uint8Array<ArrayBuffer>
- try{bytes=Uint8Array.from(atob(photo.slice(23)),c=>c.charCodeAt(0))}
- catch{return json('증빙 사진 형식을 확인하세요.')}
- if(bytes[0]!==255||bytes[1]!==216||bytes.at(-1)!==217||bytes.at(-2)!==255)return json('증빙 사진 형식을 확인하세요.')
+ const bytes=b.consent===true?decodeProofJpeg(str(b.image)):'size'
+ if(bytes==='size')return json('졸업 증빙 사진과 동의 여부를 확인하세요.')
+ if(bytes==='format')return json('증빙 사진 형식을 확인하세요.')
  // The existing one_alumni index guards against approval of the exact same
  // photo twice. Never use a number or a positive OCR hint from an old tab.
  const digest=await fingerprint(bytes)
@@ -114,6 +111,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
   const pixels=decodeSuwings(b.suwings)
   if(!pixels)return json('학번과 학적상태 두 칸을 받지 못했어요. ‘다시 선택’을 눌러 수윙스 원본 캡처를 선택해 주세요.')
   // Never accept a browser-supplied hint, OCR result or approval flag.
+  const {inspectSuwings}=await import('./suwings-ocr')
   const reading=inspectSuwings(pixels)
   if(selected&&(b.cellsOnly!==true||!hasReviewCells(pixels)))
    return json('학번과 학적상태의 항목명과 값만 보이도록 범위를 다시 지정해 주세요.')

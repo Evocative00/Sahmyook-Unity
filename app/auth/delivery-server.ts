@@ -1,5 +1,5 @@
 import {env} from 'cloudflare:workers'
-import {addressId} from './mail-digest'
+import {addressId,withMailDigests} from './mail-digest'
 import {failureLabel,outcome,stopResend} from './delivery-event'
 import {schoolAddress} from './mail-choice'
 import type {Kind,sendNumber} from './deliver-mail'
@@ -39,7 +39,10 @@ export async function recordDelivery(kind:Kind,id:string,created:number,result:A
  await saveResult(write,message,sent?email:undefined)
 }
 
-export async function acceptEvent(id:string,state:number,to:unknown){
+export function acceptEvent(id:string,state:number,to:unknown){
+ return withMailDigests(()=>recordEvent(id,state,to))
+}
+async function recordEvent(id:string,state:number,to:unknown){
  const message=await messageKey(id)
  const email=stopResend.includes(state)&&Array.isArray(to)&&to.length===1&&typeof to[0]==='string'
   ?to[0].trim().toLowerCase():undefined

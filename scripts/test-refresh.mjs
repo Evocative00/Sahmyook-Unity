@@ -2,9 +2,25 @@ import assert from 'node:assert/strict'
 import {publicFundingCache} from '../app/public-funding.ts'
 import {supportContact} from '../app/support-contact.ts'
 import test from 'node:test'
-import {hasLiveActivity,isPublicSummaryPage,refreshDelay,refreshGate} from '../app/refresh-policy.ts'
+import {hasLiveActivity,isPublicSummaryPage,readScope,refreshDelay,refreshGate} from '../app/refresh-policy.ts'
 
 const idle={page:'home',operator:false,active:false,notifications:false,hidden:false,loading:false}
+
+test('가입·로그인·안내 간 조회만 공유하고, 홈·신청 전환 때 이전 응답을 버린다',async()=>{
+ for(const next of ['home','apply','give','me','taxi','funding']){
+  const gate=refreshGate()
+  let signal,finish
+  const first=gate.request(s=>{signal=s;return new Promise(resolve=>{finish=resolve})},readScope('login'))
+  for(const page of ['login','verify','guide']){
+   assert.equal(readScope(page),'access')
+   assert.equal(gate.request(async()=>0,readScope(page)),first)
+  }
+  assert.equal(await gate.request(async()=>2,readScope(next)),2)
+  assert(signal.aborted)
+  finish(1)
+  await first
+ }
+})
 
 test('운영자 연락처 중 검증한 1:1 링크·메일·전화만 클릭할 수 있다',()=>{
  const link='https://open.kakao.com/o/sDemo123'
