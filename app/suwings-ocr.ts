@@ -44,12 +44,22 @@ function similarity(a:Glyph,b:Glyph){
 function statusWord(grid:Float32Array){
  return [describe(grid,28),describe(half(grid,0),14),describe(half(grid,1),14)]
 }
-const templates=[...marks,...marksExtra].map(([id,status,yes])=>({
- id:describe(decodeGrid(id),24),status:describe(decodeGrid(status),48),yes:statusWord(decodeGrid(yes))
-}))
-const otherStatus=[...inactive,...inactiveExtra].map(s=>describe(decodeGrid(s),28))
-const fonts=[...digitSets,...digitsExtra].map(font=>font.map(s=>unit(decodeGrid(s))))
-const oldStyle=oldStyleDigits.map(font=>font.map(s=>unit(decodeGrid(s))))
+
+// The dashboard also imports this module. Decode the fixed templates only
+// after a crop passes the geometry checks, then reuse them across readings.
+function buildModel(){
+ const templates=[...marks,...marksExtra].map(([id,status,yes])=>({
+  id:describe(decodeGrid(id),24),status:describe(decodeGrid(status),48),yes:statusWord(decodeGrid(yes))
+ }))
+ const otherStatus=[...inactive,...inactiveExtra].map(s=>describe(decodeGrid(s),28))
+ const fonts=[...digitSets,...digitsExtra].map(font=>font.map(s=>unit(decodeGrid(s))))
+ const oldStyle=oldStyleDigits.map(font=>font.map(s=>unit(decodeGrid(s))))
+ return {templates,otherStatus,fonts,oldStyle}
+}
+let cachedModel:ReturnType<typeof buildModel>|undefined
+function getModel(){
+ return cachedModel??=buildModel()
+}
 
 function segments(p:Uint8Array,t:number){
  const parts:Region[]=[]
@@ -81,6 +91,7 @@ function readID(p:Uint8Array,row:Region){
  // Require this pattern across the whole line, with its own templates and
  // higher confidence. Don't relax the geometry of ordinary lining figures.
  const varied=parts.some(r=>r.h<row.h*.78)
+ const {oldStyle,fonts}=getModel()
  const candidates=varied?oldStyle:fonts
  let number=''
  for(const [i,part] of parts.entries()){
@@ -137,6 +148,7 @@ function half(grid:Float32Array,side:number){
 function readStatus(p:Uint8Array,value:Region){
  // Check the entire value and both syllables with the same font.
  // 휴학 shares the second syllable. Never match a substring of 재학예정.
+ const {templates,otherStatus}=getModel()
  const token=statusWord(features(p,320,value,28,16))
  const positive=Math.max(...templates.map(({yes})=>Math.min(
   similarity(token[0],yes[0]),similarity(token[1],yes[1]),similarity(token[2],yes[2])
@@ -154,6 +166,7 @@ export function inspectSuwings(p:Uint8Array):Reading{
  const statusLabel=bounds(p,112,160),value=bounds(p,160,224)
  if(numberLabel.w<30||numberLabel.w>65||statusLabel.w<65||statusLabel.w>119||
   id.w<120||id.w>254||id.h<12||id.h>43||value.h<11||value.h>46||value.w<31)return invalid
+ const {templates}=getModel()
  const label=describe(features(p,320,numberLabel,24,14),24)
  const status=describe(features(p,320,statusLabel,48,14),48)
  const form=Math.max(...templates.map(t=>Math.min(similarity(label,t.id),similarity(status,t.status))))

@@ -44,12 +44,31 @@ async function exercise(configured) {
     return res
   }
   const api = async (...args) => (await request('/api', ...args)).json()
-  async function adminPage(headers, signedIn) {
-    const html = await (await request('/admin', headers)).text()
+  async function adminPage(headers, signedIn, path = '/admin') {
+    const res = await request(path, headers)
+    assert.equal(res.headers.get('x-admin-shell'), '1')
+    assert.match(res.headers.get('content-type') || '', /^text\/html\b/i)
+    assert.match(res.headers.get('cache-control') || '', /private/)
+    assert.equal(res.headers.get('x-frame-options'), 'DENY')
+    assert.match(res.headers.get('content-security-policy') || '', /frame-ancestors 'none'/)
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(res.headers.get('set-cookie'), null)
+    const html = await res.text()
     assert.equal(html.includes('data-owner-login="true"'), !signedIn)
     assert.equal(html.includes('data-owner-console="true"'), signedIn)
+    assert.equal(html.includes('id="owner-key"'), !signedIn)
+    assert(!html.includes('data-owner-practice="true"'))
+    assert.match(html, /<script[^>]+src="\/_next\/static\//)
     assert.doesNotMatch(html, /href="tel:112"/, '운영자 화면에는 긴급 전화 링크를 표시하지 않음')
     assert(!html.includes(key) && !html.includes(digest(key)))
+    if (headers.cookie) assert(!html.includes(headers.cookie.split('=')[1]))
+    const head = await mf.dispatchFetch(origin + path, { method: 'HEAD', headers })
+    assert.equal(head.status, 200)
+    for (const name of ['x-admin-shell', 'content-type', 'cache-control', 'x-frame-options']) {
+      assert.equal(head.headers.get(name), res.headers.get(name), name)
+    }
+    assert.equal(await head.text(), '')
   }
   async function deniedLogin(headers, value, status) {
     const res = await request('/owner', headers, { action: 'login', key: value }, status)
@@ -66,8 +85,11 @@ async function exercise(configured) {
     }
     const home = await mf.dispatchFetch(origin + '/')
     assert.equal(home.status, 200)
+    assert.equal(home.headers.get('x-admin-shell'), null)
     assert.doesNotMatch(await home.text(), /href="tel:112"/, '홈 상단에는 긴급 전화 링크를 표시하지 않음')
     await adminPage({}, false)
+    await adminPage({ ...consoleView, 'oai-authenticated-user-id': 'test', 'oai-authenticated-user-email': 'admin@example.test',
+      cookie: '__Host-syu-owner=' + hex() }, false, '/admin?expired=1')
     assert.equal((await api(consoleView)).admin, false)
     const revoke = { action: 'revoke', code: hex(6).toUpperCase() }
     await db.prepare('INSERT INTO tickets(code,issued) VALUES(?,?)').bind(revoke.code, Date.now()).run()
@@ -92,6 +114,13 @@ async function exercise(configured) {
     const session = { cookie: cookie.split(';')[0] }
     const owner = { ...session, ...consoleView }
     await adminPage(session, true)
+    // A session must not leak the console shell to the next anonymous request.
+    await adminPage({}, false)
+    for (const name of ['rsc', 'next-action', 'next-router-prefetch']) {
+      const route = await mf.dispatchFetch(origin + '/admin', { headers: { [name]: '1' } })
+      assert.equal(route.headers.get('x-admin-shell'), null, name)
+      await route.arrayBuffer()
+    }
     const initial = await api(owner)
     assert.equal(initial.admin, true)
     assert.equal(initial.config.accepting + initial.config.funding, 0)

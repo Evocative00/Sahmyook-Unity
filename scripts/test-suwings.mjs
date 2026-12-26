@@ -9,6 +9,20 @@ import fixtures from './suwings-fixture.cjs'
 const {fixture}=fixtures
 const number='2023987654'
 
+test('수윙스 템플릿은 첫 판독에서만 디코딩하고 이후에는 재사용한다',async t=>{
+ const decode=t.mock.method(globalThis,'atob')
+ // A distinct module URL simulates the first import in a fresh Worker.
+ const {inspectSuwings:inspect}=await import('../app/suwings-ocr.ts?cold')
+ assert.equal(inspect(new Uint8Array(320*224)).state,'invalid')
+ assert.equal(decode.mock.callCount(),0)
+ assert.deepEqual(inspect(fixture(number)),{state:'approved',number})
+ const first=decode.mock.callCount()
+ assert.ok(first>0)
+ assert.equal(inspect(fixture(number,'inactive')).state,'ineligible')
+ assert.deepEqual(inspect(fixture(number,'unclear')),{state:'review',number,reason:'status'})
+ assert.equal(decode.mock.callCount(),first)
+})
+
 // A synthetic grid, including an independently changeable neighboring
 // 학적변동상태 and distractors in all other fields. Never use real records.
 function screen({left=36,top=118,width=520,mode='clear',privateShade=38,
