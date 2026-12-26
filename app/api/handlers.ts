@@ -6,6 +6,7 @@ import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enr
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
+import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
@@ -107,6 +108,10 @@ async function imageResponse(path:string){
  const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
  return new Response(img.body,{headers:{...headers,'Content-Type':path.endsWith('.png')?'image/png':'image/jpeg','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}})
 }
+function restrictMailOrigin(req:Request,mail:Awaited<ReturnType<typeof mailState>>){
+ // The alternate workers.dev origin intentionally has no OTP endpoint.
+ if(mail.pilot==='school'&&new URL(req.url).protocol==='https:'&&new URL(req.url).origin!==new URL(publicSiteUrl).origin)delete mail.pilot
+}
 export async function readDashboard(req:Request,practice?:PracticeRole){
  try{
  const {user,admin,legacyKey}=practice?practiceIdentity(practice):await identity(req)
@@ -122,6 +127,15 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   check(r,'이미 검토가 끝난 증빙입니다.',404)
   const path=paths(r)[integer(Number(query.get('n')),0,1)];check(path,'증빙이 없습니다.',404)
   return await imageResponse(path)
+ }
+ // These anonymous screens only use the current event notice and mail
+ // settings. Do not settle, read taxi groups or aggregate claims for them.
+ // Always do the complete read for a session, receipt, operator or practice.
+ if(!user&&!admin&&!practice&&!legacyKey&&!req.headers.has('x-ride-console')&&
+    req.headers.get('x-ride-summary')==='access'){
+  const [config,mail]=await Promise.all([settings(),mailState(null,false)])
+  restrictMailOrigin(req,mail)
+  return json({accessOnly:true,serverNow:Date.now(),config,mail})
  }
  if(await settleDeadlines()&&!practice)publicFunding.clear()
  const serverNow=Date.now(),config=await settings()
@@ -188,8 +202,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const alerts=operator?!!await sql('SELECT 1 FROM alerts WHERE id=1').first():undefined
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
  if(operator&&!practice)enrollment.feedback=await feedbackToday(serverNow).catch(()=>undefined)
- // The alternate workers.dev origin intentionally has no OTP endpoint.
- if(mail.pilot==='school'&&new URL(req.url).protocol==='https:'&&new URL(req.url).origin!==new URL(publicSiteUrl).origin)delete mail.pilot
+ restrictMailOrigin(req,mail)
  // Pre-version tabs poll this endpoint but cannot load a new form via JSON.
  // Show instructions in their existing notice UI before another full upload.
  // Do not modify event settings, hide an organizer notice or block v1 crops.
@@ -344,9 +357,9 @@ export async function performAction(req:Request,practice?:PracticeRole){
   const id=rng(),upload=new ProofUpload('proof',id),marks:Awaited<ReturnType<typeof mark>>[]=[]
   try{
    for(const photo of b.photos){
-    check(typeof photo==='string'&&photo.startsWith('data:image/jpeg;base64,')&&photo.length<2_200_000,'JPEG 증빙 크기를 확인하세요.')
-    const buf=bytes(photo.slice(23))
-    check(buf[0]===255&&buf[1]===216&&buf[buf.length-2]===255&&buf[buf.length-1]===217,'사진을 다시 선택하세요.')
+    const buf=decodeProofJpeg(photo)
+    check(buf!=='size','JPEG 증빙 크기를 확인하세요.')
+    check(buf!=='format','사진을 다시 선택하세요.')
     const fingerprint=await mark(buf,b.scan?.[marks.length],claim.items[marks.length])
     if(ride)Object.assign(fingerprint,ride,{hash:''})
     check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)

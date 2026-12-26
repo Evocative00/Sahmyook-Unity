@@ -1,24 +1,8 @@
-import {marks,digitSets,inactive} from './suwings-model.js'
-import {features,inkBounds,decodeGrid} from './suwings-grid.ts'
+import {features,inkBounds,describe,statusWord,unit} from './suwings-grid.ts'
 import type {Region} from './suwings-grid.ts'
-
-import {marksExtra,inactiveExtra,digitsExtra,oldStyleDigits} from './suwings-prototypes.js'
+import {buildModel} from './suwings-templates.ts'
 import type {ReviewReason} from './suwings-reasons'
 
-// Zero-mean vectors turn correlation into a dot product. Normalize the fixed
-// descriptors once, not once per comparison on every Worker request.
-function unit(grid:Float32Array){
- const v=new Float32Array(grid.length)
- let sum=0,norm=0
- for(let i=0;i<grid.length;i++)sum+=grid[i]
- const mean=sum/grid.length
- for(let i=0;i<v.length;i++){v[i]=grid[i]-mean;norm+=v[i]*v[i]}
- if(norm>0){
-  const scale=1/Math.sqrt(norm)
-  for(let i=0;i<v.length;i++)v[i]*=scale
- }
- return v
-}
 function score(a:Float32Array,b:Float32Array){
  let xy=0
  // All template dimensions contain a multiple of four cells.
@@ -26,36 +10,12 @@ function score(a:Float32Array,b:Float32Array){
  return xy
 }
 
-// Compare the original strokes and a second, slightly smoothed rendering.
-// A one-pixel offset can otherwise disproportionately penalize thin fonts.
-function describe(grid:Float32Array,width:number){
- const smooth=new Float32Array(grid.length)
- for(let i=0;i<grid.length;i++){
-  const col=i%width
-  smooth[i]=(grid[i]*4+(col?grid[i-1]:grid[i])+(col+1<width?grid[i+1]:grid[i])+
-   (grid[i-width]??grid[i])+(grid[i+width]??grid[i]))/8
- }
- return {raw:unit(grid),smooth:unit(smooth)}
-}
 type Glyph=ReturnType<typeof describe>
 function similarity(a:Glyph,b:Glyph){
  return .35*score(a.raw,b.raw)+.65*score(a.smooth,b.smooth)
 }
-function statusWord(grid:Float32Array){
- return [describe(grid,28),describe(half(grid,0),14),describe(half(grid,1),14)]
-}
 
-// The dashboard also imports this module. Decode the fixed templates only
-// after a crop passes the geometry checks, then reuse them across readings.
-function buildModel(){
- const templates=[...marks,...marksExtra].map(([id,status,yes])=>({
-  id:describe(decodeGrid(id),24),status:describe(decodeGrid(status),48),yes:statusWord(decodeGrid(yes))
- }))
- const otherStatus=[...inactive,...inactiveExtra].map(s=>describe(decodeGrid(s),28))
- const fonts=[...digitSets,...digitsExtra].map(font=>font.map(s=>unit(decodeGrid(s))))
- const oldStyle=oldStyleDigits.map(font=>font.map(s=>unit(decodeGrid(s))))
- return {templates,otherStatus,fonts,oldStyle}
-}
+// Construct the model views only for crops that pass the basic size checks.
 let cachedModel:ReturnType<typeof buildModel>|undefined
 function getModel(){
  return cachedModel??=buildModel()
@@ -136,15 +96,6 @@ type Reading={state:'invalid'|'ineligible'|'approved';number:string;reason?:neve
 const invalid:Reading={state:'invalid',number:''}
 const ineligible:Reading={state:'ineligible',number:''}
 const bounds=(p:Uint8Array,top:number,bottom:number)=>inkBounds(p,320,0,top,320,bottom)
-function half(grid:Float32Array,side:number){
- const a=new Float32Array(14*16)
- for(let y=0;y<16;y++){
-  const start=y*28+side*14
-  a.set(grid.subarray(start,start+14),y*14)
- }
- return a
-}
-
 function readStatus(p:Uint8Array,value:Region){
  // Check the entire value and both syllables with the same font.
  // 휴학 shares the second syllable. Never match a substring of 재학예정.

@@ -43,10 +43,11 @@ async function render(withPractice){
     assert(session)
     async function html(route,marker){
       const res=await mf.dispatchFetch(origin+route,{redirect:'manual',
-        headers:marker==='login'?{}:{cookie}})
+        headers:marker==='login'||marker==='home'?{}:{cookie}})
       assert.equal(res.status,200)
       assert(!res.headers.has('set-cookie')&&!res.headers.has('x-admin-shell'))
       const view=await res.text()
+      if(marker==='home')assert(view.includes('public-header')&&view.includes('삼육동행'))
       for(const name of ['login','console','practice'])
         assert.equal(view.includes('data-owner-'+name+'="true"'),marker===name,route+' '+name)
       for(const value of [key,hash,cookie.split('=')[1],session,origin])
@@ -59,6 +60,7 @@ async function render(withPractice){
       pages.practiceLogin=await html('/admin/practice','login')
       pages.practice=await html('/admin/practice','practice')
     }else{
+      pages.home=await html('/','home')
       pages.login=await html('/admin','login')
       pages.console=await html('/admin','console')
     }
@@ -76,4 +78,4 @@ export * from './vinext-worker.js'
 const pages=Object.freeze(${JSON.stringify(pages)})
 export default {...worker,fetch(request,env,ctx){return worker.fetch(request,env,ctx,pages)}}
 `)
-console.log('운영자 로그인·관리·연습 화면 사전 렌더링 완료')
+console.log('홈·운영자 로그인·관리·연습 화면 사전 렌더링 완료')

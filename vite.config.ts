@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import vinext from 'vinext'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { sites } from './scripts/vite/sites-vite-plugin'
+import { suwingsTemplates } from './scripts/suwings-plugin'
 
 export default defineConfig(({ command }) => ({
   server: {
@@ -11,6 +12,7 @@ export default defineConfig(({ command }) => ({
     fs: { deny: ['.env', '.env.*', '**/.dev.vars*', '**/.wrangler/**', '**/*.{crt,pem}', '**/.git/**'] },
   },
   plugins: [
+    suwingsTemplates(),
     vinext(),
     ...(command === 'serve' ? [sites({ mockAuth: true })] : []),
     cloudflare({

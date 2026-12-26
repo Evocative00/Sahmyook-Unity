@@ -110,6 +110,10 @@ async function exercise(format, run, bindings = {}) {
       const call = { url, auth: request.headers.get('authorization'), idempotency: request.headers.get('idempotency-key') }
       calls.push(call)
       assert.equal(request.method, 'POST')
+      if (url.href === 'https://challenges.cloudflare.com/turnstile/v0/siteverify' && mock.duringVerification) {
+        await mock.duringVerification()
+        return MockResponse.json({ success: true, hostname: new URL(origin).hostname, action: 'school_mail' })
+      }
       if (url.href === 'https://oauth2.googleapis.com/token' && format === 'school')
         return MockResponse.json({ access_token: access, token_type: 'Bearer', expires_in: 3600 })
       call.body = await request.json()
@@ -382,6 +386,17 @@ async function checkDeliveryEvents(configured) {
       private_key: privateKey.export({ format: 'pem', type: 'pkcs8' }),
     }),
     ...(configured ? { RESEND_WEBHOOK_SECRET: webhookKey } : {}),
+  }
+  if (configured) {
+    // The operator may close or replace registration while Turnstile is pending.
+    await exercise('school', async ({ post, db, calls, mock }) => {
+      for (const enabled of [1, 0]) {
+        mock.duringVerification = () => db.prepare('UPDATE mail_service SET enabled=?, rev=rev+1').bind(enabled).run()
+        await post({ ...verify, turnstileToken: randomUUID() }, 403)
+        assert.deepEqual(paths(calls.splice(0)), ['/turnstile/v0/siteverify'], '설정 변경 뒤 이전 프로젝트로 발송 시도')
+      }
+      assert.equal(await db.prepare('SELECT COUNT(*) n FROM mail_challenges').first('n'), 0)
+    }, { ...bindings, TURNSTILE_SITE_KEY: 'mock-site', TURNSTILE_SECRET_KEY: 'mock-secret' })
   }
   await exercise('school', async ctx => {
     const { mf, db, calls, mock, confirm } = ctx
