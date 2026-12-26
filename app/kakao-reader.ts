@@ -1,5 +1,6 @@
 import {withLocalReader} from './receipt-reader'
-import {classifyCampus} from './kakao-campus'
+import {classifyWithNames,campusNames} from './campus-names'
+import {currentLogin,loginHeaders} from './student-session'
 import {locateRows,cropLine,wrongScreen} from './kakao-layout'
 import {compact,conflictingPayment,matchesField,payment,readDate,readTimes,type ReceiptField,type ReceiptLanguage} from './kakao-parse'
 import {validTime,type KakaoTrip,type KakaoResult} from './kakao-rules'
@@ -37,31 +38,54 @@ function summary(trip:KakaoTrip){
 // Only the operator rehearsal renders a synthetic summary. A live application
 // uses the masked screenshot as its evidence, even if recognition fails.
 export async function readKakao(file:File,signal?:AbortSignal):Promise<KakaoResult>{
-  const trip=await readKakaoTrip(file,signal)
+  const trip=await readKakaoTrip(file,signal,true)
   return {...trip,proof:summary(trip)}
 }
 
-export async function readKakaoTrip(file:File,signal?:AbortSignal):Promise<KakaoTrip>{
+// Optional, fixed operator names only. Never submit OCR text or the file.
+async function additionalNames(practice:boolean){
+  try{
+    const login=practice?null:currentLogin()
+    if(!practice&&!login)return []
+    const res=await fetch('/api?campus=1',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500),
+      headers:login?loginHeaders(login):{'x-ride-console':'1'}})
+    return res.ok?campusNames((await res.json() as {names:unknown}).names)??[]:[]
+  }catch{return []}
+}
+export async function readKakaoTrip(file:File,signal?:AbortSignal,practice=false):Promise<KakaoTrip>{
   const layout=await locateRows(file)
   const {paper,rows}=layout,w=paper.canvas.width
   const split=(i:number)=>rows[i]?.gap&&rows[i].left<w*.22&&rows[i].right>w*.72
   // The blue total is below the ride, taxi and fare sections. Do not fall back
   // to reading all numbers on screen if the user selects the history list.
-  const candidates=rows.map((row,i)=>row.blue&&split(i)&&i>=11?i:-1).filter(i=>i>=0)
+  // The driver and licence plate may be masked. Require all receipt sections,
+  // including at least one fare row, without requiring their private contents.
+  const minimumRows=8
+  const candidates=rows.map((row,i)=>row.blue&&split(i)&&i>=minimumRows?i:-1).filter(i=>i>=0)
   if(candidates.length!==1||rows.length>70)throw Error(wrongScreen)
   const total=candidates[0]
-  const headers=rows.map((row,i)=>i<=total-11&&split(i)&&row.bottom-row.top>w*.023?i:-1).filter(i=>i>=0)
+  // A tip or coupon adds rows before the total. Prefer the large title
+  // followed by an unsplit ride heading, not the rows nearest the fare.
+  const headers=rows.map((row,i)=>i<=total-minimumRows&&split(i)&&!split(i+1)&&row.bottom-row.top>w*.023?i:-1)
+    .filter(i=>i>=0).sort((a,b)=>(rows[b].bottom-rows[b].top)-(rows[a].bottom-rows[a].top))
   if(!headers.length)throw Error(wrongScreen)
+  const aliases=additionalNames(practice)
   const trip=await withLocalReader(async worker=>{
     await worker.setParameters({tessedit_pageseg_mode:'7'})
-    const read=async(i:number,side:'left'|'right',size=44,cutUnit=false)=>{
+    const read=async(i:number,side:'left'|'right'|'all',size=44,cutUnit=false)=>{
       if(signal?.aborted)throw Error('판독이 취소됐어요.')
       const {data}=await worker.recognize(cropLine(layout,i,side,size,cutUnit))
       return {text:compact(data.text),confidence:data.confidence}
     }
-    const label=async(i:number,size=44)=>i>=0&&i<rows.length?(await read(i,'left',size)).text:''
+    const labels=new Map<string,string>()
+    const label=async(i:number,size=44)=>{
+      if(i<0||i>=rows.length)return ''
+      const key=i+'/'+size
+      if(!labels.has(key))labels.set(key,(await read(i,'left',size)).text)
+      return labels.get(key)!
+    }
     let head=-1,language:ReceiptLanguage='ko'
-    for(const i of headers.slice(-4).reverse()){
+    for(const i of headers.slice(0,4)){
       for(const size of [44,28,38]){
         const title=await label(i,size)
         if(matchesField(title,'ko','title')){head=i;break}
@@ -79,7 +103,7 @@ export async function readKakaoTrip(file:File,signal?:AbortSignal):Promise<Kakao
     if(!await matches(total,'total'))throw Error('파란색 결제 금액 줄이 선명하게 나온 원본 캡처를 선택해 주세요.')
     if(!await matches(head+1,'ride'))throw Error(wrongScreen)
     const origin=head+2
-    if(!split(origin)||!await matches(origin,'from'))throw Error(wrongScreen)
+    if(!await matches(origin,'from'))throw Error(wrongScreen)
     // Long addresses may wrap. Anchor on labels, not on the row count.
     const find=async(name:ReceiptField,first:number,last:number)=>{
       for(let i=first;i<=last&&i<rows.length;i++){
@@ -89,9 +113,9 @@ export async function readKakaoTrip(file:File,signal?:AbortSignal):Promise<Kakao
     }
     const destination=await find('to',origin+1,origin+2)
     const time=await find('time',destination+1,destination+2)
-    if(!split(destination)||!split(time))throw Error(wrongScreen)
-    const taxi=await find('taxi',time+1,Math.min(time+4,total-4))
-    const fare=await find('fare',taxi+2,total-2)
+    if(!split(time)||(!split(origin)&&!split(destination)))throw Error(wrongScreen)
+    const taxi=await find('taxi',time+1,Math.min(time+4,total-3))
+    const fare=await find('fare',taxi+1,total-2)
     const paid=await find('paidAt',total+1,total+5)
     if(!split(paid))throw Error(wrongScreen)
     for(let i=fare+1;i<Math.min(rows.length,paid+3);i++){
@@ -101,11 +125,11 @@ export async function readKakaoTrip(file:File,signal?:AbortSignal):Promise<Kakao
     }
     const date=readDate((await read(head,'right')).text)||readDate((await read(head,'right',32)).text)
     const times=readTimes((await read(time,'right')).text)||readTimes((await read(time,'right',32)).text)
-    let paidDate=''
+    let paidDate='',paidTime=''
     for(const size of [44,32,52]){
       const paidLine=(await read(paid,'right',size)).text
       if(validTime(paidLine.slice(-5)))paidDate=readDate(paidLine.slice(0,-5))
-      if(paidDate)break
+      if(paidDate){paidTime=paidLine.slice(-5);break}
     }
     if(!paidDate)throw Error('결제 일시가 선명하게 보이도록 다시 캡처해 주세요.')
     const midnight=times&&times.start>times.end
@@ -114,25 +138,39 @@ export async function readKakaoTrip(file:File,signal?:AbortSignal):Promise<Kakao
       throw Error('이용일과 결제일이 달라요. 날짜가 모두 보이는 이용 상세 화면인지 확인해 주세요.')
     const place=async(i:number,limit:number)=>{
       const recognize=async(size:number)=>{
-        let text=(await read(i,'right',size)).text
-        if(limit>i+1)text+=(await read(i+1,'right',size)).text
-        return classifyCampus(text)
+        // A masked non-school endpoint can be entirely blank. Keep it unknown.
+        let text=split(i)?(await read(i,'right',size)).text:''
+        // A wrapped address has no field label on the continuation line.
+        // A gap between words must not drop a qualifier such as "맞은편".
+        if(limit>i+1)text+=(await read(i+1,'all',size)).text
+        return classifyWithNames(text,await aliases)
       }
       const first=await recognize(44),second=await recognize(58)
       if(first.state==='campus'&&second.state==='campus'&&first.label===second.label)return first
-      if((first.state==='campus'||second.state==='campus')&&first.state!=='outside'&&second.state!=='outside'){
-        const third=await recognize(32)
-        if(third.state==='campus'&&(first.label===third.label||second.label===third.label))return third
+      const readings=[first,second]
+      if(readings.some(p=>p.state==='campus'||p.state==='near')&&!readings.some(p=>p.state==='outside')){
+        for(const size of [32,48]){
+          const extra=await recognize(size)
+          if(extra.state==='campus'&&readings.some(p=>p.label===extra.label))return extra
+          readings.push(extra)
+          if(extra.state==='outside'||!readings.some(p=>p.state==='campus'))break
+        }
       }
-      if([first.state,second.state].some(v=>v==='campus'||v==='near'))return {state:'near' as const}
+      if(readings.some(p=>p.state==='campus'||p.state==='near'))return {state:'near' as const}
       return first.state==='outside'?first:second
     }
     const from=await place(origin,destination),to=await place(destination,time)
     const amount=[await read(total,'right'),await read(total,'right',38)]
-    if(!payment(amount,[]).amount)amount.push(await read(total,'right',52))
+    if(!amount.every(line=>payment([line],[]).amount))amount.push(await read(total,'right',52))
+    // On narrow captures the currency glyph can merge with the last digit.
+    // Retry the intact payment line before changing the reader to digits only.
+    if(!payment(amount,[]).amount)amount.push(await read(total,'right',60))
     await worker.setParameters({tessedit_char_whitelist:'0123456789,.'})
     const digits=[await read(total,'right',32,true),await read(total,'right',54,true)]
-    return {date,start:times?.start||'',end:times?.end||'',origin:from,destination:to,...payment(amount,digits)}
+    if(!payment(amount,digits).confirmed)digits.push(await read(total,'right',42,true))
+    // Do not keep the payment timestamp. Only pass a review flag on discrepancy.
+    return {date,start:times?.start||'',end:times?.end||'',origin:from,destination:to,...payment(amount,digits),
+      ...(times&&(times.end!==paidTime||Boolean(midnight)!==(date!==paidDate))?{paymentTimeMismatch:true as const}:{})}
   },signal)
   return trip
 }

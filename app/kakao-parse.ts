@@ -16,7 +16,7 @@ export function matchesField(text:string,language:ReceiptLanguage,field:ReceiptF
   return compact(text).toLowerCase()===compact(fields[language][field]).toLowerCase()
 }
 export function conflictingPayment(label:string){
-  return /취소|미결제|환불|실패|예상|결제대기|결제금액|cancel|unpaid|refund|fail|estimat|pending|incomplete|declin|paymentcomplete/i.test(compact(label))
+  return /취소|미결제|결제미완료|미승인|환불|실패|예상|결제대기|결제금액|cancel|unpaid|refund|fail|estimat|pending|incomplete|notpaid|notcompleted?|declin|revers(?:ed|al)|paymentcomplete/i.test(compact(label))
 }
 
 export function readDate(text:string){
@@ -38,7 +38,7 @@ function money(text:string,withUnit:boolean){
   const raw=compact(text)
   if(withUnit&&!raw.endsWith('원'))return 0
   const value=withUnit?raw.slice(0,-1):raw
-  if(!/^[1-9](?:\d{0,6}|\d{0,2}(?:[.,]\d{3}){1,2})$/.test(value))return 0
+  if(!/^[1-9](?:\d{0,6}|\d{0,2}([.,])\d{3}(?:\1\d{3})?)$/.test(value))return 0
   const n=Number(value.replace(/[.,]/g,''))
   return n<=1000000?n:0
 }
@@ -50,7 +50,10 @@ export function payment(full:Read[],digits:Read[]){
   // both digit crops, while still requiring review for any disagreement.
   const won=candidates.find(n=>n&&values.filter(v=>v===n).length>=2)??candidates.find(n=>n>0)??0
   const matches=values.filter(n=>n&&n===won).length
-  const conflict=[...candidates,...values].some(n=>n&&won&&n!==won)
+  // A different pass that read a negative/refunded amount may have lost a
+  // minus sign or the second value under the digits-only whitelist.
+  const conflict=[...candidates,...values].some(n=>n&&won&&n!==won)||
+    full.some(v=>/[-−–—(]|원.*\d/.test(compact(v.text))||conflictingPayment(v.text))
   const clear=digits.some((v,i)=>values[i]===won&&v.confidence>=70)
   const confirmed=!!won&&!conflict&&matches>=2&&clear&&full.some((v,i)=>candidates[i]===won&&v.confidence>=50)
   // Numeric-only passes may miss a minus sign, a zero or part of a character.

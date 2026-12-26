@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers'
+import {noteSuccess} from './health-server'
 import {enrollmentFormat,selectedFormat,type Evidence,type EnrollmentState,type MemberKind} from './data'
 import {mailState} from './mail-server'
 import {ProofUpload} from './proof-store'
@@ -143,6 +144,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
    if(/UNIQUE constraint.*enrollments\.numberKey/i.test(String(e)))return json('이미 승인한 학번입니다. 본인 학번이라면 운영자에게 문의해 주세요.',409)
    throw e
   }
+  noteSuccess(approved?'auto':'manual',now)
   if(!approved)await notifyPending()
   return Response.json({ok:true,state},{headers:{'Cache-Control':'private, no-store'}})
  }
@@ -185,7 +187,7 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
 }
 
 const flags={unpaid:'미결제·취소 문구',estimate:'예상 요금 가능성',amount:'신청액과 영수증 금액 대조 필요',unclear:'결제 내역 확인 필요',unreadable:'직접 판독 필요',duplicate:'같은 사진 반복'}
-type ImageMark={digest:string;hash:string;checks:string[];practiceTrip?:string;receipt?:ReceiptReview;kakaoRide?:string}
+type ImageMark={digest:string;hash:string;checks:string[];practiceTrip?:string;receipt?:ReceiptReview;kakaoRide?:string;kakaoWindow?:string}
 export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flags?:string[]},claim?:CheckedReceipt):Promise<ImageMark>{
  const digest=hex(await crypto.subtle.digest('SHA-256',buf))
  const hash=/^[a-f0-9]{16}$/.test(str(entry?.hash))?str(entry?.hash):''
@@ -194,24 +196,35 @@ export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flag
  const mark:ImageMark={digest,hash,checks}
  if(claim){
   mark.receipt=claim.receipt
-  if(claim.comparison)mark.kakaoRide=await fingerprint(enc.encode('kakao-ride:'+claim.comparison))||undefined
+  if(claim.comparison){
+   // Compare a ride with a revised fare without keeping the actual timestamps.
+   const window=claim.comparison.slice(0,claim.comparison.lastIndexOf('/'))
+   mark.kakaoRide=await fingerprint(enc.encode('kakao-ride:'+claim.comparison))||undefined
+   if(hash)mark.kakaoWindow=await fingerprint(enc.encode('kakao-window:'+window))||undefined
+  }
  }
  return mark
 }
 export function parseScan(scan?:string|null):ImageMark[]{return scan?JSON.parse(scan):[]}
 const bits=[0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4]
-function similar(a:string,b:string){
+function similar(a:string,b:string,maxDifferences=3){
  if(!a||!b)return false
  let differences=0
- for(let i=0;i<16;i++){differences+=bits[parseInt(a[i],16)^parseInt(b[i],16)];if(differences>3)return false}
+ for(let i=0;i<16;i++){differences+=bits[parseInt(a[i],16)^parseInt(b[i],16)];if(differences>maxDifferences)return false}
  return true
+}
+// Looser image similarity is a review hint only when both ride times also
+// agree on the same day. An identical template alone is not sufficient.
+function revisedFare(a:ImageMark,b:ImageMark){
+ return !!a.kakaoWindow&&a.kakaoWindow===b.kakaoWindow&&a.kakaoRide!==b.kakaoRide&&similar(a.hash,b.hash,8)
 }
 // Four 16-bit bands provide candidates for distance <= 3: at least one band must agree.
 // Only the server digest is authoritative. Browser OCR and perceptual hashes are hints.
 type Candidate={id:string;mark:ImageMark}
 export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
  const byKey=new Map<string,Candidate[]>()
- const keys=(m:ImageMark)=>['file:'+m.digest,...(m.kakaoRide?['ride:'+m.kakaoRide]:[]),...(m.hash?[0,4,8,12].map(i=>i+':'+m.hash.slice(i,i+4)):[])]
+ const keys=(m:ImageMark)=>['file:'+m.digest,...(m.kakaoRide?['ride:'+m.kakaoRide]:[]),
+  ...(m.kakaoWindow?['window:'+m.kakaoWindow]:[]),...(m.hash?[0,4,8,12].map(i=>i+':'+m.hash.slice(i,i+4)):[])]
  for(const row of rows){
   if(!row.scan||row.state==='cancelled'||row.state==='rejected')continue
   for(const mark of parseScan(row.scan)){
@@ -233,6 +246,7 @@ export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
    for(const other of marks.slice(0,i)){
     if(other.digest===m.digest)out.add('동일한 사진 반복')
     else if(m.kakaoRide&&other.kakaoRide===m.kakaoRide)out.add('카카오 T 이용 시각과 금액이 같은 사진 두 장')
+    else if(revisedFare(m,other))out.add('카카오 T 운행 시각과 사진이 유사하지만 결제 금액이 달라요. 두 원본을 비교하세요.')
     else if(similar(other.hash,m.hash))out.add('비슷한 사진 두 장')
    }
    for(const key of keys(m)){
@@ -241,6 +255,7 @@ export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
      if(row.id===id)continue
      if(row.mark.digest===m.digest)out.add('동일한 사진 · '+row.id)
      else if(m.kakaoRide&&row.mark.kakaoRide===m.kakaoRide)out.add('카카오 T 이용 시각·금액 일치 · '+row.id)
+     else if(revisedFare(m,row.mark))out.add('카카오 T 운행 시각 일치 · 사진 유사 · 결제 금액 차이 확인 · '+row.id)
      else if(similar(row.mark.hash,m.hash))out.add('비슷한 사진 · '+row.id)
     }
    }

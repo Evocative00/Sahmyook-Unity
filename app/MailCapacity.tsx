@@ -85,6 +85,7 @@ function MailLimits({usage,run}:Props){
    <span>매일 오전 9시 초기화 (한국 시간)</span>
   </div>
   <div role="status">
+   {!!usage.queued&&<p className="small">학교 가입 인증번호 재시도 예약 {messages(usage.queued)} · 탭을 닫으면 발송되지 않으며 예약 시각에 집계에서 빠집니다.</p>}
    {level!=='normal'&&<div className="mail-capacity-warning">
     <TriangleAlert size={18} aria-hidden="true"/>
     <div>

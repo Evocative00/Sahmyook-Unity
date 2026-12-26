@@ -28,7 +28,7 @@ function Trip({result:r,direction}:{result:KakaoResult;direction:Direction}){
     <div><dt>운행 시간</dt><dd>{validTime(r.start)?r.start:'–'} → {validTime(r.end)?r.end:'–'}</dd></div>
     <div><dt>출발</dt><dd>{place(r.origin,direction==='outbound')}</dd></div>
     <div><dt>도착</dt><dd>{place(r.destination,direction==='inbound')}</dd></div>
-    <div><dt>결제 금액</dt><dd>{r.amount>0?won(r.amount):'확인 불가'}</dd></div>
+    <div><dt>결제 금액 · {r.confirmed?'교차 판독 일치':'원본 확인 필요'}</dt><dd>{r.amount>0?won(r.amount):'확인 불가'}</dd></div>
   </dl>
 }
 
@@ -136,7 +136,7 @@ export function KakaoPractice({data,existing,run}:Props){
         <h3>{verdict==='pass'?<CheckCircle2 aria-hidden="true"/>:<AlertCircle aria-hidden="true"/>}{verdicts[verdict]}</h3>
         {duplicate&&<p>이미 연습 신청한 택시 이용 내역이에요. 같은 내역은 중복 신청할 수 없어요.</p>}
         {decision.reasons.map(reason=><p key={reason}>{reason}</p>)}
-        {verdict==='pass'&&<p>연습 기준일과 방향이 맞아요. 신청 후 운영자가 최종 승인해요.</p>}
+        {verdict==='pass'&&<p>연습 기준일, 학교 위치, 이동 방향과 최종 결제액을 확인했어요. 신청 후 운영자가 최종 승인해요.</p>}
       </div>
       {existing&&!duplicate&&<p>이미 신청한 내역이 있어요. 다른 캡처도 한 장씩 판독해 볼 수 있어요.</p>}
       {verdict!=='block'&&!existing&&(!data

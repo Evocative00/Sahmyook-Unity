@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { createHash, randomBytes, hkdfSync, createHmac } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { Miniflare } = require('miniflare')
+const { Miniflare, Response: MockResponse } = require('miniflare')
 
 const root = path.resolve(__dirname, '..')
 const dist = path.join(root, 'dist/server')
@@ -18,10 +18,20 @@ async function exercise(configured) {
   const key = hex()
   const mailKey = hex()
   let outbound = 0
+  const notices=[]
+  // Run scheduled events in memory. This module is never deployed.
+  const tick={type:'ESModule',path:path.join(dist,'test-owner-clock.js'),contents:`
+    import worker from './index.js'
+    export default {async fetch(req,env,ctx){
+      if(new URL(req.url).pathname!=='/local-tick')return worker.fetch(req,env,ctx)
+      await worker.scheduled({cron:'*/5 * * * *',scheduledTime:Date.now()},env,ctx)
+      return new Response(null,{status:204})
+    }}`}
   const mf = new Miniflare({
+    cf:false,
     compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
     modulesRoot: dist,
-    modules: ['index.js', ...files].map(file => ({ type: 'ESModule', path: path.join(dist, file) })),
+    modules: [tick,...['index.js', ...files].map(file => ({ type: 'ESModule', path: path.join(dist, file) }))],
     d1Databases: ['DB'], d1Persist: false,
     bindings: {
       FREE_PROOFS: '1', MAIL_KEY: mailKey, PAYMENT_KEY: hex(),
@@ -32,7 +42,13 @@ async function exercise(configured) {
       }),
       ...(configured ? { OWNER_KEY_HASH: digest(key) } : {}),
     },
-    outboundService: () => { outbound++; throw Error('Unexpected outbound request') },
+    outboundService: async req => {
+      if(req.url==='https://api.resend.com/emails'&&req.method==='POST'){
+        notices.push(await req.json())
+        return new MockResponse('{}',{status:200})
+      }
+      outbound++; throw Error('Unexpected outbound request')
+    },
   })
   async function request(url, headers = {}, body, status = 200) {
     const res = await mf.dispatchFetch(origin + url, {
@@ -151,6 +167,10 @@ async function exercise(configured) {
     assert.equal((await api(session)).reconciliationLog, undefined)
     await checkProofs(db, request, api, owner, session, initial.config.rev)
     await checkMailCapacity(db, api, owner, session, mailKey)
+    await checkHealth(db,api,owner,session,notices,async()=>{
+      const res=await mf.dispatchFetch(origin+'/local-tick')
+      assert.equal(res.status,204)
+    })
 
     const logout = await request('/owner', session, { action: 'logout' })
     assert.equal((await logout.json()).ok, true)
@@ -169,6 +189,37 @@ async function exercise(configured) {
     assert.equal(outbound, 0)
     console.log('독립 서버 · 인증, 출처, 세션 쿠키, 운영자 전용 조회와 로그아웃 후 접근 차단 통과')
   } finally { await mf.dispose() }
+}
+
+async function checkHealth(db,api,owner,session,notices,tick){
+  assert.equal((await api()).health,undefined)
+  assert.equal((await api(session)).health,undefined)
+  assert.equal((await api(consoleView)).health,undefined)
+  const change={action:'healthMail',consent:true,address:'operator@example.test'}
+  await api(consoleView,change,401)
+  await api(owner,{...change,consent:false},403)
+  await api(owner,{...change,address:'no-address'},400)
+  const t=Date.now(),start=t-t%300000
+  await db.prepare('INSERT INTO auth_mail_quota VALUES(?,1,?)').bind('ops:v1:'+start+':limits',t+3600000).run()
+  await tick()
+  assert.equal(notices.length,0)
+  await api(owner,change)
+  await api(owner,{action:'alertSave',consent:true,url:''})
+  const data=await api(owner)
+  assert.equal(data.health.mailEnabled,true)
+  assert.equal(data.health.chart.reduce((n,c)=>n+c.limits,0),1)
+  assert(!JSON.stringify(data).includes(change.address))
+  assert(!(await db.prepare('SELECT hook FROM alerts WHERE id=2').first('hook')).includes(change.address))
+  await Promise.all([tick(),tick()])
+  assert.equal(notices.length,1)
+  assert.deepEqual(notices[0].to,[change.address])
+  assert.match(notices[0].text,/1102/)
+  assert((await api(owner)).health.lastMail>=t)
+  await api(owner,{...change,address:''})
+  await tick()
+  assert.equal(notices.length,1)
+  assert.equal((await api(owner)).health.mailEnabled,false)
+  console.log('운영자 전용 서버 상태, 예약 점검·수신 동의·주소 암호화·중복 경보 방지·해제 확인')
 }
 
 async function checkMailCapacity(db, api, owner, session, mailKey) {

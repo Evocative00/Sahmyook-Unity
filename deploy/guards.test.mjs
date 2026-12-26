@@ -143,7 +143,7 @@ test('staging pins production storage and cron while keeping other Workers isola
   assert.throws(()=>proofConfig(worker,isolated))
   const proofs=proofConfig(worker,publicUrl)
   const bucket={binding:'BUCKET',bucket_name:'sudonghaeng-private-proofs'}
-  assert.deepEqual(proofs,{vars:{FREE_PROOFS:'1'},r2_buckets:[bucket],triggers:{crons:['17 * * * *']}})
+  assert.deepEqual(proofs,{vars:{FREE_PROOFS:'1'},r2_buckets:[bucket],tail_consumers:[{service:'samyook-donghaeng-monitor'}],triggers:{crons:['17 * * * *','*/5 * * * *']}})
   const staged={...proofs,name:worker,preview_urls:false,workers_dev:true,
     compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],
     ratelimits:[{name:'OWNER_LOGIN_LIMIT',namespace_id:'83117',simple:{limit:8,period:60}}],
@@ -151,7 +151,7 @@ test('staging pins production storage and cron while keeping other Workers isola
   checkStage(staged,'db','practice')
   for(const changed of [{r2_buckets:undefined},{r2_buckets:[]},{r2_buckets:[bucket,bucket]},
     {r2_buckets:[{...bucket,endpoint:'https://example.org/'}]},{vars:{FREE_PROOFS:'1',R2_ENDPOINT:'bad'}},
-    {vars:{}},{triggers:{}},{preview_urls:true},{workers_dev:false},{compatibility_flags:[]},
+    {vars:{}},{triggers:{}},{tail_consumers:[]},{tail_consumers:[{service:'other'}]},{preview_urls:true},{workers_dev:false},{compatibility_flags:[]},
     {ratelimits:[]},{d1_databases:[staged.d1_databases[0]]}]){
     assert.throws(()=>checkStage({...staged,...changed},'db','practice'))
   }

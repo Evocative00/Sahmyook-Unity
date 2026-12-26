@@ -76,6 +76,16 @@ test('영문 주소에서 비슷한 번지와 도로명, 다른 지역, 빠진 �
     '815 Hwarang-ro, Nowon-gu, Seoul 01796','Sahmyook University 815-1, Hwarang-ro, Nowon-gu, Seoul',
   ]) assert.notEqual(classifyCampus(input).state,'campus',input)
 })
+test('영문 승차 지점과 후문 별칭을 인식하되 학교 밖 지점이나 OCR로 깨진 주소는 확인한다',()=>{
+  const address='815, Hwarang-ro, Nowon-gu, Seoul'
+  assert.equal(classifyCampus('Sahmyook Univ. Front Gate Taxi Pick-up Zone').label,'삼육대학교 정문')
+  assert.equal(classifyCampus(address+' (Back Gate) Drop-off Point').label,'삼육대학교 후문')
+  assert.equal(classifyCampus('삼육대학교 후문 Taxi Stand').label,'삼육대학교 후문')
+  assert.equal(classifyCampus('Sahmyook University Central Library').label,'삼육대학교 중앙도서관')
+  check('near',['Sahmyook Univ. Main Entrance Bus Stop','Opposite Sahmyook University Rear Gate','8I5 Hwarang-ro, Nowon-gu, Seoul'])
+  check('outside',['Sahmyook Univ. Hospital Main Gate'])
+  check('unknown',['Front Gate Taxi Pick-up Zone','East Entrance'])
+})
 
 test('학교 부근의 정류장, 상가, 불확실한 표기 및 교명 없는 건물은 검토 대상으로 둔다',()=>{
   check('near',[

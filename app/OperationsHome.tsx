@@ -11,6 +11,7 @@ import {phases, won, type Dashboard, type Phase, type ProofStorage} from './data
 import type {Run} from './Ride'
 import {ledger, totals} from './ledger'
 import './operations-home.css'
+import {ServiceHealth} from './ServiceHealth'
 
 const koreaTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone:'Asia/Seoul', month:'numeric', day:'numeric',
@@ -101,6 +102,7 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
         <button type="button" onClick={()=>go('taxi')}><CarTaxiFront/>택시 모집 <b data-open={!!activeTrips}>{activeTrips}회차</b></button>
       </div>
     </section>
+    <ServiceHealth data={data} open={()=>go('mail')}/>
     <section className="box op-tasks">
       <div className="row">
         <h2>신청부터 수령까지</h2>

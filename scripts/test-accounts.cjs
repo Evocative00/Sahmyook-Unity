@@ -1619,6 +1619,7 @@ const admin = 'organizer';
             return part();
         }
         const sent = await transfer(first.id, 11000);
+        assert.equal((await send(donor)).myImpact, undefined);
         await approve(second.id);
         await send(donor, 'match', { ...match, matchVersion: (await send(donor)).matchVersion }, 409);
         await send(phone, 'receive', ref(sent));
@@ -1630,6 +1631,9 @@ const admin = 'organizer';
         assert.deepEqual(final.reconciliationLog.map(row => row.amount).sort(), [11000, 19000]);
         assert.equal(final.stats.total, baseline.stats.total + cap);
         assert.equal(final.stats.done, baseline.stats.done + 2);
+        assert.deepEqual((await publicSummary(donor)).myImpact, { confirmed: cap, students: 1 });
+        assert.equal((await publicSummary('')).myImpact, undefined);
+        assert.equal((await publicSummary(student)).myImpact, undefined);
         assert.equal(await proofs(), initialProofs);
         await send(admin, 'mailToggle', { open: false, rev: final.mail.manager.rev });
         await send(admin, 'save', { ...cfg, rev: configRev, accepting: 0, funding: 0, stage: 'closed' });
@@ -1923,6 +1927,12 @@ const admin = 'organizer';
         await review(both, [home, school], row => assert.deepEqual(row.receipts, [
             outbound, { kind: 'kakao', direction: 'inbound', reasons: [] },
         ]));
+        // A changed fare and a one-bit change in each of the four image bands
+        // defeat both the exact ride match and the ordinary 3-bit threshold.
+        const similar = { ...both, scan: [scan[0], { hash: '0e7f74bc38da8103', flags: [] }] };
+        const revised = { ...school, trip: { ...school.trip, start: ride.start, end: ride.end } };
+        await review(similar, [home, revised], row => assert(row.risk.some(w => /운행 시각.*사진.*결제 금액/.test(w))));
+        await review(similar, [home, school], row => assert.equal(row.risk.length, 1));
         console.log('Receipt kinds, manual and matched taxi review, round trips, mixed transport and mandatory attestation passed');
     }
     await checkReceiptTypes();

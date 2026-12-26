@@ -6,6 +6,7 @@ const signup={requestType:'VERIFY_EMAIL',idToken:'fixture'}
 const reset={requestType:'PASSWORD_RESET',email:'example@syuin.ac.kr'}
 const limited=(seconds,body={})=>Response.json({ok:false,...body},{status:429,headers:{'Retry-After':String(seconds)}})
 const burst=()=>limited(2,{retryBurst:true})
+const queued=queueMs=>limited(2,{retryBurst:true,queueMs})
 const signal=()=>new AbortController().signal
 
 function simulate(t,respond){
@@ -37,6 +38,35 @@ test('혼잡이 이어져도 재시도는 3회까지이며 사용자가 링크�
  await assert.rejects(requestSchoolCode(reset,signal(),advance),/Firebase 링크/)
  assert.deepEqual(waits,[4000,6000,10000])
  assert.deepEqual(calls,Array(4).fill(['/api/auth-mail',reset]))
+})
+
+test('가입용 발송 대기열은 서버가 정한 시각까지 추가 조회 없이 기다린다',async t=>{
+ const {calls,waits,advance}=simulate(t,n=>n===1?queued(108_000):sent())
+ const reply=await requestSchoolCode(signup,signal(),advance)
+ assert.equal(reply.challengeId,'test')
+ assert.deepEqual(calls,[['/api/auth-mail',signup],['/api/auth-mail',signup]])
+ assert.deepEqual(waits,[108_040])
+})
+
+test('대기 중 취소한 탭에서는 재요청하지 않고 2분을 넘어가는 추가 대기는 중단한다',async t=>{
+ const {calls,waits,advance}=simulate(t,()=>queued(85_000))
+ const controller=new AbortController()
+ await assert.rejects(requestSchoolCode(signup,controller.signal,()=>queueMicrotask(()=>controller.abort())),{name:'AbortError'})
+ assert.equal(calls.length,1)
+ await assert.rejects(requestSchoolCode(signup,signal(),advance),e=>e instanceof MailNotSentError&&e.retryBurst)
+ assert.deepEqual(waits,[85_040])
+ assert.equal(calls.length,3)
+})
+
+test('발송 전 혼잡이 아니면 대기 예약을 무시하고 비밀번호 재설정에 장기 예약을 적용하지 않는다',async t=>{
+ const replies=[limited(2,{queueMs:20_000}),queued(40_000),sent(),queued(110_001),sent()]
+ const {calls,waits,advance}=simulate(t,n=>replies[n-1])
+ await assert.rejects(requestSchoolCode(signup,signal(),advance),e=>e instanceof MailRequestError&&!e.retryBurst)
+ assert.equal(calls.length,1)
+ assert.deepEqual(waits,[])
+ await requestSchoolCode(reset,signal(),advance)
+ await requestSchoolCode(signup,signal(),advance)
+ assert.deepEqual(waits,[4000,4000])
 })
 
 test('반송 주소 안내는 가입 번호 요청에만 표시하고 자동 재시도나 기존 번호 취소를 하지 않는다',async t=>{

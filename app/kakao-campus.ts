@@ -19,12 +19,13 @@ const facilities=[
 const compact=(name:string)=>name.toLowerCase().replace(/[\s&]/g,'')
 const places=new Map(facilities.map(name=>[compact(name),name]))
 const aliases:Record<string,string[]>={
-  정문:['maingate'],후문:['동문','동문후문','후문동문','eastgate','reargate'],
-  생활관:['기숙사','생활교육원','학생생활관','남학생생활관','여학생생활관','남자기숙사','여자기숙사'],
+  정문:['maingate','frontgate','mainentrance'],후문:['동문','동문후문','후문동문','eastgate','reargate','backgate','eastentrance','rearentrance'],
+  생활관:['기숙사','생활교육원','학생생활관','남학생생활관','여학생생활관','남자기숙사','여자기숙사','dormitory','residencehall'],
   에덴관:['에덴관여학생생활관'],시온관:['시온관남학생생활관'],
   백주년기념관:['100주년기념관','백주년관'],대강당:['선교70주년기념관','70주년기념관'],
   제1과학관:['1과학관'],제2과학관:['2과학관'],제3과학관:['3과학관'],제1실습관:['1실습관'],
-  중앙도서관:['도서관'],체육관:['체육관스포츠센터'],
+  중앙도서관:['도서관','centrallibrary','library'],체육관:['체육관스포츠센터','gymnasium'],
+  학생회관:['studentcenter','studentunionbuilding'],주차장:['parkinglot'],
   대운동장:['운동장'],아름동:['어린이집아름동'],다움동:['어린이집다움동'],
 }
 for(const [place,names] of Object.entries(aliases))for(const name of names)places.set(name,place)
@@ -66,7 +67,7 @@ export function classifyCampus(text:string):Endpoint{
   // Other institutions can share the 삼육 name, even the same street address.
   if(/병원|의료원|장례식장|삼육보건|초등학교|중학교|고등학교|삼육중고|삼육어학원|삼육재활|삼육식품|삼육두유|hospital|medicalcenter/.test(s))
     return {state:'outside'}
-  const school=/삼육대(?:학교|학(?!생))?|sahmyookuniversity/
+  const school=/삼육대(?:학교|학(?!생))?|sahmyook(?:university|univ)/
   const withoutAddress=s.replace(englishAddress,'')
     .replace(/화랑로815(?![\d.-]|번길|길)|공릉2?동26(?:-21|번지21호)(?![\d.-])/g,'')
   const anchored=school.test(s)||s!==withoutAddress
@@ -76,6 +77,8 @@ export function classifyCampus(text:string):Endpoint{
     .replace(/서울(?:특별시|시)?|노원구|공릉2?동/g,'')
     .replace(/^(?:교내|캠퍼스|본교)/,'')
     .replace(/(?:카카오t?)?(?:택시)?(?:승하차|승차|하차|탑승|승강)(?:지점|구역|장소|장|지|대|존)?(?:앞)?$/,'')
+    .replace(/(?:kakaot)?(?:taxi)?(?:pick-?up|drop-?off)(?:point|zone|area)?$/,'')
+    .replace(/(?:택시승강장|taxistand)$/,'')
     .replace(/(?:주차)?정산소$/,'')
   const point=tail.replace(/(?:출입구|입구|앞|옆|뒤)$/,'')
     .replace(/(?:앞|뒤|옆)?(?:지하|지상)?주차장$/,'')
@@ -93,7 +96,7 @@ export function classifyCampus(text:string):Endpoint{
   // Shared building names alone, abbreviated/misread school names and uncertain
   // numbers can prompt review, never a positive school match.
   if(namedHalls.includes(places.get(point)??'')||
-     /삼육(?:정문|후문)|삼유대|삼육태|삼륙대|삼옥대|화랑로8[il]5|공릉2?동26-/.test(s))
+     /삼육(?:정문|후문)|삼유대|삼육태|삼륙대|삼옥대|화랑로8[il]5|공릉2?동26-|8[1il]5-?hwarang-?ro|sahmyook/.test(s))
     return {state:'near'}
   if(/(?:[가-힣]{2,}(?:로|길|동|리)\d+|[가-힣]{2,}대(?:학교|정문|후문|기숙사|학생회관)|아파트|공항|터미널|시청|구청)/.test(s))
     return {state:'outside'}
