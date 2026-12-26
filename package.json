@@ -25,7 +25,7 @@
     "test:large": "npm run build && node scripts/test-event.cjs --large",
     "test:accounts": "npm run build && node scripts/test-accounts.cjs && node scripts/test-proof-lifecycle.cjs",
     "prebuild": "npm run prepare:ocr",
-    "build": "vinext build"
+    "build": "vinext build && node scripts/build-admin-pages.mjs"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",

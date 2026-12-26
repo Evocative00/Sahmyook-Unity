@@ -73,12 +73,32 @@ async function exercise(mode) {
     await res.arrayBuffer()
   }
   async function page(headers, expected) {
-    const res = await request('/admin/practice', headers)
+    // Inspect the redirect itself when practice is unavailable. Following it
+    // would test the /admin shell instead of the disabled practice route.
+    const res = await mf.dispatchFetch(origin + '/admin/practice', { headers, redirect: 'manual' })
     const html = await res.text()
     assert(res.status < 400)
+    if (!sites) assert.match(res.headers.get('cache-control') || '', /no-store/)
+    if (expected === 'disabled') {
+      assert(res.status >= 300)
+      assert.equal(new URL(res.headers.get('location'), origin).href, origin + '/admin')
+    }
+    assert.equal(res.headers.get('x-admin-shell'), expected === 'disabled' ? null : '1')
     assert.equal(html.includes('data-owner-practice="true"'), expected === 'practice')
-    if (expected === 'login') assert(html.includes('data-owner-login="true"'))
-    if (expected !== 'disabled') assert.equal(res.status, 200)
+    if (expected !== 'disabled') {
+      assert.equal(res.status, 200)
+      assert.equal(html.includes('data-owner-login="true"'), expected === 'login')
+      assert(!html.includes('data-owner-console="true"'))
+      assert.match(res.headers.get('content-type') || '', /^text\/html\b/i)
+      assert.equal(res.headers.get('x-frame-options'), 'DENY')
+      assert.equal(res.headers.get('set-cookie'), null)
+      if (expected === 'login') assert.match(html, /연습 화면/)
+      const head = await mf.dispatchFetch(origin + '/admin/practice', { method: 'HEAD', headers })
+      assert.equal(head.status, 200)
+      assert.equal(head.headers.get('x-admin-shell'), '1')
+      assert.match(head.headers.get('cache-control') || '', /no-store/)
+      assert.equal(await head.text(), '')
+    }
     assert(!html.includes(key) && !html.includes(digest(key)))
   }
   try {
@@ -90,6 +110,9 @@ async function exercise(mode) {
       await markPractice(sandbox)
       const trusted = { ...consoleView, 'oai-authenticated-user-id': 'test', 'oai-authenticated-user-email': 'admin@example.test' }
       assert.equal((await json('/api', trusted)).admin, true)
+      const consolePage = await request('/admin', trusted)
+      assert.equal(consolePage.headers.get('x-admin-shell'), null)
+      await consolePage.arrayBuffer()
       await page(trusted, 'disabled')
       await denied(admin, trusted, start, [401])
       return
@@ -110,6 +133,10 @@ async function exercise(mode) {
     await markPractice(sandbox)
     await page({}, 'login')
     await page(session, 'practice')
+    await page({ ...consoleView, 'oai-authenticated-user-id': 'test', 'oai-authenticated-user-email': 'admin@example.test' }, 'login')
+    const consolePage = await request('/admin', session)
+    assert.equal(consolePage.headers.get('x-admin-shell'), '1')
+    assert.match(await consolePage.text(), /data-owner-console="true"/)
     assert.doesNotMatch(await (await request('/admin')).text(), /href="\/admin\/practice"/)
     await denied(admin, consoleView)
     await denied(admin, {}, start)
