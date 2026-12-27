@@ -1,30 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {distanceToHall,inWindow,ktxHold,ktxWindow,positionError} from '../app/ktx-checkin.ts'
+import {inWindow,ktxHold,ktxWindow,ktxGestures,ktxDuration,missionExpiry} from '../app/ktx-checkin.ts'
+import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
-const here={latitude:37.643927,longitude:127.105538,accuracy:20,measuredAt:now}
-test('현장 확인 시간은 한국 시간 14시 30분부터 20시 직전까지',()=>{
+test('현장 미션은 한국 시간 14시 30분부터 20시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
  const {start,end}=ktxWindow
  assert.equal(start,Date.parse('2026-12-28T05:30Z'))
  assert.equal(end,Date.parse('2026-12-28T11:00Z'))
- for(const t of [start,end-1])assert.equal(positionError({...here,measuredAt:t},t),'')
- for(const t of [start-1,end])assert.ok(!inWindow(t)&&positionError(here,t))
- assert.ok(positionError({...here,measuredAt:start-1},start))
+ for(const t of [start,end-1])assert.equal(inWindow(t),true)
+ for(const t of [start-1,end])assert.equal(inWindow(t),false)
+ assert.equal(ktxDuration,300000)
+ assert.equal(missionExpiry(start),start+300000)
+ assert.equal(missionExpiry(end-500),end)
+ assert.equal(new Set(ktxGestures).size,5)
 })
-test('기준점은 학교 대표점과 구분하며 정확도와 거리를 따로 검사',()=>{
- assert.equal(distanceToHall(here.latitude,here.longitude),0)
- assert.ok(distanceToHall(37.6433447,127.1088311)>290)
- assert.equal(positionError({...here,latitude:here.latitude+0.00134,accuracy:100},now),'')
- assert.match(positionError({...here,latitude:here.latitude+0.00136},now),/150m/)
- assert.match(positionError({...here,accuracy:100.1},now),/오차/)
+test('미션 사진만 크기 및 형식을 재검사해 손상된 파일과 과대 요청을 거부',()=>{
+ for(const value of [null,undefined,'data:image/png;base64,qwertyui','data:image/jpeg;base64,'+'A'.repeat(1_300_000),
+  ...['ffd8ffda0008000000000000ff00ffd9','ffd8ffe1ffff1234ffd9','ffd8ffc0000b080001000101000000ffd9'].map(hex=>'data:image/jpeg;base64,'+Buffer.from(hex,'hex').toString('base64'))])
+  assert.equal(missionPhoto(value),null)
 })
-test('캐시된 측정, 미래 시각, 숫자가 아닌 값과 잘못된 좌표 거부',()=>{
- for(const value of [null,{},[],false,'here',...[
-  {latitude:NaN},{longitude:Infinity},{accuracy:-1},{accuracy:0},{accuracy:'5'},
-  {latitude:91},{longitude:181},{latitude:String(here.latitude)},{measuredAt:null},
-  {measuredAt:now-60001},{measuredAt:now+10001}
- ].map(part=>({...here,...part}))])assert.ok(positionError(value,now))
+test('유사 이미지 5비트까지는 운영진에게 표시하고 본인과 승인 완료 항목은 대기열에서 제외',()=>{
+ const row={state:'pending',gesture:2,rev:2,id:'one',submitted:now,hash:'0000000000000000'}
+ const rows=[row,{...row,state:'approved',id:'two',hash:'800000000000000f'},{...row,id:'three',hash:'c00000000000000f'}]
+ const [a,b]=reviewQueue(rows)
+ assert.deepEqual(a,{id:'one',rev:2,gesture:2,submitted:now,similar:1})
+ assert.equal(b.similar,1)
+ assert.deepEqual(reviewQueue(rows,'three'),[b])
+ assert.deepEqual(reviewQueue(rows,'two'),[])
 })
 test('현장 확인 한 번으로 왕복을 검토하되 열차 이용 전이거나 시간 순서가 맞지 않으면 보류',()=>{
  const arrival={direction:'inbound',date:'2026-12-28',time:'13:38'}

@@ -16,6 +16,8 @@ import {ReportForm} from './Dispute'
 import {DisputeDesk} from './DisputeDesk'
 import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
+import {KtxMissionReview} from './KtxMissionReview'
+import {ktxEvent} from './ktx'
 import {showCode,states,won,type Dashboard,type RecordView} from './data';
 import {type Run,Field,Note,RecordHead} from './Ride';
 
@@ -100,7 +102,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  </>}
  {s==='pending'&&<>
  {rail&&<div className={'proof-check'+(held?' flagged':'')}>
-  <strong>{r.ktx?.at?'KTX 현장 인증 완료 · '+mark(r.ktx.at):'KTX 현장 인증 대기'}</strong>
+  <strong>{r.ktx?.at?'KTX 미션 사진 승인 · 제출 '+mark(r.ktx.at):'KTX 미션 사진 인증 대기'}</strong>
   {held&&<p>{r.ktx?.hold||'최신 인증 상태를 확인해 주세요.'} 승인 전까지 후원 연결이 보류됩니다.</p>}
  </div>}
  {r.receipts?.length&&r.receipts.length===r.proof?r.receipts.map((item,i)=><section key={i} className="stack">
@@ -125,7 +127,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
  {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
   <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':<>
-   {rail&&'KTX 이용 일시·역과 현장 인증 시각을 대조했습니다. '}
+   {rail&&'KTX 이용 일시·역과 승인된 사진 제출 시각을 대조했습니다. '}
    {general&&'일반 교통 증빙에 KTX나 택시가 없음을 확인했습니다. '}
    {kakao&&'카카오 T 이용 상세에서 행사일, 학교 위치와 이동 방향을 대조했습니다. '}
    원본의 결제 내역·실부담액과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.
@@ -148,6 +150,9 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  const [tab,select]=useState('overview'),[filter,setFilter]=useState(''),[query,setQuery]=useState('')
  const [reviewPage,paginate]=useState(1)
  const remaining=archiveTasks(d)
+ const missions=d.ktxQueue??[]
+ const showMissions=d.config.date===ktxEvent||missions.length>0
+ if(missions.length)remaining.push({show:true,label:'KTX 미션 사진 '+missions.length+'건 검토',tab:'missions'})
  const exceptions=d.enrollment.queue?.length||0
  const pending=d.queue.filter(r=>r.state==='pending').length
  const checks=totals(d.queue.map(ledger))
@@ -158,6 +163,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
   ['mail','회원 인증',d.enrollment.queue?.filter(r=>r.state==='pending').length],['taxi','택시 동행'],
   ['settings','행사 설정'],['end','마감 관리']
  ]
+ if(showMissions)tabs.splice(2,0,['missions','KTX 인증',missions.length])
  const go=(key:string,value='',id='')=>{
   select(key);setFilter(value);setQuery(id);paginate(1)
   window.scrollTo(0,0)
@@ -166,11 +172,12 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  const rows=d.queue.filter(r=>matchesId(r,query)&&inReview(r,filter,d.serverNow))
  const pages=Math.max(1,Math.ceil(rows.length/20)),current=Math.min(pages,reviewPage)
  return <>
- <div className="tabs op-tabs" role="group" aria-label="운영 관리 메뉴">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
+ <div className={'tabs op-tabs'+(showMissions?' with-ktx':'')} role="group" aria-label="운영 관리 메뉴">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
  {tab==='overview'&&<OperationsHome data={d} go={go} run={run} practiceAvailable={practiceAvailable}/>}
  {tab==='disputes'&&<DisputeDesk key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  {tab==='settle'&&<Settlement key={filter} data={d} run={run} initial={filter} review={id=>go('review','',id)}/>}
  <div className="op-narrow">
+ {tab==='missions'&&<KtxMissionReview queue={missions} run={run}/>}
  {tab==='settings'&&<><EventSettings key={d.config.rev} data={d} run={run}/>{d.proofStorage?.r2&&<CampusSettings/>}</>}
  {tab==='mail'&&<div className="stack"><MailManager data={d} run={run}/>{exceptions>0&&<EnrollmentReview data={d} run={run}/>}</div>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
@@ -189,7 +196,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {!!remaining.length&&<section className="op-blockers"><h3>삭제 전 남은 일</h3>{remaining.map(t=><button key={t.label} type="button" className="link" onClick={()=>go(t.tab,t.filter)}>{t.label} ›</button>)}</section>}
  <p>삭제하면 신고·답변·처리 이력과 신청별 정산 및 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
  {checks.unconfirmed>0&&<Note>입금 미확인액 {won(checks.unconfirmed)}이 있습니다. 삭제하면 뒤늦은 입금 제보를 재검토할 수 없습니다. 제보와 정정이 끝났는지 확인하세요.</Note>}
- <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
+ <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, KTX 미션 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
  <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>
  <button className="btn danger soft" disabled={remaining.length>0}>개인별 정보 삭제</button></form></section>}

@@ -1,0 +1,11 @@
+.wide .tabs.op-tabs.with-ktx{grid-template-columns:repeat(9,minmax(0,1fr))}
+@media(max-width:940px){
+ .wide .tabs.op-tabs.with-ktx{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.ktx-review select{max-width:100%;min-width:0;flex:1;font-size:.9rem}
+.ktx-review .link:disabled{opacity:.4;cursor:default}
+.ktx-review .proof-check .agree{margin-top:12px}
+.ktx-review-photo{display:block;width:100%;border-radius:12px;background:var(--light);cursor:zoom-in}
+.ktx-review-photo img{display:block;width:100%;max-height:50vh;object-fit:contain;border-radius:inherit}
+.ktx-review-photo[aria-pressed=true]{cursor:zoom-out}
+.ktx-review-photo[aria-pressed=true] img{max-height:none}

@@ -162,6 +162,20 @@
       "when": 1798361998707,
       "tag": "0022_ktx_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1798363496773,
+      "tag": "0023_ktx_missions",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798363635772,
+      "tag": "0024_ktx_photo_switch",
+      "breakpoints": true
     }
   ]
 }

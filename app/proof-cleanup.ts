@@ -4,10 +4,10 @@ import {deleteProofs} from './proof-store'
 const q=(sql:string,...args:unknown[])=>env.DB!.prepare(sql).bind(...args)
 type Receipt={id:string;proof:string}
 type Evidence={id:string;image:string}
-type Folder='enrollment/'|'proof/'
+type Folder='enrollment/'|'proof/'|'mission/'
 
 // Never treat a generic bucket key or an unsupported file type as an upload.
-const generated=/^(?:enrollment|proof)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:jpg|png)$/
+const generated=/^(?:enrollment|proof|mission)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:jpg|png)$/
 function photoKey(key:string,prefix:Folder){
  return key.startsWith(prefix)&&generated.test(key)&&(prefix==='enrollment/'||key.endsWith('.jpg'))
 }
@@ -21,6 +21,10 @@ export async function clearEvidence({id,image}:Evidence){
  if(!validPath(image,'enrollment/'))throw Error('Invalid evidence path')
  await deleteProofs([image],q("UPDATE enrollments SET image=NULL WHERE id=? AND image=? AND state<>'pending'",id,image))
 }
+export async function clearMission({id,image}:Evidence){
+ if(!validPath(image,'mission/'))throw Error('Invalid mission image path')
+ await deleteProofs([image],q("UPDATE ktx_missions SET image=NULL WHERE id=? AND image=? AND state IN ('approved','rejected')",id,image))
+}
 export async function clearReceipt({id,proof}:Receipt){
  const paths:unknown=JSON.parse(proof)
  if(!Array.isArray(paths)||paths.length>2||!paths.every(p=>validPath(p,'proof/')))throw Error('Invalid receipt list')
@@ -30,13 +34,16 @@ export async function clearReceipt({id,proof}:Receipt){
 // The original reference is the durable retry queue. Limit R2 and D1 calls
 // per invocation. One unavailable object must not starve other records.
 export async function retryReviewed(){
- const [evidence,receipts]=await env.DB!.batch([
+ const [evidence,receipts,missions]=await env.DB!.batch([
   q("SELECT id,image FROM enrollments WHERE state<>'pending' AND image IS NOT NULL ORDER BY random() LIMIT 5"),
-  q("SELECT id,proof FROM requests WHERE state<>'pending' AND proof IS NOT NULL ORDER BY random() LIMIT 5")
+  q("SELECT id,proof FROM requests WHERE state<>'pending' AND proof IS NOT NULL ORDER BY random() LIMIT 5"),
+  q("SELECT id,image FROM ktx_missions WHERE state IN ('approved','rejected') AND image IS NOT NULL ORDER BY random() LIMIT 5")
  ])
  for(const r of evidence.results)await clearEvidence(r as Evidence).catch(()=>{})
  for(const r of receipts.results)await clearReceipt(r as Receipt).catch(()=>{})
+ for(const r of missions.results)await clearMission(r as Evidence).catch(()=>{})
  return !!await q(`SELECT 1 WHERE EXISTS(SELECT 1 FROM enrollments WHERE state<>'pending' AND image IS NOT NULL)
+   OR EXISTS(SELECT 1 FROM ktx_missions WHERE state IN ('approved','rejected') AND image IS NOT NULL)
    OR EXISTS(SELECT 1 FROM requests WHERE state<>'pending' AND proof IS NOT NULL)`).first()
 }
 
@@ -57,6 +64,7 @@ async function sweep(bucket:R2Bucket,prefix:Folder,now:number){
  if(candidates.length){
   const query=prefix==='proof/'?
    'SELECT f.value AS path FROM requests r,json_each(r.proof) f WHERE r.proof IS NOT NULL AND f.value IN (SELECT value FROM json_each(?))':
+   prefix==='mission/'?'SELECT image AS path FROM ktx_missions WHERE image IN (SELECT value FROM json_each(?))':
    'SELECT image AS path FROM enrollments WHERE image IN (SELECT value FROM json_each(?))'
   const references=await q(query,JSON.stringify(candidates)).all<{path:string}>()
   if(!references.success)throw Error('Proof references unavailable')
@@ -74,17 +82,19 @@ export async function maintainProofs(now:number){
  const retryPending=await retryReviewed()
  if(env.BUCKET){
   const bucket=env.BUCKET
-  const results=await Promise.allSettled((['enrollment/','proof/'] as const).map(prefix=>sweep(bucket,prefix,now)))
+  const results=await Promise.allSettled((['enrollment/','proof/','mission/'] as const).map(prefix=>sweep(bucket,prefix,now)))
   if(results.some(result=>result.status==='rejected'))throw Error('Private proof sweep incomplete')
  }
  if(retryPending)console.warn('Reviewed photos remain in the cleanup queue')
 }
 
 export async function proofStatus(receipts:{proof?:number;state:string}[],evidence:{state:string}[]){
- const total=await q('SELECT count(*) n,COALESCE(sum(max(bytes,4096)),0) bytes FROM proof_chunks WHERE seq=0')
-  .first<{n:number;bytes:number}>()
+ const total=await q(`SELECT count(*) n,COALESCE(sum(max(bytes,4096)),0) bytes,
+  (SELECT count(*) FROM ktx_missions WHERE state='pending') reviewing,
+  (SELECT count(*) FROM ktx_missions WHERE image IS NOT NULL AND state IN ('approved','rejected')) retrying
+  FROM proof_chunks WHERE seq=0`).first<{n:number;bytes:number;reviewing:number;retrying:number}>()
  const records=[...receipts.filter(r=>r.proof),...evidence]
  const reviewPending=records.filter(r=>r.state==='pending').length
  return {r2:!!env.BUCKET,d1Bytes:total?.bytes??0,d1Limit:256*1024*1024,d1Count:total?.n??0,
-  reviewPending,retryPending:records.length-reviewPending}
+  reviewPending:reviewPending+(total?.reviewing??0),retryPending:records.length-reviewPending+(total?.retrying??0)}
 }

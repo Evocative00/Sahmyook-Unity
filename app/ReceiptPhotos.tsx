@@ -114,7 +114,7 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
       <span role="status">{busy?'사진 처리 중…':photos.length+' / '+limit+'장'}</span>
     </div>
     {!practiceReceipt&&!group&&!photos.length&&<p className="receipt-policy">택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받습니다.{canAddKtx&&' KTX는 ‘KTX’를 선택해 방향별로 한 장씩 첨부하세요.'}</p>}
-    {ktxEnabled&&(ktx||ticket)&&<p className="receipt-policy">오는 길은 12월 27~28일 서울역·용산역 도착, 귀갓길은 28~29일 두 역 중 한 곳에서 출발하는 KTX를 지원해요. 신청 전후에 관계없이 총회 당일 현장 위치 확인이 한 번 필요해요.</p>}
+    {ktxEnabled&&(ktx||ticket)&&<p className="receipt-policy">오는 길은 12월 27~28일 서울역·용산역 도착, 귀갓길은 28~29일 두 역 중 한 곳에서 출발하는 KTX를 지원해요. 현장 미션 사진은 영수증과 별도로 신청 전후 한 번만 인증하세요.</p>}
     {photos.length>0&&<ul className="receipt-files">
       {photos.map((pic,i)=><Attached key={i} pic={pic} number={i+1} busy={busy} remove={()=>remove(i)}
         replace={practiceReceipt||pic.ktx&&!ktxEnabled?undefined:e=>void select(e,i)}>

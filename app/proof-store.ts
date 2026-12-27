@@ -13,7 +13,7 @@ export class ProofUpload {
  private readonly pending:{path:string;bytes:Uint8Array<ArrayBuffer>}[]=[]
  private readonly attempted:string[]=[]
  private uncertain=false
- constructor(private kind:'proof'|'enrollment',private id:string){}
+ constructor(private kind:'proof'|'enrollment'|'mission',private id:string){}
 
  async add(bytes:Uint8Array<ArrayBuffer>,format:'jpg'|'png'='jpg'){
   let path=this.kind+'/'+crypto.randomUUID()+'.'+format
@@ -44,10 +44,10 @@ export class ProofUpload {
   const statements=afterWrite?[form,afterWrite]:[form]
   // A conditional form INSERT can succeed with zero changes. Only create
   // chunks for a row referencing these exact, freshly generated keys.
-  const enrollment=this.kind==='enrollment'
-  const guard=enrollment?'SELECT 1 FROM enrollments WHERE id=? AND image=?':
+  const guard=this.kind==='mission'?'SELECT 1 FROM ktx_missions WHERE id=? AND image=?':
+   this.kind==='enrollment'?'SELECT 1 FROM enrollments WHERE id=? AND image=?':
    'SELECT 1 FROM requests WHERE id=? AND proof=?'
-  const reference=enrollment?this.paths[0]:JSON.stringify(this.paths)
+  const reference=this.kind==='proof'?JSON.stringify(this.paths):this.paths[0]
   for(const {path,bytes} of this.pending){
    for(let offset=0;offset<bytes.length;offset+=chunkBytes){
     statements.push(env.DB!.prepare(
