@@ -29,7 +29,7 @@ function BeforeOpen({data:d}:{data:Dashboard}){
    <div className="fare-prep"><Ticket aria-hidden="true"/><div>
     <strong>지금은 새 신청을 받지 않아요</strong>
     <p>접수 기간에 오는 길과 귀갓길을 한 번에 또는 따로 신청할 수 있어요. 개인정보를 가린 영수증을 준비하세요. 개인·조별 택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받아요.</p>
-    {c.date===ktxEvent&&<p>{c.ktxMode===ktxPhotoMode?'KTX는 영수증과 총회 당일 미션 사진이 필요해요. 신청 전에도 현장 인증을 할 수 있어요.':'현재 KTX 신청과 현장 사진 인증은 중지되어 있어요.'}</p>}
+    {c.date===ktxEvent&&<p>{c.ktxMode===ktxPhotoMode?'KTX와 시외·고속버스는 영수증과 총회 당일 미션 사진이 필요해요. 신청 전에도 현장 인증을 할 수 있어요.':'현재 KTX·시외·고속버스 신청과 현장 사진 인증은 중지되어 있어요.'}</p>}
    </div></div>
    <a className="btn soft" href="#guide">신청 기준 보기<ChevronRight/></a>
   </section>

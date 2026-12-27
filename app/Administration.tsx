@@ -3,6 +3,8 @@ import {useState} from 'react';
 import {EventSettings} from './EventSettings'
 import {CampusSettings} from './CampusSettings'
 import {kakaoCheck} from './kakao-claim'
+import {busCheck} from './bus-claim'
+import {BusReview,TravelCheckin} from './BusReview'
 import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
 import {Alerts} from './Alerts'
@@ -66,26 +68,41 @@ function MatchTime({r,now,practice}:{r:RecordView;now:number;practice:boolean}){
 }
 export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now:number,desk?:(id:string)=>void,practice?:boolean}){
  const [riskConfirmed,confirmRisk]=useState(false)
+ const [photos,markLoaded]=useState<number[]>([])
  const [note,setNote]=useState('')
  const unconfirmed=r.parts?.length?ledger(r).unconfirmed:0
  const proof=(i:number)=>(practice?'/api/practice?role=admin&':'/api?')+'proof='+encodeURIComponent(r.id)+'&n='+i
  const kakao=r.receipts?.some(item=>item.kind==='kakao')
  const general=r.receipts?.some(item=>item.kind==='other')
  const rail=r.receipts?.some(item=>item.kind==='ktx')
- const held=rail&&(!r.ktx||!!r.ktx.hold)
- const warnings=(r.risk||[]).filter(t=>!kakao||t!==kakaoCheck&&!(t==='직접 판독 필요'&&r.receipts?.every(item=>item.kind==='kakao'&&item.reasons.length)))
- const confirmRequired=rail||general||kakao||!!r.risk?.length
+ const coach=r.receipts?.some(item=>item.kind==='coach')
+ const transit=r.receipts?.some(item=>item.kind==='transit')
+ const bus=coach||transit
+ const needsMission=rail||coach
+ const held=needsMission&&(!r.ktx?.at||!!r.ktx.hold)
+ const incomplete=bus&&r.receipts?.length!==r.proof
+ const waitingPhoto=bus&&r.receipts?.some((item,i)=>(item.kind==='transit'||item.kind==='coach')&&!photos.includes(i))
+ const warnings=(r.risk||[]).filter(t=>{
+  if(bus&&t===busCheck||kakao&&t===kakaoCheck)return false
+  // A single mismatched fare is already called out beside the scanned amount.
+  const item=r.receipts?.[0]
+  if(t==='신청액과 영수증 금액 대조 필요'&&r.proof===1&&r.receipts?.length===1&&
+    (item?.kind==='transit'||item?.kind==='coach')&&item.level==='alert'&&item.reading.amount&&
+    item.reading.amount!==item.inbound+item.outbound)return false
+  return !(t==='직접 판독 필요'&&r.receipts?.length&&r.receipts.every(item=>(item.kind==='kakao'||item.kind==='transit'||item.kind==='coach')&&item.reasons.length))
+ })
+ const confirmRequired=bus||rail||general||kakao||!!r.risk?.length
  const original=(i:number)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>
  const action=(action:string,label:string,extra={},danger=false)=><button type="button"
-  disabled={action==='approve'&&(held||confirmRequired&&!riskConfirmed)||action==='reject'&&!note.trim()}
+  disabled={action==='approve'&&(held||incomplete||waitingPhoto||confirmRequired&&!riskConfirmed)||action==='reject'&&!note.trim()}
   className={'btn '+(danger?'soft':'main')} onClick={()=>{
    const amounts=action==='closePartial'&&unconfirmed?'\n수령 '+won(r.received||0)+'만 집계하고 미확인액 '+won(unconfirmed)+'은 다시 배정하지 않습니다.':''
    if(confirm(won(r.amount)+' · '+r.id+amounts+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
   }}>{label}</button>
  const s=r.state;
- return <article className="box stack"><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
+ return <article className={bus?'box stack br-claim':'box stack'}><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
  <MatchTime r={r} now={now} practice={practice}/>
- {s==='pending'&&(!kakao||warnings.length>0)&&<div className={'proof-check'+(warnings.length?' flagged':'')}>
+ {s==='pending'&&(!kakao&&!bus||warnings.length>0)&&<div className={'proof-check'+(warnings.length?' flagged':'')}>
   <strong>{warnings.length?'추가 확인이 필요한 신청':'영수증 검토'}</strong>
   {warnings.length?<><ul>{warnings.map(t=><li key={t}>{t}</li>)}</ul>
    <p className="small">비슷한 양식도 표시될 수 있습니다. 실제 결제 시각·금액과 이동 구간을 비교해 주세요.</p>
@@ -101,11 +118,13 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
   action('closePartial',unconfirmed?'추가 후원 없이 미확인 종료':'추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
- {rail&&<div className={'proof-check'+(held?' flagged':'')}>
+ {coach?<TravelCheckin approvedAt={r.ktx?.at?mark(r.ktx.at):''} hold={held?r.ktx?.hold||'현장 인증 상태를 확인하세요.':''}/>:rail&&<div className={'proof-check'+(held?' flagged':'')}>
   <strong>{r.ktx?.at?'KTX 미션 사진 승인 · 제출 '+mark(r.ktx.at):'KTX 미션 사진 인증 대기'}</strong>
   {held&&<p>{r.ktx?.hold||'최신 인증 상태를 확인해 주세요.'} 승인 전까지 후원 연결이 보류됩니다.</p>}
  </div>}
- {r.receipts?.length&&r.receipts.length===r.proof?r.receipts.map((item,i)=><section key={i} className="stack">
+ {incomplete&&<p role="alert" className="error">증빙 수가 일치하지 않습니다. 새로고침 후 확인하세요.</p>}
+ {r.receipts?.length&&r.receipts.length===r.proof?r.receipts.map((item,i)=>item.kind==='transit'||item.kind==='coach'
+  ?<BusReview key={i} item={item} index={i} src={proof(i)} onReady={()=>markLoaded(list=>list.includes(i)?list:[...list,i])}/>:<section key={i} className="stack">
   {item.kind==='kakao'?<div className={'proof-check'+(item.reasons.length?' flagged':'')}>
    <h3>증빙 {i+1} · 카카오 T 택시 이용 상세</h3>
    <p>{item.direction==='inbound'?'오는 길 · 학교 도착 확인':'귀갓길 · 학교 출발 확인'} · 해당 방향 합계 {won(r[item.direction]||0)}</p>
@@ -118,21 +137,23 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    <p className="small">학생이 입력한 내용입니다. 코레일 이용 증빙의 열차 종류, 구간, 일시와 실결제액을 대조하세요. 예매만 한 표와 취소·환불 건은 반려해 주세요.</p>
   </div>:<div className="proof-check">
    <h3>증빙 {i+1} · 일반 교통</h3>
-   <p className="small">KTX나 택시가 포함됐다면 반려하고 각각 KTX 또는 카카오 T로 다시 신청하도록 안내해 주세요.</p>
+   <p className="small">KTX, 시외·고속버스 또는 택시가 포함됐다면 반려하고 해당 교통수단으로 다시 신청하도록 안내해 주세요.</p>
   </div>}
   <div className="proofs">{original(i)}</div>
  </section>):<div className="proofs">{Array.from({length:r.proof||0},(_,i)=>original(i))}</div>}
  <p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
- {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
+ {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held||incomplete||waitingPhoto} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
   <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':<>
    {rail&&'KTX 이용 일시·역과 승인된 사진 제출 시각을 대조했습니다. '}
-   {general&&'일반 교통 증빙에 KTX나 택시가 없음을 확인했습니다. '}
+   {coach&&'시외·고속버스 승차권의 출발 일시·구간과 승인된 현장 사진의 제출 시각을 대조했습니다. '}
+   {transit&&'교통카드 이용 일자·이동 방향과 환승 내역을 대조했습니다. '}
+   {general&&'일반 교통 증빙에 KTX, 시외·고속버스 또는 택시가 없음을 확인했습니다. '}
    {kakao&&'카카오 T 이용 상세에서 행사일, 학교 위치와 이동 방향을 대조했습니다. '}
    원본의 결제 내역·실부담액과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.
   </>}</span></label>}
- {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:general&&riskConfirmed})}{action('reject','반려',{},true)}</div>}
+ {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:(general||bus)&&riskConfirmed,...(bus?{busConfirmed:riskConfirmed}:{})})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
  {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"
@@ -152,7 +173,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  const remaining=archiveTasks(d)
  const missions=d.ktxQueue??[]
  const showMissions=d.config.date===ktxEvent||missions.length>0
- if(missions.length)remaining.push({show:true,label:'KTX 미션 사진 '+missions.length+'건 검토',tab:'missions'})
+ if(missions.length)remaining.push({show:true,label:'현장 인증 사진 '+missions.length+'건 검토',tab:'missions'})
  const exceptions=d.enrollment.queue?.length||0
  const pending=d.queue.filter(r=>r.state==='pending').length
  const checks=totals(d.queue.map(ledger))
@@ -163,7 +184,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
   ['mail','회원 인증',d.enrollment.queue?.filter(r=>r.state==='pending').length],['taxi','택시 동행'],
   ['settings','행사 설정'],['end','마감 관리']
  ]
- if(showMissions)tabs.splice(2,0,['missions','KTX 인증',missions.length])
+ if(showMissions)tabs.splice(2,0,['missions','현장 인증',missions.length])
  const go=(key:string,value='',id='')=>{
   select(key);setFilter(value);setQuery(id);paginate(1)
   window.scrollTo(0,0)
@@ -196,7 +217,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {!!remaining.length&&<section className="op-blockers"><h3>삭제 전 남은 일</h3>{remaining.map(t=><button key={t.label} type="button" className="link" onClick={()=>go(t.tab,t.filter)}>{t.label} ›</button>)}</section>}
  <p>삭제하면 신고·답변·처리 이력과 신청별 정산 및 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
  {checks.unconfirmed>0&&<Note>입금 미확인액 {won(checks.unconfirmed)}이 있습니다. 삭제하면 뒤늦은 입금 제보를 재검토할 수 없습니다. 제보와 정정이 끝났는지 확인하세요.</Note>}
- <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, KTX 미션 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
+ <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, 현장 인증 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
  <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>
  <button className="btn danger soft" disabled={remaining.length>0}>개인별 정보 삭제</button></form></section>}

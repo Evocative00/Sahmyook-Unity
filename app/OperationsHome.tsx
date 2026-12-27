@@ -37,7 +37,7 @@ function ProofStatus({storage,run}:{storage:ProofStorage;run:Run}){
         <Trash2 aria-hidden="true"/>사진 삭제 재시도
       </button>}
     </div>
-    <p className="small">회원 인증, 영수증, KTX 미션 사진을 합산한 건수입니다. 검토 완료·신청 취소 즉시 삭제를 시도하고, 남은 건은 매시간 나누어 다시 처리합니다.</p>
+    <p className="small">회원 인증, 영수증, 현장 인증 사진을 합산한 건수입니다. 검토 완료·신청 취소 즉시 삭제를 시도하고, 남은 건은 매시간 나누어 다시 처리합니다.</p>
     <div className="row small">
       <span>D1 {r2?'예비 ':''}저장 공간 · 사진 {d1Count}장</span>
       <b>{usage}</b>
@@ -65,7 +65,7 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
     {label:'정산 금액 불일치',count:summary.mismatch,icon:CircleAlert,tab:'settle',filter:'mismatch',tone:'danger'},
     {label:'학생 동의 기한 5분 이내',count:matches.filter(p=>matchStatus(p,serverNow).soon).length,icon:Timer,tab:'review',filter:'soon',tone:'warn'},
     {label:'송금·수령 대기 30분 경과',count:matches.filter(p=>matchStatus(p,serverNow).late).length,icon:Clock3,tab:'review',filter:'late',tone:'warn'},
-    {label:'KTX 미션 사진 검토',count:data.ktxQueue?.length,icon:Camera,tab:'missions'},
+    {label:'현장 인증 사진 검토',count:data.ktxQueue?.length,icon:Camera,tab:'missions'},
     {label:'영수증 추가 확인',count:queue.filter(r=>r.risk?.length).length,icon:ReceiptText,tab:'review',filter:'risk'},
     {label:'회원 인증 추가 확인',count:enrollment.queue?.filter(r=>r.state==='pending').length,icon:GraduationCap,tab:'mail'},
     {label:'영수증 삭제 재시도',count:queue.filter(r=>inReview(r,'cleanup',serverNow)).length,icon:Trash2,tab:'review',filter:'cleanup',tone:'warn'},

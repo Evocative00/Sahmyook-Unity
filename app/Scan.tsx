@@ -6,13 +6,16 @@ import {suggestedFare} from './application-flow'
 import {interpretReceipt,readText,receiptHash,reportsFor,type Reading} from './receipt-reader'
 
 import {ktxFare,type ReceiptPic} from './receipt-files'
+import {parseBusText,type BusReading} from './bus-reader'
+import {assessBus,unreadableBus,type BusKind} from './bus-claim'
+import type {CheckinTicket} from './ktx-checkin'
 import {ktxEvent} from './ktx'
 import type {KakaoTrip} from './kakao-rules'
 import {assessKakaoTrip,checkClaimReceipts} from './kakao-claim'
 import {won} from './data'
 
-type Result=Reading & {trip?:KakaoTrip;wrongMode?:boolean;railDetected?:boolean}
-type Source={src:string;file?:File}
+type Result=Reading & {trip?:KakaoTrip;bus?:BusReading;wrongMode?:boolean;railDetected?:boolean}
+type Source={src:string;file?:File;busKind?:BusKind}
 const messages:Record<string,string>={
   unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인하세요.',
   estimate:'예상 요금 또는 호출 화면으로 보여요. 이용 완료 영수증을 올려 주세요.',
@@ -22,7 +25,7 @@ const messages:Record<string,string>={
   duplicate:'비슷한 사진이 두 장이에요. 같은 영수증을 두 번 올렸는지 확인하세요.',
 }
 
-async function scanPhoto({src,file}:Source,signal:AbortSignal):Promise<Result>{
+async function scanPhoto({src,file,busKind}:Source,signal:AbortSignal,date:string):Promise<Result>{
  const hash=await receiptHash(src).catch(()=>'')
  if(file){
   // Read the selected screenshot before JPEG resizing. Only normalized fields
@@ -36,13 +39,19 @@ async function scanPhoto({src,file}:Source,signal:AbortSignal):Promise<Result>{
  }
  const text=signal.aborted?'':await readText(src,signal).catch(()=>'')
  const compact=text.normalize('NFKC').replace(/\s/g,'')
- return {...interpretReceipt(text,hash),wrongMode:/택시(?:이용상세|운임|요금|정보|영수증)|taxiusagedetails|카카오T택시/i.test(compact),
+ const transport={wrongMode:/택시(?:이용상세|운임|요금|정보|영수증)|taxiusagedetails|카카오T택시/i.test(compact),
   railDetected:/KTX/i.test(compact)}
+ if(busKind){
+  const bus=parseBusText(text,busKind,date)
+  return {...transport,hash,bus,amounts:bus.amount?[bus.amount]:[],flags:[]}
+ }
+ return {...interpretReceipt(text,hash),...transport}
 }
 
 export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string,ktxEnabled:boolean){
  const first=pics[0]?.src,second=pics[1]?.src,a=pics[0]?.taxi?.file,b=pics[1]?.taxi?.file
- const images=useMemo(()=>[...(first?[{src:first,file:a}]:[]),...(second?[{src:second,file:b}]:[])],[first,second,a,b])
+ const firstKind=pics[0]?.bus?.kind,secondKind=pics[1]?.bus?.kind
+ const images=useMemo(()=>[...(first?[{src:first,file:a,busKind:firstKind}]:[]),...(second?[{src:second,file:b,busKind:secondKind}]:[])],[first,second,a,b,firstKind,secondKind,date])
  const [result,setResult]=useState<{images:Source[];readings:Result[]}>()
  const [progress,setProgress]=useState(0)
  const interrupt=useRef<AbortController|null>(null)
@@ -58,7 +67,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
     if(stale)return
     setProgress(readings.length+1)
     const cached=image.file&&cache.current.get(image.file)
-    const reading=cached||await scanPhoto(image,ctrl.signal)
+    const reading=cached||await scanPhoto(image,ctrl.signal,date).catch(()=>({hash:'',amounts:[],flags:['unreadable']} as Result))
     if(stale)return
     if(image.file&&reading.trip)cache.current.set(image.file,reading)
     readings.push(reading)
@@ -66,7 +75,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
    setResult({images,readings})
   })()
   return ()=>{stale=true;ctrl.abort();interrupt.current=null}
- },[images])
+ },[images,date])
  // Never pair a previous reading with a new picture, even for the first render.
  const readings=result?.images===images?result.readings:[]
  const busy=readings.length!==images.length
@@ -74,43 +83,53 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
  const taxi=pics.some(p=>p.taxi)
  const ktx=pics.some(p=>p.ktx)
  const railPaid={inbound:ktxFare(pics,'inbound',inbound),outbound:ktxFare(pics,'outbound',outbound)}
+ const coach=pics.some(p=>p.bus?.kind==='coach')
+ const hasBus=pics.some(p=>p.bus)
+ const otherPaid={...railPaid}
+ for(const pic of pics)if(pic.bus){
+  otherPaid.inbound+=pic.bus.inbound
+  otherPaid.outbound+=pic.bus.outbound
+ }
  const receipts=pics.map((p,i)=>{
   if(p.ktx){
    const {direction,station,date,time}=p.ktx
    return {kind:'ktx' as const,direction,station,date,time,amount:railPaid[direction]}
   }
+  if(p.bus)return {...p.bus,reading:readings[i]?.bus??unreadableBus()}
   if(!p.taxi)return {kind:'other' as const}
   const trip=readings[i]?.trip
   return {kind:'kakao' as const,direction:p.taxi.direction,...(trip?{trip}:{manual:true as const})}
  })
+ const buses=receipts.map(r=>r.kind==='coach'||r.kind==='transit'?assessBus(r,date):null)
  const issues=pics.map((p,i)=>{
+  if(buses[i]&&!busy)return buses[i].reasons
   if(!p.taxi||busy)return []
   const trip=readings[i]?.trip,direction=p.taxi.direction
   if(!trip)return ['카카오 T의 ‘택시 이용 상세’ 화면이라면 그대로 제출해 주세요. 운영진이 직접 확인해요.']
-  const amount=Math.max(0,(direction==='inbound'?inbound:outbound)-railPaid[direction])||trip.amount
+  const amount=Math.max(0,(direction==='inbound'?inbound:outbound)-otherPaid[direction])||trip.amount
   const reasons=assessKakaoTrip(trip,direction,date,amount).reasons
   if(pics.length===2&&pics.every(photo=>photo.taxi?.direction===direction))reasons.push('같은 방향의 택시 두 건을 운영진이 함께 확인해요.')
   return reasons
  })
- const manual=issues.some(list=>list.length)
+ const manual=issues.some(list=>list.length)||hasBus&&scan.some(s=>s.flags.includes('duplicate'))
  const missingDirection=taxi&&pics.every(p=>p.taxi)&&(
   inbound>0&&!pics.some(p=>p.taxi?.direction==='inbound')?'오는 길':
   outbound>0&&!pics.some(p=>p.taxi?.direction==='outbound')?'귀갓길':'')
  const wrongTaxi=readings.some(r=>r.wrongMode)
  const wrongRail=date===ktxEvent&&readings.some((r,i)=>r.railDetected&&!pics[i]?.ktx)
- const unavailable=!ktxEnabled&&(ktx||wrongRail)
+ const unavailable=!ktxEnabled&&(ktx||coach||wrongRail)
  const wrongMode=wrongTaxi||wrongRail||unavailable
- const checked=ktx?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null
- const tickets=checked&&'items' in checked?checked.items.map(item=>item.receipt).filter(r=>r.kind==='ktx'):[]
- const problem=unavailable?'지금은 KTX를 신청할 수 없어요. KTX 영수증과 해당 운임을 빼고 신청해 주세요.':
+ const checked=ktx||hasBus?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null
+ const tickets=checked&&'items' in checked?checked.items.map(item=>item.receipt).filter((r):r is CheckinTicket=>r.kind==='ktx'||r.kind==='coach'):[]
+ const problem=unavailable?'현재 장거리 신청이 중지돼 있어요. KTX 또는 시외·고속버스 증빙과 운임을 빼고 신청해 주세요.':
   wrongTaxi?'택시 영수증이 보입니다. 해당 사진을 삭제하고 ‘카카오 T 택시’를 선택해 다시 첨부해 주세요.':
   wrongMode?'KTX 영수증이 보여요. 해당 사진을 삭제하고 ‘KTX’를 선택해 다시 첨부해 주세요.':
   checked&&'error' in checked?checked.error:
   pics.some(p=>p.taxi?.direction==='inbound'&&!inbound)?'오는 길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   pics.some(p=>p.taxi?.direction==='outbound'&&!outbound)?'귀갓길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   missingDirection?missingDirection+' 영수증을 추가하거나 신청 금액을 확인해 주세요.':''
- return {scan,receipts,readings,busy,taxi,ktx,tickets,railPaid,manual,issues,problem,progress,wrongMode,
-  stop:()=>interrupt.current?.abort(),suggestion:taxi||ktx||wrongMode?0:suggestedFare(readings)}
+ return {scan,receipts,readings,busy,taxi,ktx,coach,buses,hasBus,tickets,railPaid,manual,issues,problem,progress,wrongMode,
+  stop:()=>interrupt.current?.abort(),suggestion:taxi||ktx||hasBus||wrongMode?0:suggestedFare(readings)}
 }
 
 type Report=ReturnType<typeof useReceiptScan>

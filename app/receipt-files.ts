@@ -1,3 +1,4 @@
+import type {BusDraft} from './bus-claim'
 import type {Direction} from './kakao-rules'
 import type {KtxReceipt} from './ktx'
 import {parseFare} from './application-flow.ts'
@@ -15,7 +16,7 @@ export function fileSize(bytes:number){
 
 export type KtxDraft={direction:Direction;station:KtxReceipt['station']|'';date:string;time:string;fare?:string}
 /** `src` is what gets submitted. The name and size describe the file the student picked and stay on this screen. */
-export type ReceiptPic={src:string;name:string;size:number;taxi?:{file:File;direction:Direction};ktx?:KtxDraft}
+export type ReceiptPic={src:string;name:string;size:number;taxi?:{file:File;direction:Direction};ktx?:KtxDraft;bus?:BusDraft}
 export const newKtxDraft=(direction:Direction):KtxDraft=>({direction,station:'',date:'',time:''})
 
 // The ordinary receipt can cover either leg. Ask for a separate rail fare only

@@ -1,0 +1,34 @@
+.bus-read{--scan-bg:#eef9f5;--scan-heading:#086654;padding:14px 16px;margin-top:14px;border-radius:15px;background:var(--scan-bg);color:var(--scan-heading)}
+.bus-read.bus-manual{--scan-bg:#fff6e9;--scan-heading:#8c4e09}
+.bus-read.bus-alert{--scan-bg:#fff1ef;--scan-heading:#ab342e}
+.bus-read h3{display:flex;align-items:center;gap:6px;font-size:1rem}
+.bus-read dl{margin:10px 0 0;display:grid;gap:5px;font-size:.875rem}
+.bus-read dl>div{display:flex;justify-content:space-between;gap:10px}
+.bus-read dd{margin:0;color:#22313f;font-weight:600;text-align:right}
+.bus-read p{font-size:.875rem;color:inherit;margin-top:8px;line-height:1.55}
+.bus-use{width:100%;min-height:44px;margin-top:12px;border-radius:11px;color:inherit;background:#fff;border:1px solid color-mix(in srgb,currentColor 26%,white);font-size:.9375rem;font-weight:650;padding:7px 10px}
+.bus-depart{display:grid;grid-template-columns:1.3fr 1fr;gap:9px;margin-top:18px}
+.bus-depart label{min-width:0;font-size:.875rem;color:#495670;font-weight:600}
+.bus-depart input:is([type=date],[type=time]){font-size:.9375rem;min-height:46px;max-width:100%;padding:8px;background:#f0f3f7;color:#1b2739;border:0;margin-top:6px}
+.guided-apply .ga-art.ga-metro{background:#e2f8ef}
+.guided-apply .ga-art.ga-coach{background:#fff0e8}
+.guided-apply .ga-pick .ga-choice{min-height:76px;padding-block:10px;margin-top:10px}
+.guided-apply .ga-pick h2{margin-bottom:12px}
+.guided-apply .ga-pick .ga-art{height:54px;width:62px}
+.guided-apply .ga-pick .ga-art img{width:58px}
+.guided-apply .ga-pick .ga-bus{min-height:46px}
+.guided-apply .ga-pick+.ga-mission:not(:empty):before{margin-block:8px 13px}
+.guided-apply .ga-row+.ga-intro+.ga-cap{margin-bottom:23px}
+.ga-round{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ga-round .ga-amount{padding-inline:11px}
+.ga-round .ga-amount input[type=text]{font-size:1.125rem}
+.ga-round .ga-label{font-size:.9375rem}
+.ga-switch.ga-three button{font-size:.9375rem}
+@media(max-width:365px){
+ .ga-switch.ga-three button{font-size:.875rem;gap:2px}
+ .ga-switch.ga-three svg{width:14px}
+ .bus-depart input:is([type=date],[type=time]){font-size:.875rem;padding-inline:5px}
+ .guided-apply .ga-pick .ga-choice{min-height:72px}
+ .guided-apply .ga-pick .ga-art{width:52px;height:50px}
+ .guided-apply .ga-pick .ga-art img{width:50px}
+}
