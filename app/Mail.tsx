@@ -7,6 +7,7 @@ import {Enrollment,joining} from './Enrollment'
 import {MailCapacity} from './MailCapacity'
 import {mailChoice,evidenceChoice,type Mode} from './auth/mail-choice'
 import {AccountCode,ChangePassword,DeliveryWarning,MailRecipient,OutlookLink,useRemaining,waitLabel} from './AccountCode'
+import {NumericEmailDialog} from './NumericEmailDialog'
 import {copiedSchoolAddress,missingSchoolAt} from './auth/school-address'
 import {MailNotSentError,MailRequestError,requestPilot,requestSchoolCode,type MailChallenge,type PilotRequest} from './auth/mail-request'
 import {useMailGuard} from './MailGuard'
@@ -85,6 +86,8 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
  const [kind,setKind]=useState<MemberKind>('student')
  const [edits,setEdits]=useState(0)
  const emailInput=useRef<HTMLInputElement>(null)
+ const mailForm=useRef<HTMLFormElement>(null)
+ const [checkingAddress,setCheckingAddress]=useState('')
  const [message,say]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
  const [retryAt,setRetryAt]=useState<Record<string,number>>({})
  const [confirmAt,setConfirmAt]=useState(0)
@@ -118,6 +121,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
   setPreferResend(resend);setChallenge(null);say('');fail('')
  }
  function clearVerification(){
+  setCheckingAddress('')
   setToken('');setChallenge(null);setBlocked(false);setResetCode('');setConfirmAt(0);fail('');say('')
  }
  function editAddress(){
@@ -234,9 +238,20 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <span><b>{address}</b><br/>Outlook에 표시된 제 주소와 일치해요.</span>
    </label>}
  </div>
+ const submitLabel=token?(useCode?'인증번호 받기':schoolChoice&&!linkSent?'Firebase 인증 링크 받기':'인증 메일 다시 받기'):
+  mode==='signup'?(useCode?'가입하고 인증번호 받기':'가입하고 인증 메일 받기'):
+  mode==='login'?'로그인하기':useCode?'재설정 인증번호 받기':'재설정 메일 요청'
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
-  const form=e.currentTarget
+  // A normal login sends no mail. An unverified login requests it on the next form.
+  if(looksLikeStudentNumber&&(mode!=='login'||token)){
+   setCheckingAddress(address)
+   return
+  }
+  proceed(e.currentTarget)
+ }
+ function proceed(form:HTMLFormElement){
+  if(token)return handle(signal=>send({requestType:'VERIFY_EMAIL',idToken:token},signal))
   if(mode==='signup'&&!open)return fail('지금은 회원가입을 받지 않습니다. 기존 회원만 로그인할 수 있어요.')
   if(missingAt){
    emailInput.current?.focus()
@@ -290,12 +305,12 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    {useCode?!codeBlocked&&<p>6자리 인증번호를 받아 이 화면에서 인증해 주세요.</p>:
     schoolChoice&&!linkSent?<p>인증 링크를 요청하세요. 이미 받은 링크가 있다면 그 링크를 열고 이 탭으로 돌아오세요.</p>:
     <p>가장 최근 삼육동행 메일의 링크를 열어 주세요. <strong>이메일 인증하기</strong> 버튼이 보이면 눌러 주세요. 인증을 마친 뒤 이 탭으로 돌아오세요.</p>}
-   <form method="post" className="stack" onSubmit={e=>{e.preventDefault();handle(signal=>send({requestType:'VERIFY_EMAIL',idToken:token},signal))}}>
+   <form ref={mailForm} method="post" className="stack" onSubmit={submit}>
     {mode==='login'&&!codeBlocked&&checkAddress}
     {pilotChoice}
     {useCode&&!codeBlocked&&<Agree>Resend의 학교 이메일 주소와 인증번호 처리에 동의합니다.</Agree>}
     {!codeBlocked&&<button type="submit" className={useCode||schoolChoice&&!linkSent?'btn main':'link'} disabled={seconds>0}>
-     {useCode?'인증번호 받기':schoolChoice&&!linkSent?'Firebase 인증 링크 받기':'인증 메일 다시 받기'}{seconds?' ('+waitLabel(seconds)+')':''}
+     {submitLabel}{seconds?' ('+waitLabel(seconds)+')':''}
     </button>}
    </form>
    {!useCode&&<>
@@ -304,7 +319,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
     <a className="btn soft" href="/auth/email" target="_blank" rel="noreferrer">링크가 열리지 않을 때 직접 확인하기</a>
     <p className="small">이 탭을 닫았거나 다른 기기에서 계속하려면 인증 후 다시 로그인하세요. {!school||kind==='alumni'?'동문 인증에는 개인정보를 가린 졸업증명서나 학위증 사진이 필요해요.':'교통비를 신청하려면 수윙스 재학 인증도 필요해요.'}</p></>}
    <button type="button" className="link" onClick={()=>show('login')}>다시 로그인</button>
-  </>:<><form key={edits} className={login&&mode==='login'?'stack login-form':'stack'} method="post" onSubmit={submit}>
+  </>:<><form ref={mailForm} key={edits} className={login&&mode==='login'?'stack login-form':'stack'} method="post" onSubmit={submit}>
    <h2>{mode==='signup'?'회원가입':mode==='login'?'삼육동행 계정으로 로그인':'삼육동행 비밀번호 재설정'}</h2>
    {mode==='signup'&&<><KindPicker kind={kind} onPick={pick}/>
     <p className="small">{alumni?'가입 후 개인정보를 가린 졸업증명서나 학위증 사진을 제출하세요. 학번이나 학위번호는 필요 없어요. 운영자가 졸업 사실을 직접 확인해요.':'학교 이메일 인증 후 수윙스 학적정보조회 화면으로 재학 인증을 마치면 교통비 신청과 택시 동행을 이용할 수 있어요.'}</p></>}
@@ -330,7 +345,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    <Agree key={mode+kind+(mode!=='login'&&useCode?'code':'link')}>Google Firebase의 계정 및 이메일 인증 처리{mode!=='login'&&useCode?'와 Resend의 학교 이메일 주소 및 인증번호 처리':''}에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
    {mode==='reset'&&<Note>보낸 사람은 삼육동행(noreply@sudonghaeng.kr)이에요. 메일이 보이지 않으면 정크 메일함도 확인하세요.</Note>}
    <div className="stack mail-actions">
-    <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail aria-hidden="true"/>{mode==='signup'?(useCode?'가입하고 인증번호 받기':'가입하고 인증 메일 받기'):mode==='login'?'로그인하기':seconds?'재요청까지 '+waitLabel(seconds):useCode?'재설정 인증번호 받기':'재설정 메일 요청'}</button>
+    <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail aria-hidden="true"/>{mode==='reset'&&seconds?'재요청까지 '+waitLabel(seconds):submitLabel}</button>
     {mode==='login'&&<a className="btn signup-link" href="#verify" onClick={login?undefined:()=>show('signup')}><UserRoundPlus aria-hidden="true"/>회원가입</a>}
     {mode==='reset'&&message&&<div role="status"><MailRecipient address={address} onEdit={editAddress}/><p className="success">{message}</p></div>}
     {mode!=='signup'&&<button className="link" type="button" onClick={()=>show(mode==='reset'?'login':'reset')}>{mode==='reset'?'로그인으로 돌아가기':'비밀번호를 잊으셨나요?'}</button>}
@@ -344,6 +359,18 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    <p>링크는 다른 사람에게 보내지 마세요. 만료됐다면 새 메일을 요청하세요.</p>
   </details>}
  </fieldset>
+ {checkingAddress===address&&<NumericEmailDialog address={address} action={submitLabel}
+  onCancel={()=>setCheckingAddress('')}
+  onEdit={()=>{
+   setCheckingAddress('')
+   if(token)return editAddress()
+   requestAnimationFrame(()=>{emailInput.current?.focus();emailInput.current?.select()})
+  }}
+  onConfirm={()=>{
+   setCheckingAddress('')
+   const form=mailForm.current
+   if(form?.reportValidity())proceed(form)
+  }}/>}
  {busy&&!guard.panel&&queueSeconds>0&&<div className="stack">
   <p role="status">인증번호 요청이 몰려 잠시 기다리고 있어요. 이 화면을 열어 두면 자동으로 다시 요청해요.</p>
   <div className="row">

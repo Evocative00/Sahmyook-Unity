@@ -38,6 +38,17 @@
 .mail-warning p{margin-top:4px}
 .mail-warning .agree{margin-top:12px;color:var(--ink)}
 .mail-warning b{word-break:break-all}
+.numeric-email-dialog{width:min(92vw,420px);max-height:90dvh;padding:14px clamp(16px,5vw,24px) 22px;border:0;border-radius:20px;color:var(--ink);overscroll-behavior:contain}
+.numeric-email-dialog::backdrop{background:#191f2880}
+.numeric-email-dialog .row button{display:grid;place-items:center;width:44px;height:44px;margin-right:-10px;border-radius:12px}
+.numeric-email-dialog #numeric-guide{margin:8px 0 20px}
+.numeric-email-dialog a{color:var(--green);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.numeric-email-dialog form.stack{gap:10px}
+.numeric-email-dialog [data-check]{margin:0 0 6px}
+.numeric-email-dialog [data-check=different]{color:var(--red)}
+.numeric-email-dialog [data-check=match]{color:var(--green)}
+.numeric-email-dialog .btn{width:100%;min-height:48px;border-radius:14px}
+body:has(.numeric-email-dialog[open]){overflow:hidden}
 .school-address-guide,.mail-address-check{margin-top:-8px}
 .mail-address-check{padding:12px 14px;background:var(--mint);border-radius:12px}
 .mail-address-check b{color:var(--green);word-break:break-all}
