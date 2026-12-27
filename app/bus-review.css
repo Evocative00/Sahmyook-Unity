@@ -37,7 +37,11 @@
 .br-advice{font-size:.875rem;line-height:1.58;background:var(--br-surface);color:var(--br-ink);padding:11px 13px;border-radius:12px}
 .br-advice ul{padding-left:17px;margin:0 0 6px;font-weight:620}
 .br-advice p{color:inherit}
-.br-checkin{padding:13px 15px;gap:9px;font-size:.9375rem;background:#ecf5ff;color:#175bb6;border-radius:13px}
+.br-checkin{padding:14px 16px;gap:10px;justify-content:space-between;flex-wrap:wrap;font-size:.9375rem;background:#ecf5ff;color:#175bb6;border-radius:13px}
+.br-checkin-main{display:flex;align-items:flex-start;gap:9px;flex:1 1 245px}
+.br-checkin-main svg{margin-top:2px;flex-shrink:0}
+.br-checkin-proof{color:#495670;background:#fffd;padding:5px 10px;border-radius:9px;font-weight:600;font-size:.8125rem}
+.br-checkin-proof[data-checked=true]{color:#106951}
 .br-checkin[data-held=true]{background:#fff4df;color:#8d4b08}
 .br-checkin p{color:inherit;font-size:.875rem;margin-top:3px}
 article.box.br-claim{gap:14px}

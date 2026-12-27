@@ -3,6 +3,7 @@
 import {useState} from 'react'
 import {AlertTriangle,BusFront,CheckCircle2,Clock3,Search,TrainFront,ZoomIn} from 'lucide-react'
 import type {BusReview as ReviewData} from './bus-claim'
+import {checkinExpired,checkinRequired} from './ktx-checkin'
 import {won} from './data'
 import './bus-review.css'
 
@@ -59,13 +60,21 @@ export function BusReview({item,index,src,onReady}:Props){
  </div>
 }
 
-export function TravelCheckin({approvedAt,hold}:{approvedAt:string;hold:string}){
- const Icon=approvedAt&&!hold?CheckCircle2:Clock3
+type CheckinProps={submitted:string;hold:string;combined:boolean;checked:boolean}
+export function TravelCheckin({submitted,hold,combined,checked}:CheckinProps){
+ const Icon=submitted?CheckCircle2:Clock3
+ const status=submitted?'사진 승인 완료':hold===checkinExpired?'인증 마감':hold===checkinRequired?'사진 승인 대기':'확인 필요'
+ const reason=hold===checkinExpired?'사진 제출이 마감됐어요. 검토할 사진이 남아 있는지 확인해 주세요.':
+  hold===checkinRequired?'‘총회 현장 인증’에서 제출된 사진을 먼저 확인해 주세요.':hold
  return <div className="br-checkin" data-held={!!hold}>
-  <Icon size={20} aria-hidden="true"/>
-  <div>
-   <strong>현장 인증 {approvedAt?'승인 · 사진 제출 '+approvedAt:'대기'}</strong>
-   {hold&&<p>{approvedAt?hold:'‘현장 인증’에서 사진을 먼저 승인해야 이 신청을 승인할 수 있습니다.'}</p>}
+  <div className="br-checkin-main">
+   <Icon size={20} aria-hidden="true"/>
+   <div>
+    <strong>총회 현장 인증 · {status}</strong>
+    {submitted&&<p>승인된 사진 제출 시각 {submitted}</p>}
+    {hold&&<p>{reason}{combined&&' 함께 신청한 교통비 전액이 보류돼요.'}</p>}
+   </div>
   </div>
+  <span className="br-checkin-proof" data-checked={checked}>{checked?'증빙 확인 완료':'증빙 확인 전'}</span>
  </div>
 }

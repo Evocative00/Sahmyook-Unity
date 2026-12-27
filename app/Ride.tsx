@@ -582,8 +582,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  {!guided&&heading}
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<ServerOffset.Provider value={offset}>
-  <div className="stack">{!guided&&<KtxCheckin {...props}/>}<Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}
-   refresh={refresh} legacyIntro={guided?<>{heading}<KtxCheckin {...props}/></>:undefined}/></div></ServerOffset.Provider>:page==='give'?
+  <div className="stack">{!guided&&(!d.config.accepting||!eligibility(d).canGroup)&&<KtxCheckin {...props}/>}<Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}
+   refresh={refresh} legacyIntro={guided?heading:undefined}/></div></ServerOffset.Provider>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:
  page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus} safety={{guard:payments,retry:refreshPayment}}/></ServerOffset.Provider>}</fieldset>

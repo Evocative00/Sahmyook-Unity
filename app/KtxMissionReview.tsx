@@ -10,12 +10,13 @@ export function KtxMissionReview({queue,run}:{queue:KtxReview[];run:Run}){
  const index=Math.max(0,queue.findIndex(item=>item.id===selected))
  const item=queue[index]
  return <section className="box stack ktx-review">
-  <div className="row"><h2>KTX·시외·고속버스 현장 인증</h2><strong role="status">검토 대기 {queue.length}건</strong></div>
-  <p>교통비 신청 전에도 사진을 확인할 수 있어요. 한 번 승인하면 KTX와 시외·고속버스 왕복에 함께 적용돼요. 영수증은 ‘신청·후원’에서 따로 검토하세요.</p>
-  {!item?<p className="small">검토할 미션 사진이 없습니다.</p>:<>
+  <div className="row"><h2>총회 현장 인증</h2><strong role="status">검토 대기 {queue.length}건</strong></div>
+  <p>교통비 신청 전에도 사진을 승인할 수 있어요. 한 번 승인하면 오는 길과 귀갓길에 모두 적용돼요. 영수증은 ‘신청·후원’에서 따로 확인하세요.</p>
+  <p className="small">개인·공동 모두 카카오 T 택시비만 신청하면 사진이 필요 없어요. 다른 교통수단을 함께 신청하면 사진 승인 전까지 전액이 보류돼요.</p>
+  {!item?<p className="small">검토할 현장 사진이 없습니다.</p>:<>
    {queue.length>1&&<div className="row">
     <button type="button" className="link" disabled={!index} onClick={()=>select(queue[index-1].id)}>이전</button>
-    <select aria-label="검토할 미션 사진" value={item.id} onChange={e=>select(e.target.value)}>
+    <select aria-label="검토할 현장 사진" value={item.id} onChange={e=>select(e.target.value)}>
      {queue.map((entry,i)=><option key={entry.id} value={entry.id}>{i+1} / {queue.length} · {time(entry.submitted)}{entry.similar?' · 유사 사진':''}</option>)}
     </select>
     <button type="button" className="link" disabled={index===queue.length-1} onClick={()=>select(queue[index+1].id)}>다음</button>
@@ -48,7 +49,7 @@ function Mission({item,run}:{item:KtxReview;run:Run}){
   if(!confirm(warning+time(item.submitted)+' 제출 · '+gesture+'\n사진을 '+action+'한 뒤 삭제합니다. 계속할까요?'))return
   wait(true)
   try{
-   await run('ktxReview',{id,rev,approved,...(approved?{confirmed,similar}:{note:note.trim()})},'미션 사진을 '+action+'했습니다.')
+   await run('ktxReview',{id,rev,approved,...(approved?{confirmed,similar}:{note:note.trim()})},'현장 사진을 '+action+'했습니다.')
   }finally{wait(false)}
  }
  return <>
@@ -63,7 +64,7 @@ function Mission({item,run}:{item:KtxReview;run:Run}){
    {image==='loading'&&<p role="status" className="small">사진을 불러오고 있어요.</p>}
    <button type="button" className="ktx-review-photo" disabled={!ready} aria-pressed={large}
     onClick={()=>zoom(!large)} aria-label="사진 확대">
-    <img key={retry} src={'/api?mission='+encodeURIComponent(id)+'&rev='+rev} alt="제출된 현장 미션 사진"
+    <img key={retry} src={'/api?mission='+encodeURIComponent(id)+'&rev='+rev} alt="제출된 총회 현장 인증 사진"
      onLoad={()=>setImage('ready')} onError={()=>setImage('error')}/>
    </button>
   </>}

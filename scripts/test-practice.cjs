@@ -174,6 +174,7 @@ async function exercise(mode) {
     const emptyImpact = { approved: 0, confirmed: 0, reserved: 0, needed: 0, applicants: 0, supported: 0, waiting: 0 }
     assert.deepEqual(baseline.fundingImpact, emptyImpact)
     assert.equal(baseline.queue[0].id, live.id)
+    assert.equal(baseline.queue[0].ktx, undefined)
     await denied(student, liveStudent)
     await denied(admin, liveStudent, start)
     async function regular() {
@@ -198,7 +199,10 @@ async function exercise(mode) {
     }
     // Exercise overlapping requests to catch accidental per-isolate binding changes.
     await Promise.all([practice(admin, start), regular()])
+    // Rehearsal stays isolated even on the date of the live event.
+    await sandbox.prepare("UPDATE settings SET date='2026-12-28' WHERE id=1").run()
     const [pupil, operator, guest] = await Promise.all([practice(student), practice(admin), practice(donor), regular()])
+    assert.equal(pupil.config.date, '2026-12-28')
     assert.equal(pupil.config.accepting + pupil.config.funding, 2)
     assert.notEqual(pupil.config.name, baseline.config.name)
     assert.equal(pupil.enrollment.state, 'approved')
@@ -226,6 +230,8 @@ async function exercise(mode) {
     assert.equal(row.id, id)
     assert.equal(row.state, 'pending')
     assert.equal(row.amount, 3500)
+    assert.equal(row.ktx, undefined)
+    assert.doesNotMatch(await sandbox.prepare('SELECT scan FROM requests WHERE id=?').bind(id).first('scan'), /checkinEvent/)
     const memberView = await json(student, { ...owner, ...liveStudent })
     assert.equal(memberView.admin, false)
     assert.deepEqual(memberView.queue, [])

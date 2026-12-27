@@ -37,7 +37,7 @@ export function FareInput({name,label,before,update,changes}:{name:string;label:
 
 export function railWarning(d:Dashboard,ktxEnabled:boolean,report:Report){
  // A pending mission can still be reviewed after the submission window closes.
- return !ktxEnabled||(!report.ktx&&!report.coach)?'':d.ktxCheckinAt?ktxTimeConflict(report.tickets,d.ktxCheckinAt):
+ return !ktxEnabled||!report.needsCheckin?'':d.ktxCheckinAt?ktxTimeConflict(report.tickets,d.ktxCheckinAt):
   d.ktxMission?.state!=='pending'&&d.serverNow>=ktxWindow.end?ktxHold([],null,d.serverNow):''
 }
 
@@ -52,7 +52,8 @@ export function sendClaim({d,run,group=false,inbound,outbound,report,photos,used
   const c=d.config,{scan,receipts}=report
   const label=group?'조별 택시비':inbound&&outbound?'왕복 교통비':inbound?'오는 길 교통비':'귀갓길 교통비'
   const message=railNotice?'신청을 접수했어요. '+railNotice:
-   report.ktx||report.coach?'신청을 접수했어요. 현장 미션 사진과 영수증을 승인받으면 후원 대기로 넘어가요.':
+   report.needsCheckin&&!d.ktxCheckinAt?(d.ktxMission?.state==='pending'?'신청을 접수했어요. 운영진이 현장 사진과 영수증을 확인하고 있어요.':
+    '신청을 접수했어요. 후원 연결을 위해 총회 현장에서 사진 인증을 마쳐 주세요.'):
    report.manual?'신청을 접수했어요. 운영진이 이용 내역을 직접 확인합니다.':label+' 신청을 접수했습니다.'
   run('apply',{inbound,outbound,settlement:group?d.taxi.settlement!.id:'',scan,photos,...(practiceReceipt?{}:{receipts}),configRev:c.rev,expectedUsed:used,consent:true},message,'me')
 }

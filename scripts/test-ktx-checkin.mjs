@@ -1,9 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {inWindow,ktxHold,ktxWindow,ktxGestures,ktxDuration,missionExpiry} from '../app/ktx-checkin.ts'
+import {inWindow,ktxHold,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
+test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 현장 인증을 면제한다',()=>{
+ const event='2026-12-28',taxi={kind:'kakao'}
+ for(const receipts of [[taxi],[taxi,taxi]])assert.equal(requiresCheckin(event,receipts),false)
+ for(const kind of ['other','transit','coach','ktx']){
+  const proof={kind}
+  for(const receipts of [[proof],[taxi,proof],[proof,taxi],[proof,{kind:'other'}]]){
+   assert.equal(requiresCheckin(event,receipts),true)
+   for(const date of ['','2026-12-27','2027-12-28'])assert.equal(requiresCheckin(date,receipts),false)
+  }
+ }
+})
+test('시내교통·기타는 승차권 시각 없이도 미션 승인 시각이 유효해야 한다',()=>{
+ assert.match(ktxHold([],null,now),/현장/)
+ assert.match(ktxHold([],null,ktxWindow.end),/끝났/)
+ for(const invalid of [ktxWindow.start-1,ktxWindow.end,now+1,now-.5])assert(ktxHold([],invalid,now))
+ assert.equal(ktxHold([],now,now),'')
+ assert.equal(ktxHold([],ktxWindow.start,ktxWindow.end+1),'')
+})
 test('현장 미션은 한국 시간 14시 30분부터 20시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
  const {start,end}=ktxWindow
  assert.equal(start,Date.parse('2026-12-28T05:30Z'))

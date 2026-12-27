@@ -7,7 +7,7 @@ import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
 import {ktxEvent} from '../ktx'
-import {ktxHold,ktxPhotoMode,type CheckinTicket,type KtxMission,type KtxReview} from '../ktx-checkin'
+import {ktxHold,ktxPhotoMode,requiresCheckin,type CheckinTicket,type KtxMission,type KtxReview} from '../ktx-checkin'
 import {approvedTime,missionList,MissionError,ownMission,publicMission,reviewMission,studentMission} from '../mission-server'
 import {reviewQueue} from '../mission-photo'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
@@ -108,7 +108,17 @@ async function cleanup(r:Entry){
  await clearReceipt({id:r.id,proof:r.proof})
 }
 
-const checkinTickets=(items:ReturnType<typeof parseScan>)=>items.map(m=>m.receipt).filter((t):t is CheckinTicket=>t?.kind==='ktx'||t?.kind==='coach')
+// Freeze the policy at submission. Before checkinEvent existed only KTX and
+// coach receipts needed a mission. Only those tickets carry comparable times.
+function claimCheckin(items:ReturnType<typeof parseScan>){
+ const tickets=items.map(m=>m.receipt).filter((t):t is CheckinTicket=>t?.kind==='ktx'||t?.kind==='coach')
+ const marked=items.some(m=>m.checkinEvent!==undefined)
+ if(!marked&&!tickets.length)return
+ const valid=!marked||items.every(m=>m.receipt&&
+  (m.receipt.kind==='kakao'?m.checkinEvent===undefined:m.checkinEvent===ktxEvent))
+ return {tickets,valid}
+}
+const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
 const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold') AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
@@ -225,14 +235,18 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const state=r.state==='unconfirmed'&&children.some(p=>p.state==='hold')?'ready':r.state
    const info:RecordView={...review(r),state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    if(!practice&&r.state==='pending'&&(operator||r.student===user)){
-    const marks=parseScan(r.scan),rail=checkinTickets(marks)
+    const marks=parseScan(r.scan),mission=claimCheckin(marks)
     if(operator){
      const receipts=marks.map(m=>m.receipt)
      if(receipts.length&&receipts.every(item=>item!==undefined))info.receipts=receipts
     }
-    if(rail.length){
+    if(mission){
      const at=(operator?r.ktxAt:ktxCheckinAt)??null
-     info.ktx={at,...(rail.some(r=>r.kind==='coach')?{coach:true}:{}),hold:!operator&&ktxMission?.state==='pending'?'운영진이 현장 사진을 검토하고 있어요.':ktxHold(rail,at,serverNow)}
+     const hold=!mission.valid||!checkins?checkinChanged:
+      !operator&&ktxMission?.state==='pending'?'운영진이 현장 사진을 검토하고 있어요.':
+      !operator&&!at&&config.ktxMode!==ktxPhotoMode?'현장 인증이 중지되어 있어요. 운영진에게 문의해 주세요.':
+      ktxHold(mission.tickets,at,serverNow)
+     info.ktx={at,...(mission.tickets.some(t=>t.kind==='coach')?{coach:true}:{}),hold}
     }
    }
    if(operator){
@@ -395,8 +409,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(rawPolicy===''||rawPolicy===ktxPhotoMode,'현장 사진 인증 설정을 확인해 주세요.')
   const ktxMode=date===ktxEvent?rawPolicy:''
   if(ktxMode&&ktxMode!==previousPolicy)
-   check(b.ktxReviewed===true,'장거리 교통 현장 인증 검토 기준을 확인해 주세요.')
-  check(!ktxMode||contact,'장거리 교통 현장 인증 문의처를 유지해 주세요.')
+   check(b.ktxReviewed===true,'택시 외 교통비의 현장 인증 검토 기준을 확인해 주세요.')
+  check(!ktxMode||contact,'현장 인증 문의처를 유지해 주세요.')
   const requireCode=1
   const stage=str(b.stage??cfg.stage,12);check(Object.hasOwn(phases,stage),'행사 단계를 선택하세요.')
   const kakao=str(b.kakao??cfg.kakao,32,false)
@@ -440,7 +454,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
   const claim=practice?{items:[]}:checkClaimReceipts(b.receipts,{photoCount:b.photos.length,group:!!settlement,eventDate:cfg.date,inbound,outbound})
   if('error' in claim)throw new Alert(claim.error)
-  if(claim.items.some(item=>item.receipt.kind==='ktx'||item.receipt.kind==='coach'))check(cfg.ktxMode===ktxPhotoMode,'KTX·시외·고속버스 지원 접수가 닫혀 있습니다.',409)
+  const needsCheckin=!practice&&requiresCheckin(cfg.date,claim.items.map(item=>item.receipt))
+  if(needsCheckin)check(cfg.ktxMode===ktxPhotoMode,'현장 인증이 닫혀 있어 카카오 T 택시비만 신청할 수 있어요.',409)
   const expected=b.expectedUsed===undefined?null:integer(b.expectedUsed)
   const used=Number(await sql(usedSql,user).first<number>('used'))
   const changedLimit='다른 신청으로 남은 지원 한도가 바뀌었어요. 최신 금액을 확인하고 다시 제출해 주세요.'
@@ -453,13 +468,16 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(buf!=='size','JPEG 증빙 크기를 확인하세요.')
     check(buf!=='format','사진을 다시 선택하세요.')
     const fingerprint=await mark(buf,b.scan?.[marks.length],claim.items[marks.length])
+    if(needsCheckin&&fingerprint.receipt?.kind!=='kakao')fingerprint.checkinEvent=ktxEvent
     if(ride)Object.assign(fingerprint,ride,{hash:''})
     check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)
     marks.push(fingerprint)
     await upload.add(buf)
    }
-   const gate=eligibleStudent('?')+(settlement?' AND '+eligibleSettlement('?','?'):'')
+   const gate=eligibleStudent('?')+(settlement?' AND '+eligibleSettlement('?','?'):'')+
+    (needsCheckin?' AND settings.date=? AND settings.ktxMode=?':'')
    const args=settlement?[user,settlement,user]:[user]
+   if(needsCheckin)args.push(ktxEvent,ktxPhotoMode)
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
    // spend the same budget. New clients must reconfirm an updated preview.
@@ -580,13 +598,13 @@ export async function performAction(req:Request,practice?:PracticeRole){
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
     if(a==='reject')note=str(b.note,160)
     else {
-     const marks=parseScan(r.scan),tickets=checkinTickets(marks)
-     if(tickets.length){
-      check(!practice&&cfg.date===ktxEvent,'현장 인증 행사 날짜를 확인해 주세요.',409)
+     const marks=parseScan(r.scan),mission=claimCheckin(marks)
+     if(mission){
+      check(!practice&&mission.valid&&cfg.date===ktxEvent,checkinChanged,409)
       ktxAt=await approvedTime(r.student)
-      const hold=ktxHold(tickets,ktxAt,now)
+      const hold=ktxHold(mission.tickets,ktxAt,now)
       check(!hold,hold,409)
-      check(b.ktxAt===ktxAt&&b.riskConfirmed===true,'현장 인증 시각과 승차권을 대조해 주세요.',409)
+      check(b.ktxAt===ktxAt&&b.riskConfirmed===true,'현장 인증 시각과 교통비 증빙을 확인해 주세요.',409)
      }
      if(!practice&&marks.some(m=>m.receipt?.kind==='coach'||m.receipt?.kind==='transit'))
       check(b.busConfirmed===true&&b.generalConfirmed===true&&b.riskConfirmed===true,'판독 결과와 대중교통 증빙 원본을 대조해 주세요.',409)
@@ -651,8 +669,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
    check(result[0].meta.changes,stale,409)
   }else{
+   // The approval must still cover the same stored evidence and policy, and
+   // the same student's approved mission, at the moment the row is released.
    const guardKtx=ktxAt===null?'':" AND EXISTS(SELECT 1 FROM ktx_missions k JOIN settings s ON s.id=1 AND s.date=k.event WHERE k.event=? AND k.student=requests.student AND k.state='approved' AND k.submitted=?)"
    const guardApproval=(a==='approve'||a==='accept'?' AND '+eligibleClaim('requests'):'')+(a==='approve'?`
+   AND requests.scan IS ?
    AND (SELECT ${taxiOverlap} FROM requests r WHERE r.id=requests.id)=${overlap} AND NOT EXISTS (
     SELECT 1 FROM requests old JOIN json_each(old.scan) f JOIN json_each(requests.scan) n
     WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected','pending')
@@ -661,7 +682,9 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const terminal=a==='closePartial'&&next==='unconfirmed'?"('done','unconfirmed')":"('done')"
    const change=sql(`UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),
     accountOpenedAt=CASE WHEN state='offered' AND ?='authorized' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1
-    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval+guardKtx,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed,...(ktxAt===null?[]:[ktxEvent,ktxAt]))
+    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval+guardKtx,
+    next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed,
+    ...(a==='approve'?[r.scan??null]:[]),...(ktxAt===null?[]:[ktxEvent,ktxAt]))
    const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)
    if(r.proof){

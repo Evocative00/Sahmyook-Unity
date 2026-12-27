@@ -141,7 +141,7 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
          aria-describedby={k==='ktx'&&!canAddKtx?hint+'-paused':undefined}
          onClick={()=>{pick(k);setErrors([])}}>{k==='other'?'기타 철도 등':k==='ktx'?'KTX':'카카오 T 택시'}</button>)}
       </div>}
-      {showKtx&&!ktxEnabled&&<p id={hint+'-paused'} className="small">현재 KTX 현장 인증이 중지되어 KTX 신청을 받지 않아요. 다른 교통비는 신청할 수 있어요.</p>}
+      {showKtx&&!ktxEnabled&&<p id={hint+'-paused'} className="small">총회 현장 인증이 중지되어 지금은 택시비만 신청할 수 있어요.</p>}
       <p id={hint}>{taxi?<>{group&&<b>카카오 T ‘택시 이용 상세’ 캡처만 받습니다.<br/></b>}
        {group?'출발지의 학교명':both?'학교명':direction==='inbound'?'도착지의 학교명':'출발지의 학교명'}과 이용 일시, 결제 금액을 남겨 주세요.<br/>집 주소, 기사명, 차량·카드번호는 가려 주세요.</>
        :ktx?<>KTX 이용 일시, 출발·도착역, 실결제액이 보이는 운임 영수증을 올려 주세요.<br/>이름, 예약·좌석·카드번호, QR·바코드는 가려 주세요.</>

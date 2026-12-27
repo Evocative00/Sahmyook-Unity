@@ -17,8 +17,6 @@
 .guided-apply .ga-pick .ga-art{height:54px;width:62px}
 .guided-apply .ga-pick .ga-art img{width:58px}
 .guided-apply .ga-pick .ga-bus{min-height:46px}
-.guided-apply .ga-pick+.ga-mission:not(:empty):before{margin-block:8px 13px}
-.guided-apply .ga-row+.ga-intro+.ga-cap{margin-bottom:23px}
 .ga-round{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .ga-round .ga-amount{padding-inline:11px}
 .ga-round .ga-amount input[type=text]{font-size:1.125rem}
