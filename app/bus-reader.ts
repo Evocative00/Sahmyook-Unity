@@ -26,11 +26,14 @@ function serviceDate(year:string|undefined,month:string,day:string,eventDate:str
 
 function tripStamp(lines:string[],eventDate:string,coach:boolean){
  const dates=new Set<string>(),times=new Set<string>(),departures=new Set<string>()
- for(const source of lines){
+ for(const [i,source] of lines.entries()){
   const line=source.replace(/\.(?=\d{1,2}:)/g,'|')
   // Payment, issue and reservation times do not demonstrate boarding.
-  const boarding=/승차(?!권)|탑승|출발|이용일|이용시|이용날짜/.test(line)
+  const boarding=/승차(?!권)|탑승|출발|이용일|이용시|이용날짜/.test(line)||
+   /^(?:승차|탑승|출발)(?:일시|시간|시각)[:：]?$/.test(lines[i-1]||'')
+  if(coach&&!boarding&&/\d{1,2}:\d{2}:\d{2}/.test(line))continue
   if(/(?:승인|결제|거래|구매|예매|발권|발행|예약|충전|발급|조회)(?:일|시|날짜)|인쇄/.test(line)||
+    /^(?:승인|거래|결제|발행|발권|예매)(?:일시|일자|시각|시간)[:：]?$/.test(lines[i-1]||'')&&!boarding||
     coach&&!boarding&&/도착|하차/.test(line))continue
   for(const m of line.matchAll(/(?:^|[^\d./-])(?:(20\d{2}|\d{2})[년./-])?(\d\d?)[월./-](\d\d?)일?(?!\d|[./-]\d)/g)){
    const date=serviceDate(m[1],m[2],m[3],eventDate)
@@ -44,6 +47,8 @@ function tripStamp(lines:string[],eventDate:string,coach:boolean){
    }
    const time=pad(String(hour))+':'+m[3]
    if(!validTime(time))continue
+   // A timestamp on the receipt stub or phone status bar is not a departure.
+   if(coach&&!boarding&&!/승차권|탑승권/.test(line)&&!/^\d{4}[년./-]/.test(line))continue
    times.add(time)
    if(boarding)departures.add(time)
    if(boarding&&/하차|도착|[~–]/.test(line))break
@@ -66,7 +71,8 @@ function readFare(lines:string[],flags:Set<BusFlag>){
    if(fares.test(line)&&!/(?:충전|입금)금액/.test(line))flags.add('ambiguous')
    continue
   }
-  if(/할인액|할인금액|적립|마일리지|수수료|보증금|포인트/.test(line)){
+  if(/할인액|할인금액|적립|쿠폰|환급|마일리지|수수료|보증금|포인트|캐시백/.test(line)||
+    !/\d/.test(label)&&/적립|쿠폰|환급|포인트|마일리지|캐시백/.test(label)){
    if(fares.test(line))flags.add('ambiguous')
    continue
   }
@@ -96,7 +102,10 @@ export function parseBusText(text:string,mode:'transit'|'coach',eventDate:string
  const all=lines.join('\n')
  const flags=new Set<BusFlag>()
  const transport=all.replace(/(?:시외|고속)버스(?:터미널|정류장)/g,'')
- const coach=/시외버스|고속버스|버스승차권|버스타고|코버스|KOBUS|EXPRESSBUS|INTERCITYBUS/i.test(transport)
+ const timetable=/(?:출발일|Dateofdeparture)/i.test(transport)&&/승차권|승객용|회수용/.test(transport)&&
+  /승차홈|platform|seatno|좌석/i.test(transport)&&/버스|승차홈|회수용/.test(transport)||
+  /회수용/.test(transport)&&/승객용|승차권/.test(transport)&&/버스|고속|출발일|dateofdeparture/i.test(transport)
+ const coach=timetable||/시외버스|고속버스|버스승차권|버스타고|코버스|KOBUS|EXPRESSBUS|INTERCITYBUS/i.test(transport)
  const bus=/버스|BUS/i.test(transport),metro=/지하철|도시철도|전철|[1-9]호선|SUBWAY|METRO/i.test(transport)
  const vehicle=coach?'coach':bus&&metro?'mixed':bus?'bus':metro?'subway':''
  const nearby=/삼육대|화랑대|태릉입구|(?:별내(?:별가람)?|석계|갈매)(?:역|$|[^가-힣])/.test(all)

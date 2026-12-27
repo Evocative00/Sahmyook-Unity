@@ -39,7 +39,9 @@ export function assessBus(item:BusClaim,eventDate:string):BusReview{
  if(flags.includes('wrong')||reading.vehicle&&(coach!==(reading.vehicle==='coach')))alerts.push('선택한 교통수단과 증빙 종류를 대조해 주세요.')
  if(flags.includes('unreadable'))manual.push('자동 판독이 어려워 원본 확인이 필요해요.')
  else {
-  if(!reading.date||!reading.vehicle||!reading.amount||!reading.time&&(coach||!reading.nearby))
+  if(coach&&reading.date&&reading.vehicle&&reading.amount&&!reading.time)
+   manual.push('승차권에서 출발 시간을 확인해 주세요.')
+  else if(!reading.date||!reading.vehicle||!reading.amount||!reading.time&&(coach||!reading.nearby))
    manual.push('날짜·교통수단·금액과 이용 시각 또는 장소를 원본에서 확인해 주세요.')
   if(!coach&&!reading.nearby&&reading.vehicle)manual.push('학교 인근 이동인지 경로를 확인해 주세요.')
   if(flags.includes('multiple')||direction==='both')manual.push('환승·왕복 내역 중 실제 차감액만 합산했는지 확인해 주세요.')

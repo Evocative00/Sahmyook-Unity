@@ -3,10 +3,11 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {CheckCircle2,ClipboardCheck,ScanLine} from 'lucide-react'
 import {suggestedFare} from './application-flow'
-import {interpretReceipt,readText,receiptHash,reportsFor,type Reading} from './receipt-reader'
+import {interpretReceipt,readText,transportLabels,receiptHash,reportsFor,type Reading} from './receipt-reader'
 
 import {ktxFare,type ReceiptPic} from './receipt-files'
-import {parseBusText,type BusReading} from './bus-reader'
+import type {BusReading} from './bus-reader'
+import type {TransitRow} from './transit-reader'
 import {assessBus,unreadableBus,type BusKind} from './bus-claim'
 import type {CheckinTicket} from './ktx-checkin'
 import {ktxEvent} from './ktx'
@@ -14,8 +15,8 @@ import type {KakaoTrip} from './kakao-rules'
 import {assessKakaoTrip,checkClaimReceipts} from './kakao-claim'
 import {won} from './data'
 
-type Result=Reading & {trip?:KakaoTrip;bus?:BusReading;wrongMode?:boolean;railDetected?:boolean}
-type Source={src:string;file?:File;busKind?:BusKind}
+type Result=Reading & {trip?:KakaoTrip;bus?:BusReading;rows?:TransitRow[];wrongMode?:boolean;railDetected?:boolean}
+type Source={src:string;file?:File;busFile?:File;busKind?:BusKind}
 const messages:Record<string,string>={
   unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인하세요.',
   estimate:'예상 요금 또는 호출 화면으로 보여요. 이용 완료 영수증을 올려 주세요.',
@@ -25,7 +26,7 @@ const messages:Record<string,string>={
   duplicate:'비슷한 사진이 두 장이에요. 같은 영수증을 두 번 올렸는지 확인하세요.',
 }
 
-async function scanPhoto({src,file,busKind}:Source,signal:AbortSignal,date:string):Promise<Result>{
+async function scanPhoto({src,file,busKind,busFile}:Source,signal:AbortSignal,date:string):Promise<Result>{
  const hash=await receiptHash(src).catch(()=>'')
  if(file){
   // Read the selected screenshot before JPEG resizing. Only normalized fields
@@ -37,25 +38,27 @@ async function scanPhoto({src,file,busKind}:Source,signal:AbortSignal,date:strin
    return {hash,flags:[],amounts:trip.amount?[trip.amount]:[],trip}
   }catch{return {hash,flags:['unreadable'],amounts:[]}}
  }
- const text=signal.aborted?'':await readText(src,signal).catch(()=>'')
- const compact=text.normalize('NFKC').replace(/\s/g,'')
- const transport={wrongMode:/택시(?:이용상세|운임|요금|정보|영수증)|taxiusagedetails|카카오T택시/i.test(compact),
-  railDetected:/KTX/i.test(compact)}
  if(busKind){
-  const bus=parseBusText(text,busKind,date)
-  return {...transport,hash,bus,amounts:bus.amount?[bus.amount]:[],flags:[]}
+  const {scanBus}=await import('./bus-ocr')
+  const result=await scanBus(src,busFile,busKind,date,signal)
+  return {...result,hash,amounts:result.bus.amount?[result.bus.amount]:[],flags:[]}
  }
- return {...interpretReceipt(text,hash),...transport}
+ const text=signal.aborted?'':await readText(src,signal).catch(()=>'')
+ return {...interpretReceipt(text,hash),...transportLabels(text)}
 }
 
 export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string,ktxEnabled:boolean){
  const first=pics[0]?.src,second=pics[1]?.src,a=pics[0]?.taxi?.file,b=pics[1]?.taxi?.file
  const firstKind=pics[0]?.bus?.kind,secondKind=pics[1]?.bus?.kind
- const images=useMemo(()=>[...(first?[{src:first,file:a,busKind:firstKind}]:[]),...(second?[{src:second,file:b,busKind:secondKind}]:[])],[first,second,a,b,firstKind,secondKind,date])
+ const firstBus=pics[0]?.busFile,secondBus=pics[1]?.busFile
+ const images=useMemo(()=>[
+  ...(first?[{src:first,file:a,busKind:firstKind,busFile:firstBus}]:[]),
+  ...(second?[{src:second,file:b,busKind:secondKind,busFile:secondBus}]:[]),
+ ],[first,second,a,b,firstKind,secondKind,firstBus,secondBus,date])
  const [result,setResult]=useState<{images:Source[];readings:Result[]}>()
  const [progress,setProgress]=useState(0)
  const interrupt=useRef<AbortController|null>(null)
- const cache=useRef(new WeakMap<File,Result>())
+ const cache=useRef(new WeakMap<File,{key:string;reading:Result}>())
  useEffect(()=>{
   if(!images.length){setResult(undefined);return}
   let stale=false
@@ -66,10 +69,12 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
    for(const image of images){
     if(stale)return
     setProgress(readings.length+1)
-    const cached=image.file&&cache.current.get(image.file)
-    const reading=cached||await scanPhoto(image,ctrl.signal,date).catch(()=>({hash:'',amounts:[],flags:['unreadable']} as Result))
+    const source=image.file||image.busFile
+    const key=image.busKind?image.busKind+date:'taxi'
+    const cached=source&&cache.current.get(source)
+    const reading=cached?.key===key?cached.reading:await scanPhoto(image,ctrl.signal,date).catch(()=>({hash:'',amounts:[],flags:['unreadable']} as Result))
     if(stale)return
-    if(image.file&&reading.trip)cache.current.set(image.file,reading)
+    if(source&&(reading.trip||reading.bus)&&!ctrl.signal.aborted)cache.current.set(source,{key,reading})
     readings.push(reading)
    }
    setResult({images,readings})

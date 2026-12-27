@@ -32,3 +32,11 @@
  .guided-apply .ga-pick .ga-art{width:52px;height:50px}
  .guided-apply .ga-pick .ga-art img{width:50px}
 }
+.bus-read.bus-rows{--scan-bg:#edf4ff;--scan-heading:#214f92}
+.bus-rows ul{list-style:none;padding:0;margin:12px 0;display:grid;gap:7px}
+.bus-read .bus-row{width:100%;display:flex;align-items:center;text-align:left;gap:8px;padding:11px 12px;border-radius:11px;background:#fff;color:#192c43;font-size:.9375rem;font-weight:600;font-variant-numeric:tabular-nums}
+.bus-row span{flex:1 1 auto}
+.bus-row small{display:block;font-size:.8125rem;color:#566880;font-weight:400;margin-top:2px}
+.bus-row em{font-style:normal;font-size:.8125rem;color:#2056bd}
+.bus-read button.bus-row:hover{box-shadow:inset 0 0 0 1px #4985ed}
+@media(max-width:365px){.bus-read .bus-row{padding:10px 8px;gap:5px}}
