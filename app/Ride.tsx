@@ -4,6 +4,8 @@ import {LogOut,CarTaxiFront,ChevronRight,Ticket,UserRound,Check,Menu,X,RefreshCw
 import {FundingBoard,FundingProgress,MyFunding} from './FundingBoard'
 import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
+import {AssemblyNotice} from './AssemblyNotice'
+import {ktxEvent} from './ktx'
 import {Inbox} from './Inbox'
 import {hasLiveActivity,isAccessPage,readScope,refreshDelay,refreshGate,type ReadScope} from './refresh-policy'
 import {ReportForm,MyDisputes,focusDispute} from './Dispute'
@@ -69,7 +71,7 @@ function additionalClaim(d:Dashboard,access:ReturnType<typeof eligibility>){
  const href=canSelf&&canGroup?'#'+personalRoute:'#apply'
  return [href,label+' 신청하기','남은 한도 '+won(left)] as const
 }
-function Home({data}:{data:Dashboard}){
+function Home({data,offset}:{data:Dashboard;offset:number}){
  const c=data.config,t=data.stats,stage=c.stage as Phase
  const access=eligibility(data),extra=additionalClaim(data,access)
  const {pending,blocked,reason}=donationStatus(data)
@@ -102,6 +104,7 @@ function Home({data}:{data:Dashboard}){
  <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
  <p className="event-notice">{c.notice||(c.accepting?'학교 메일과 수윙스로 재학 인증을 마치고 교통비를 신청하세요.':c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</p>
  <dl className="event-facts">{[['총회 날짜',formatDate(c.date)],['장소',c.place||'추후 공지'],['1인 지원 한도',c.cap?won(c.cap):'추후 공지']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+ {stage==='event'&&c.date===ktxEvent&&!c.urgent&&<AssemblyNotice offset={offset}/>}
  </section>
  <section className="box stats"><div className="row"><h2>교통비 지원 현황</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
  {data.fundingImpact?<FundingProgress impact={data.fundingImpact}/>:<>
@@ -579,7 +582,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {(warning||notice)&&<div role="alert" className={'toast '+(warning?'alert':'')}>{warning||notice}<button onClick={()=>{fail('');notify('');if(!loading)setReadError(undefined)}} aria-label="닫기"><X/></button></div>}
- {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
+ {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d} offset={offset}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  {!guided&&heading}
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<ServerOffset.Provider value={offset}>
   <div className="stack">{!guided&&(!d.config.accepting||!eligibility(d).canGroup)&&<KtxCheckin {...props}/>}<Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}

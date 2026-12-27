@@ -1,0 +1,38 @@
+.assembly-reopen.link{display:flex;align-items:center;gap:3px;margin-top:8px;padding-inline:0;font-size:.9375rem}
+body:has(.assembly-notice[open]){overflow:hidden}
+.assembly-notice{--blue:#1764e9;max-width:none;width:min(410px,calc(100vw - 32px));padding:0;border:none;margin:auto;max-height:calc(100dvh - 36px);overflow-y:auto;overscroll-behavior:contain;background:white;color:var(--ink);border-radius:24px;box-shadow:0 18px 74px #08173440,0 3px 18px #08173415;letter-spacing:-.015em}
+.assembly-notice::backdrop{background:rgba(20,32,54,.52)}
+.assembly-notice .sky{position:relative;background:linear-gradient(155deg,#064ecc 6%,#1968f2 65%,#3989fe);padding:24px 26px 0;color:white;overflow:hidden}
+.assembly-notice .kicker{display:flex;align-items:center;gap:7px;font-weight:600;font-size:.91rem;line-height:23px;color:#f1f7ff;letter-spacing:-.02em}
+.assembly-notice .kicker svg{width:18px}
+.assembly-notice .assembly-dismiss{position:absolute;top:11px;right:11px;width:44px;height:44px;display:grid;place-items:center;color:white;border-radius:50%}
+.assembly-notice .assembly-dismiss:hover{background:#ffffff1f}
+.assembly-notice .assembly-dismiss:focus-visible{outline:2px solid white;outline-offset:-6px}
+.assembly-notice h2{margin:23px 0 0;position:relative;letter-spacing:-.048em;font-weight:760;font-size:clamp(1.5rem,7.7vw,2.08rem);line-height:1.23;z-index:1}
+.assembly-notice h2 em{font-style:normal;color:#fff293}
+.assembly-notice .road{width:calc(100% + 52px);display:block;margin:-10px -26px 0}
+.assembly-notice .facts{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;padding:23px 24px;gap:15px 13px;font-size:clamp(.96rem,4.2vw,1.06rem);font-weight:630;letter-spacing:-.026em;line-height:1.45}
+.assembly-notice .facts svg{width:32px;height:32px;padding:6px;color:#155fd4;background:#edf5ff;border-radius:10px}
+.assembly-notice .actions{display:grid;grid-template-columns:1.05fr 1fr;gap:10px;position:sticky;bottom:0;z-index:2;padding:0 20px 20px;background:white}
+.assembly-notice .actions button{line-height:1.3;min-height:50px;padding:12px 5px;border-radius:14px;font-weight:620;letter-spacing:-.025em;font-size:clamp(.9rem,4vw,1rem)}
+.assembly-notice .assembly-hide{background:#f2f4f6;color:#4d596b}
+.assembly-notice .assembly-close{background:var(--blue);color:white}
+.assembly-notice .actions button:hover{filter:brightness(.96)}
+.assembly-notice .actions button:focus-visible{outline:3px solid #092c6b;outline-offset:2px}
+
+@media(max-width:350px){
+ .assembly-notice .facts{padding:17px 14px;gap:10px 8px;font-size:.9rem}
+ .assembly-notice .actions{padding:0 14px 14px;gap:7px}
+ .assembly-notice .sky{padding:20px 19px 0}
+ .assembly-notice .road{width:calc(100% + 38px);margin-inline:-19px}
+}
+@media(max-height:505px){
+ .assembly-notice .road{display:none}
+ .assembly-notice h2{font-size:1.42rem;margin:10px 0 17px}
+ .assembly-notice .facts{padding-block:13px;gap:7px 10px}
+ .assembly-notice .actions{padding-bottom:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .assembly-notice[open]{animation:assembly-show .20s ease-out}
+ @keyframes assembly-show{from{opacity:0;transform:translateY(7px)}}
+}
