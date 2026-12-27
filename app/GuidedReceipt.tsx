@@ -105,7 +105,10 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
    const {next,problems}=await readReceipts(photos,[file],pic?index:-1,photo,selection)
    if(current!==revision.current)return
    setErrors(problems)
-   if(next!==photos)onChange(next)
+   if(next!==photos){
+    if(bus)next[pic?index:next.length-1].busFile=file
+    onChange(next)
+   }
   }catch{
    if(current===revision.current)setErrors(['사진을 열 수 없어요. 다시 선택해 주세요.'])
   }finally{

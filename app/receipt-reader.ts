@@ -1,5 +1,11 @@
-type Reader = {
-  recognize(image: string|HTMLCanvasElement): Promise<{data:{text:string,confidence:number}}>
+export type OcrBox={x0:number;y0:number;x1:number;y1:number}
+export type OcrWord={text:string;confidence:number;bbox:OcrBox}
+export type OcrLine=OcrWord&{words:OcrWord[]}
+export type OcrBlock={bbox:OcrBox;paragraphs:{lines:OcrLine[]}[]}
+export type Reader = {
+  recognize(image:string|HTMLCanvasElement,options?:Record<string,unknown>,output?:Record<string,boolean>):Promise<{
+    data:{text:string;confidence:number;blocks?:OcrBlock[]|null;tsv?:string|null}
+  }>
   setParameters(options:Record<string,string>):Promise<unknown>
   terminate(): Promise<void>
 }
@@ -92,6 +98,12 @@ export async function receiptHash(dataUrl:string):Promise<string>{
 }
 
 export type Reading={hash:string;flags:string[];amounts:number[]}
+
+export function transportLabels(text:string){
+ const compact=text.normalize('NFKC').replace(/\s/g,'')
+ return {wrongMode:/택시(?:이용상세|운임|요금|정보|영수증)|taxiusagedetails|카카오T택시/i.test(compact),
+  railDetected:/KTX/i.test(compact)}
+}
 
 export function interpretReceipt(text:string,hash:string):Reading{
   // Retain possible monetary amounts in memory only. The UI sends just hash and flags.

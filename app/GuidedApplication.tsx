@@ -226,7 +226,7 @@ export function GuidedApplication(p:Props){
       amount={parseFare(item.fare)||0} apply={n=>changeFare(formatFare(String(n)))}/>
      {item.photo&&item.direction&&<>
       {report.buses[index]&&(report.busy||report.wrongMode?<Scan report={report}/>:
-       <BusScan review={report.buses[index]} item={item} edit={leg=>{edit(leg);setRestored(false)}}/>)}
+       <BusScan review={report.buses[index]} rows={report.readings[index]?.rows} eventDate={c.date} item={item} edit={leg=>{edit(leg);setRestored(false)}}/>)}
       {both?<div className="ga-round">
        {directions.map(dir=><label className="ga-price" key={dir}>
         <span className="ga-label">{directionNames[dir]} 금액</span>
