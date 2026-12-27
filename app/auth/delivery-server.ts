@@ -39,6 +39,16 @@ export async function recordDelivery(kind:Kind,id:string,created:number,result:A
  await saveResult(write,message,sent?email:undefined)
 }
 
+// A non-digest marker keeps the same signed bounce protection in both
+// arrival orders, without counting these sends as school verification codes.
+export async function recordMatchDelivery(messageId:string,created:number,email:string){
+ const message=await messageKey(messageId)
+ const write=q(`INSERT INTO mail_deliveries(message,challenge,created,outcome) VALUES(?,'match',?,?)
+  ON CONFLICT(message) DO UPDATE SET challenge=excluded.challenge,created=excluded.created
+  WHERE mail_deliveries.challenge IS NULL`,message,created,outcome.pending)
+ await saveResult(write,message,email)
+}
+
 export function acceptEvent(id:string,state:number,to:unknown){
  return withMailDigests(()=>recordEvent(id,state,to))
 }
@@ -73,7 +83,7 @@ export async function deliveryStats():Promise<MailDeliveryState|null>{
  // retry never reached a mailbox and must not inflate or dilute this rate.
  const bounces=new Set<number>([outcome.bounce,outcome.temporary,outcome.policy,outcome.full,outcome.unknownRecipient,outcome.permanent])
  const {results}=await q(`SELECT outcome,COUNT(*) AS total,SUM(created>=?) AS today FROM mail_deliveries
-  WHERE created>? AND created<=? AND challenge IS NOT NULL GROUP BY outcome`,start,now-day,now)
+  WHERE created>? AND created<=? AND challenge IS NOT NULL AND challenge<>'match' GROUP BY outcome`,start,now-day,now)
   .all<{outcome:number;total:number;today:number}>()
  for(const {outcome:state,total,today} of results){
   const label=failureLabel[state]||'기타 실패'

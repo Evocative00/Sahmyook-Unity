@@ -1,5 +1,6 @@
 import {env} from 'cloudflare:workers'
 import {noteSuccess} from './health-server'
+import {matchLoginToken,matchMailReady} from './match-mail-server'
 import type {MailState} from './data'
 import {pilotAddresses} from './auth/deliver-mail'
 import {mailCredential} from './auth/google-mail'
@@ -87,6 +88,7 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  const school=user?await q('SELECT school FROM student_mail WHERE student=?',user).first<number>('school'):null
  const data:MailState={open,verified:school!==null}
  if(school!==null)data.school=!!school
+ if(school&&matchMailReady())data.matchMail=true
  if(p&&keyReady())data.apiKey=p.apiKey
  if(p&&keyReady()&&pilotEnabled(p.project))data.pilot=env.MAIL_PILOT_FORMAT==='link'?'link':'code'
  if(p&&keyReady()&&schoolCodes(p.project))data.pilot='school'
@@ -198,7 +200,8 @@ async function confirmMail(b:Payload,cfg:Config,p:Provider){
   return response('기존에 인증한 계정 정보와 일치하지 않습니다. 운영자에게 문의해 주세요.',409)
  }
  if(results[2].meta.changes)noteSuccess('signup',now)
- return Response.json({ok:true,session,expiresAt,masked:email.slice(0,1)+'***'+email.slice(email.indexOf('@'))},{headers:{'Cache-Control':'private, no-store'}})
+ const noticeToken=school?await matchLoginToken(session,email).catch(()=>undefined):undefined
+ return Response.json({ok:true,session,expiresAt,noticeToken,masked:email.slice(0,1)+'***'+email.slice(email.indexOf('@'))},{headers:{'Cache-Control':'private, no-store'}})
 }
 // D1 serializes concurrent reservations. Expired rows are reclaimed on the next request.
 export async function reserveMailSlot(scope:string,limit:number,lifetime:number,deadline?:number){

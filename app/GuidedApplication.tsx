@@ -167,7 +167,7 @@ export function GuidedApplication(p:Props){
   e.preventDefault()
   if(!review||!validate())return
   if(!agreed||!new FormData(e.currentTarget).has('consent'))return
-  sendClaim({d,run,inbound,outbound,report,photos:photos.map(pic=>pic.src),used,railNotice})
+  sendClaim({d,run,inbound,outbound,report,photos:photos.map(pic=>pic.src),used,railNotice,claimMail:p.claimMail,form:e.currentTarget})
  }
  const openMission=()=>{if(!processing)setMission(true)}
  const addButton=canAdd&&<button className="ga-add" type="button" aria-haspopup="dialog" disabled={processing||report.busy}
@@ -209,6 +209,7 @@ export function GuidedApplication(p:Props){
      <div key={c.rev+'-'+used} onChange={e=>{if(e.target instanceof HTMLInputElement&&e.target.name==='consent')setAgreed(e.target.checked)}}>
       <ClaimConsent taxi={report.taxi} bus={report.hasBus}/>
      </div>
+     {p.claimMail.field}
      <button type="submit" className="btn main ga-submit" disabled={!agreed||processing||report.busy||!!problem}>
       {report.busy?'영수증 확인 중…':won(amount)+(report.manual?' 검토 요청하기':' 신청하기')}
      </button>

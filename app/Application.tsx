@@ -6,6 +6,7 @@ import {Agree,Result,formatDate,type Run} from './Ride'
 import {MailLink} from './Mail'
 import {Scan,TaxiResult,useReceiptScan} from './Scan'
 import {ClaimConsent,FareInput,railWarning,sendClaim} from './ClaimFields'
+import {useClaimMail} from './MatchMail'
 import {GuidedApplication} from './GuidedApplication'
 import {KtxCheckin} from './KtxCheckin'
 import {ReceiptPhotos} from './ReceiptPhotos'
@@ -18,7 +19,7 @@ import {showCode,won,type Dashboard} from './data'
 import './application.css'
 
 type Props={refresh?:ReactNode;legacyIntro?:ReactNode;data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean;guard?:RefObject<ApplicationGuard|null>}
-export type OpenProps=Props&{access:ReturnType<typeof eligibility>}
+export type OpenProps=Props&{access:ReturnType<typeof eligibility>;claimMail:ReturnType<typeof useClaimMail>}
 const emptyFares={inbound:'',outbound:''}
 
 function BeforeOpen({data:d}:{data:Dashboard}){
@@ -54,8 +55,9 @@ export function Application(p:Props){
  // A change of eligible directions invalidates the old proof and consent.
  return <OpenApplication key={Number(canInbound)+'-'+Number(canOutbound)} {...p} access={access}/>
 }
-function OpenApplication(p:OpenProps){
+function OpenApplication(p:Omit<OpenProps,'claimMail'>){
  const {data:d,access:{canSelf,canGroup}}=p
+ const claimMail=useClaimMail(!p.practiceReceipt&&!!d.mail.matchMail)
  const [choice,choose]=useState<'taxi'|'personal'>(canGroup&&!p.preferPersonal?'taxi':'personal')
  const group=canGroup&&(!canSelf||choice==='taxi')
  const [ordinary,setOrdinary]=useState(false)
@@ -77,14 +79,14 @@ function OpenApplication(p:OpenProps){
    <button type="button" disabled={locked} aria-pressed={!group} onClick={()=>change('personal')}>개인 교통비</button>
    <button type="button" disabled={locked} aria-pressed={group} onClick={()=>change('taxi')}>조별 택시비</button>
   </div>}
-  {guided?<GuidedApplication key={d.config.date} {...p} mark={mark} lock={lock} onOrdinary={()=>{setOrdinary(true);window.scrollTo(0,0)}}/>:<>
+  {guided?<GuidedApplication key={d.config.date} {...p} claimMail={claimMail} mark={mark} lock={lock} onOrdinary={()=>{setOrdinary(true);window.scrollTo(0,0)}}/>:<>
    {!group&&ordinary&&<button type="button" className="link" disabled={locked} onClick={back}>교통수단 다시 선택</button>}
-   <ClaimForm key={group?d.taxi.settlement!.id:'personal'} {...p} group={group} mark={mark} lock={lock}/>
+   <ClaimForm key={group?d.taxi.settlement!.id:'personal'} {...p} claimMail={claimMail} group={group} mark={mark} lock={lock}/>
   </>}
  </div>
 }
 
-function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access,guard}:OpenProps&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
+function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access,guard,claimMail}:OpenProps&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
  const c=d.config,bill=d.taxi.settlement
  const {left,used}=access
  const canInbound=!group&&access.canInbound,canOutbound=group||access.canOutbound
@@ -134,7 +136,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    el?.focus({preventScroll:true});el?.scrollIntoView({block:'center'})
    return
   }
-  sendClaim({d,run,group,inbound,outbound,report,photos,used,railNotice,practiceReceipt:!!practiceReceipt})
+  sendClaim({d,run,group,inbound,outbound,report,photos,used,railNotice,practiceReceipt:!!practiceReceipt,claimMail,form})
  }
  function field(key:keyof Fares,label:string){
   return <label className="fare-entry"><span>{label}</span>
@@ -199,6 +201,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>
     :<ClaimConsent key={c.rev+'-'+used+'-'+photoRev} taxi={report.taxi}/>}
    {consentError&&<p className="error fare-consent-error" role="alert">제출하려면 필수 항목에 동의해 주세요.</p>}
+   {claimMail.field}
    <button type="submit" disabled={processing||reading||report.needsCheckin&&!ktxEnabled} className="btn main">
     {processing?'사진 처리 중…':reading?'영수증 확인 중…':amount>0?<><Check size={19}/>{won(amount)} {report.manual?'검토 요청하기':'신청하기'}</>:'교통비 신청하기'}
    </button>

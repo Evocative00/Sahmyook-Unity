@@ -1,4 +1,6 @@
 import {env} from 'cloudflare:workers';
+import {lock,unlock,paymentReady} from '../private-fields'
+import {hasMatchMail,matchMailReady,prepareMatchMail,notifyMatch} from '../match-mail-server'
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
@@ -72,27 +74,11 @@ async function identity(req:Request){
  return {user,admin,legacyKey:false}
 }
 const rng=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
-const bytes=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const base=(v:Uint8Array)=>btoa(Array.from(v,n=>String.fromCharCode(n)).join(''));
 const enc =new TextEncoder();
-const paymentReady=()=>/^[0-9a-f]{64}$/i.test(env.PAYMENT_KEY||'')
 function requirePaymentKey(){
  check(paymentReady(),'운영자에게 송금 정보 보안 설정을 요청해 주세요.',503)
  return env.PAYMENT_KEY!
-}
-async function key(){
- const k=requirePaymentKey()
- return crypto.subtle.importKey('raw',Uint8Array.from(k.match(/../g)!,v=>parseInt(v,16)),{name:'AES-GCM'},false,['encrypt','decrypt'])
-}
-async function lock(aad:string,payload:unknown) {
- const iv=crypto.getRandomValues(new Uint8Array(12));
- const buf=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad)},await key(),enc.encode(JSON.stringify(payload)));
- return base(iv)+'.'+base(new Uint8Array(buf))
-}
-async function unlock(aad:string,text:string) {
- const [iv,cipher]=text.split('.');
- const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv),additionalData:enc.encode(aad)},await key(),bytes(cipher));
- return JSON.parse(new TextDecoder().decode(raw))
 }
 function error(e:unknown){
  if(e instanceof ProofStorageError)return json({error:e.message},503)
@@ -255,6 +241,8 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    }
    else if(r.student===user){
     if(practice==='student')info.practiceTrip=parseScan(r.scan)[0]?.practiceTrip
+    if(!practice&&(r.state==='pending'||r.state==='ready')&&(hasMatchMail(r.email)||matchMailReady()))
+     info.matchMail=hasMatchMail(r.email)
     mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    }
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
@@ -317,6 +305,19 @@ export async function performAction(req:Request,practice?:PracticeRole){
  const {user,admin}=practice?practiceIdentity(practice):await identity(req)
  if(['save','issue','revoke','reconcile','archive','releaseUnopened','reopenDispute','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
+ if(a==='setMatchMail'){
+  const session=req.headers.get('x-ride-session')
+  check(!practice&&user&&session,'신청한 재학생 계정으로 로그인해 주세요.',403)
+  const id=str(b.id,12)
+  check(typeof b.enabled==='boolean')
+  const cipher=b.enabled?await prepareMatchMail(user,id,session,b.matchMail):null
+  check(!b.enabled||cipher,'로그인한 학교 이메일 주소와 알림 설정을 확인해 주세요.')
+  const updated=await sql(`UPDATE requests SET email=?,rev=rev+1 WHERE id=? AND student=?
+    AND state IN ('pending','ready') AND (?=0 OR ${eligibleStudent('requests.student')})`,
+    cipher,id,user,+b.enabled).run()
+  check(updated.meta.changes,'알림을 설정할 수 있는 신청인지 확인해 주세요.',409)
+  return json({ok:true})
+ }
  if(a==='retryProofCleanup'){
   check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
   const cleanupPending=await retryReviewed()
@@ -462,6 +463,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(expected===null||expected===used,changedLimit,409)
   check(cfg.cap>used,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
   const id=rng(),upload=new ProofUpload('proof',id),marks:Awaited<ReturnType<typeof mark>>[]=[]
+  const notice=b.matchMail===undefined||practice?null:await prepareMatchMail(user!,id,req.headers.get('x-ride-session')||'',b.matchMail)
+  check(b.matchMail===undefined||notice,'로그인한 학교 이메일 주소를 확인하거나 후원 연결 메일을 해제해 주세요.')
   try{
    for(const photo of b.photos){
     const buf=decodeProofJpeg(photo)
@@ -481,11 +484,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
    // spend the same budget. New clients must reconfirm an updated preview.
-   const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan)
-    SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,? FROM settings CROSS JOIN (${usedSql})
+   const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan,email)
+    SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,?,? FROM settings CROSS JOIN (${usedSql})
     WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
       AND ${gate} AND NOT EXISTS(${sameProof})${ride?' AND NOT EXISTS('+sameRide+')':''}`,
-    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),
+    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,
     user,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
    if(!res.meta.changes){
     if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
@@ -542,6 +545,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
     throw new Alert('이전 후원 내역이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.',409)
    throw new Alert('현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
   }
+  if(!practice)notifyMatch(partId)
   return json(row)
  }else if(a==='reconcile'){
   requireAdmin()
@@ -655,6 +659,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    case 'cleanup':requireAdmin();check(r.state!=='pending');await cleanup(r);return json({ok:true})
    default:throw new Alert('처리할 수 없는 작업입니다.')
   }
+  if(next!=='ready'&&hasMatchMail(email))email=null
   const sender=owner&&['authorized','sent','hold'].includes(next)?r.sender||null:null
 
   const changed=Date.now(),notices=changeNotices(a,r,changed)
