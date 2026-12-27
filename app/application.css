@@ -45,7 +45,15 @@
 .fare-submit details{padding:0}
 .fare-submit summary{font-size:.9375rem}
 .fare-submit .btn{margin-top:5px}
-.fare-submit:has(input[type=checkbox]:checked) .fare-consent-error{display:none}
+.fare-submit:has(input[name=consent]:checked) .fare-consent-error{display:none}
+.match-mail{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:14px;background:#f2f6fc;border-radius:13px}
+.match-mail .agree{min-height:44px;align-items:center;gap:10px}
+.match-mail .small,.match-mail .field span{font-size:.875rem;line-height:1.55;color:#4a5d74}
+.match-mail .row{gap:4px 10px}
+.match-mail .row strong{display:flex;align-items:center;gap:7px;font-size:.9375rem}
+.match-mail .row svg{color:var(--green)}
+.match-mail .link{font-size:.9375rem}
+.ga-review .match-mail{margin-top:16px}
 .claim-form>.fare-submit{padding-top:7px!important}
 @media(max-width:560px){
  .claim-form{gap:12px;padding:17px}

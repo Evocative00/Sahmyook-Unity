@@ -226,6 +226,7 @@ async function checkMailCapacity(db, api, owner, session, mailKey) {
   const usage = async () => (await api(owner)).mail.manager.capacity
   const before = await usage()
   assert.deepEqual([before.limit,before.used,before.until,before.pausedUntil],[90,0,0,0])
+  assert.deepEqual(before.matchMail,{used:0,limit:5,accepted:0,failed:0,skipped:0,paused:false})
   assert.equal(before.resetAt % 86400000,0)
   assert.equal((await api(session)).mail.manager, undefined)
   const set = {action:'mailCapacity',previousLimit:90,previousUntil:0,limit:1500,days:30}
@@ -243,13 +244,14 @@ async function checkMailCapacity(db, api, owner, session, mailKey) {
   await api(owner,set)
   await api(owner,set,409)
   const raised=await usage()
-  assert.deepEqual(raised,{...before,used:91,signupUsed:91,signupLimit:1350,limit:1500,until:before.resetAt+29*86400000,pausedUntil:pause})
+  const paused={...before,used:91,signupUsed:91,pausedUntil:pause,matchMail:{...before.matchMail,paused:true}}
+  assert.deepEqual(raised,{...paused,signupLimit:1350,limit:1500,until:before.resetAt+29*86400000,matchMail:{...paused.matchMail,limit:300}})
   await api(owner,{...set,previousLimit:raised.limit,previousUntil:raised.until,limit:90,days:0})
-  assert.deepEqual(await usage(),{...before,used:91,signupUsed:91,pausedUntil:pause})
+  assert.deepEqual(await usage(),paused)
   await api(owner,{...set,days:1})
   assert.equal((await usage()).until,before.resetAt)
   await db.prepare("UPDATE auth_mail_quota SET expires=1 WHERE bucket='school-limit-v1'").run()
-  assert.deepEqual(await usage(),{...before,used:91,signupUsed:91,pausedUntil:pause})
+  assert.deepEqual(await usage(),paused)
   const stop={action:'mailPause',paused:true,previousRevision:0}
   await api(session,stop,401)
   await api(consoleView,stop,401)

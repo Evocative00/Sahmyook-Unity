@@ -30,7 +30,7 @@ export async function capacityState():Promise<MailCapacityState>{
  // The operator's delivery report can be unavailable independently of quota controls.
  const [[rows,window,waiting],delivery]=await Promise.all([
   env.DB!.batch<Record<string,unknown>>([
-   q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*') AND expires>?",
+   q("SELECT bucket,hits,expires FROM auth_mail_quota WHERE (bucket IN (?,?,?,?,?) OR bucket GLOB 'stat:*' OR bucket GLOB 'match:stats:*' OR bucket='match:pause') AND expires>?",
      temporary,total,pause,manual,resets,now),q(recentSql('?'),now),
    q("SELECT COUNT(*) AS queued FROM auth_mail_quota WHERE bucket GLOB 'mail-wait:*' AND expires>?",now)
   ]),
@@ -51,9 +51,59 @@ export async function capacityState():Promise<MailCapacityState>{
  return {
   used,limit,until:byName.get(temporary)?.expires??0,pausedUntil:byName.get(pause)?.expires??0,resetAt:nextReset(now),
   manualPaused:pauseRevision%2===1,pauseRevision,turnstile:shieldReady(),
+  matchMail:{used:count('match:stats:used'),limit:count(temporary)?matchRaised:matchDefault,
+   accepted:count('match:stats:accepted'),failed:count('match:stats:failed'),skipped:count('match:stats:skipped'),
+   paused:pauseRevision%2===1||byName.has(pause)||byName.has('match:pause')},
   signupUsed:Math.max(0,used-count(resets)),signupLimit:Math.floor(limit*9/10),
   recent:Number(window.results[0].recent),queued:Number(waiting.results[0].queued),hours,blocked,delivery
  }
+}
+
+// Offers have their own budget. Never take one of the six OTP slots per
+// second or the daily recovery reserve. The operator pause applies to both.
+const matchRaised=300,matchDefault=5
+export async function noteMatchMail(result:'accepted'|'failed'|'skipped',now:number){
+ const until=nextReset(now)
+ await q(`INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES(?,1,?)
+  ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN expires=excluded.expires THEN hits+1 ELSE 1 END,
+  expires=excluded.expires WHERE expires<=excluded.expires`,'match:stats:'+result,until).run()
+}
+
+export async function pauseMatchMail(until:number){
+ await q(`INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES('match:pause',1,?)
+   ON CONFLICT(bucket) DO UPDATE SET expires=MAX(expires,excluded.expires)`,until).run()
+}
+
+export async function reserveMatchMail(part:string,email:string,cipher:string){
+ const [backoff,hold,once,recipient,cooldown]=await Promise.all([pauseKey(),holdKey(email),
+  addressId('match:part:'+part),addressId('match:daily:'+email),addressId('match:cooldown:'+email)])
+ // A short burst may wait in this Worker. No provider call has yet occurred.
+ for(let attempt=0;attempt<5;attempt++){
+  const now=Date.now()
+  const gate=`WITH gate AS MATERIALIZED (SELECT CASE
+    WHEN NOT EXISTS (SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id
+     WHERE p.id=?1 AND p.state='offered' AND p.expiresAt>?2 AND r.state='ready' AND r.email=?3
+     AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=r.id AND h.state='hold')) THEN -1
+    WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket IN (?4,?5,?6,?7,'match:pause')) THEN -1
+    WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?8)=1 THEN -1
+    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?9)>=8 THEN -1
+    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:stats:used')>=
+      CASE WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket=?10) THEN ${matchRaised} ELSE ${matchDefault} END THEN -1
+    WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:burst')>=2 THEN 1 ELSE 0 END AS status)`
+  const args=[part,now,cipher,backoff,hold,once,cooldown,manual,recipient,temporary]
+  const [,decision,reserved]=await env.DB!.batch<{status:number}>([
+   q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
+   q(gate+' SELECT status FROM gate',...args),
+   q(gate+`,slots(bucket,expires) AS (VALUES (?6,?2+86400000),(?7,?2+60000),(?9,?11),
+     ('match:stats:used',?11),('match:burst',?2+1000))
+     INSERT INTO auth_mail_quota(bucket,hits,expires) SELECT bucket,1,expires FROM slots,gate WHERE status=0
+     ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,...args,nextReset(now))
+  ])
+  if(reserved.meta.changes===5)return now
+  if(decision.results[0].status!==1||attempt===4)return null
+  await new Promise(resolve=>setTimeout(resolve,1100))
+ }
+ return null
 }
 
 // Odd revisions stop new OTP issuance. A resume cannot override provider backoff or reset counters.

@@ -7,6 +7,7 @@ import {UrgentNotice} from './UrgentNotice'
 import {AssemblyNotice} from './AssemblyNotice'
 import {ktxEvent} from './ktx'
 import {Inbox} from './Inbox'
+import {MatchMailSetting} from './MatchMail'
 import {hasLiveActivity,isAccessPage,readScope,refreshDelay,refreshGate,type ReadScope} from './refresh-policy'
 import {ReportForm,MyDisputes,focusDispute} from './Dispute'
 import {ledger} from './ledger'
@@ -172,6 +173,8 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {r.cheer&&<div className="cheer"><b><Heart size={17} fill="currentColor"/>{student?'후원자가 보낸 응원':'내가 보낸 응원'}</b><p>{r.cheer}</p></div>}
  {s==='pending'&&<p>{r.ktx?.hold||'운영자가 증빙을 확인하고 있어요.'}</p>}
  {s==='ready'&&!r.parts?.length&&<p>후원자를 기다리고 있어요. 연결되면 여기서 동의를 결정할 수 있어요.</p>}
+ {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&typeof r.matchMail==='boolean'&&
+  <MatchMailSetting key={String(r.matchMail)} id={r.id} enabled={r.matchMail} run={run}/>}
  {!!r.parts?.length&&<>
  {practice?<div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>
  {r.parts.some(p=>p.state==='unconfirmed')&&<span>입금 미확인 {won(ledger(r).unconfirmed)} · 재배정 제외</span>}
@@ -499,7 +502,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   }
   if(row&&action==='send')payments.publish(row,'checking')
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
-  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;cleanupPending?:boolean}
+  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;noticeToken?:string;cleanupPending?:boolean}
   if(!res.ok){
    if(row&&action==='send'){setPaymentStale(true);payments.publish(row,'verify')}
    fail(j.error||'요청을 처리하지 못했습니다.');await sync();return
@@ -507,7 +510,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   if(row&&['send','receive','report','releaseUnopened'].includes(action))payments.publish(row,'stop')
   if(action==='mailConfirm'){
    if(!j.session||!j.expiresAt||!j.masked)throw Error()
-   const issued={session:j.session,expiresAt:j.expiresAt,masked:j.masked}
+   const issued={session:j.session,expiresAt:j.expiresAt,masked:j.masked,noticeToken:j.noticeToken}
    try{rememberLogin(issued)}catch(e){await revokeLogin(issued).catch(()=>{});fail((e as Error).message);return}
    invalidate();setFocus(undefined);saveDraft(undefined);set(empty);setLoading(true)
    if(returnToForm.current&&go==='me'&&values.kind!=='alumni')go=returnToForm.current

@@ -155,7 +155,9 @@ export function parentUpdate(id:string,now:number){
  const paid="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='done'),0)"
  const reserved="COALESCE((SELECT SUM(amount) FROM parts p WHERE p.parent=requests.id AND p.state='unconfirmed'),0)"
  // A manually closed shortfall stays closed during late receipt corrections.
- return q(`UPDATE requests SET received=${paid},state=CASE
+ return q(`UPDATE requests SET received=${paid},
+   email=CASE WHEN state='ready' AND amount>${paid}+${reserved} THEN email ELSE NULL END,
+   state=CASE
    WHEN amount=${paid} THEN 'done'
    WHEN amount=${paid}+${reserved} THEN 'unconfirmed'
    WHEN state='unconfirmed' AND EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state IN ('unconfirmed','hold')) THEN 'unconfirmed'

@@ -15,8 +15,30 @@ export function MailCapacity({usage,run}:Props){
  return <>
   {usage.delivery?.last24h&&<MailBounces history={usage.delivery.last24h}/>}
   {usage.delivery!==undefined&&<MailDelivery stats={usage.delivery}/>}
+  {usage.matchMail&&<MatchMail stats={usage.matchMail}/>}
   <MailLimits usage={usage} run={run}/>
  </>
+}
+
+function MatchMail({stats}:{stats:NonNullable<MailCapacityState['matchMail']>}){
+ const {used,limit,accepted,failed,skipped,paused}=stats
+ return <section className="mail-delivery" aria-labelledby="match-mail-title">
+  <div className="row">
+   <h3 id="match-mail-title">후원 연결 알림 메일</h3>
+   <span className="small">한도 사용 {count(used)} / 하루 {count(limit)}</span>
+  </div>
+  {(paused||used>=limit)&&<p className="mail-webhook" role="status">
+   <TriangleAlert size={17} aria-hidden="true"/>
+   {paused?'운영자 일시 중지 또는 Resend 대기로 알림 발송을 멈췄습니다.':'하루 한도에 도달해 추가 알림 발송을 중지했습니다.'}
+  </p>}
+  <dl className="member-counts">
+   <div><dt>Resend 접수</dt><dd>{messages(accepted)}</dd></div>
+   <div><dt>실패·미확인</dt><dd className={failed?'mail-failed':undefined}>{messages(failed)}</dd></div>
+   <div><dt>발송 제외</dt><dd>{messages(skipped)}</dd></div>
+  </dl>
+  <p className="small">수신에 동의한 회원의 인증된 주소로만 보냅니다. Resend 접수 후에도 반송될 수 있습니다. 발송 제외 건은 한도에서 차감하지 않습니다.</p>
+  <p className="small">알림은 하루 5회까지, 인증번호 한도를 임시로 높인 동안만 300회까지 보냅니다. 두 한도는 별도이며 Resend 계정에서는 사용량을 합산합니다.</p>
+ </section>
 }
 
 function MailDelivery({stats}:{stats:MailDeliveryState|null}){
@@ -117,13 +139,13 @@ function MailControl({usage,run}:Props){
  const [saving,setSaving]=useState(false)
  async function toggle(){
   const warning=manualPaused
-   ?'학교 인증번호 발송을 재개할까요? 사용량과 기존 한도, Resend 대기 시간은 유지됩니다.'
-   :'가입·재발송과 비밀번호 재설정용 인증번호 발송을 중지할까요? 이미 발급된 번호 확인과 Firebase 링크는 계속 이용할 수 있습니다.'
+   ?'학교 인증번호와 후원 연결 메일 발송을 재개할까요? 사용량과 기존 한도, Resend 대기 시간은 유지됩니다.'
+   :'가입·재설정용 인증번호와 후원 연결 메일 발송을 중지할까요? 이미 발급된 번호 확인과 Firebase 링크는 계속 이용할 수 있습니다.'
   if(saving||!confirm(warning))return
   setSaving(true)
   try{
    await run('mailPause',{paused:!manualPaused,previousRevision:pauseRevision},
-    manualPaused?'학교 인증번호 발송 중지를 해제했습니다.':'학교 인증번호 발송을 일시 중지했습니다.')
+    manualPaused?'학교 인증번호와 후원 연결 메일 발송을 재개했습니다.':'학교 인증번호와 후원 연결 메일 발송을 일시 중지했습니다.')
   }finally{setSaving(false)}
  }
  return <div className="row mail-control">

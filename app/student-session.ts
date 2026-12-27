@@ -1,6 +1,6 @@
-// The browser keeps only the current tab's expiring session. The user's
-// password and Firebase tokens are never saved by the application.
-type Login={session:string;expiresAt:number;masked:string}
+// The optional sealed recipient stays in this tab. Only an explicit match-mail
+// choice submits it. Login headers never include it or a plaintext address.
+type Login={session:string;expiresAt:number;masked:string;noticeToken?:string}
 const key='samyook.student.v1'
 export function currentLogin():Login|null{
  try{
@@ -11,8 +11,8 @@ export function currentLogin():Login|null{
 }
 export function rememberLogin(data:Login){
  try{
-  const {session,expiresAt,masked}=data
-  sessionStorage.setItem(key,JSON.stringify({session,expiresAt,masked}))
+  const {session,expiresAt,masked,noticeToken}=data
+  sessionStorage.setItem(key,JSON.stringify({session,expiresAt,masked,noticeToken}))
   if(currentLogin()?.session!==session)throw Error()
  }catch{throw Error('로그인을 유지할 수 없습니다. 브라우저에서 탭 저장소를 허용해 주세요.')}
 }
