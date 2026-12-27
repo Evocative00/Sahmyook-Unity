@@ -1,10 +1,12 @@
 import {useState,type FormEvent} from 'react'
-import {CarTaxiFront,Check,Clock3,MapPin,ShieldAlert,TrainFront,UsersRound} from 'lucide-react'
+import {CarTaxiFront,Check,Clock3,ShieldAlert,TrainFront,UsersRound} from 'lucide-react'
 import {MailLink} from './Mail'
 import {Support} from './Support'
 import {Note,type Run} from './Ride'
 import {showCode,type Dashboard,type MyTrip,type TaxiSettlement,type TaxiSignal} from './data'
 import {TaxiBadge,Portrait} from './TaxiBadge'
+import {LeaveTrip,TripActions} from './TaxiActions'
+import {directionTag} from './taxi-text'
 import {taxiStatus} from './taxi-status'
 import {phase,routeName,when} from './taxi-time'
 import {ktxWindow} from './ktx-checkin'
@@ -130,15 +132,12 @@ export function Meeting({trip:t,data,run,now}:Props){
  const release=<button type="button" className="link" onClick={()=>{
   if(confirm('대표 역할을 내려놓을까요? 다른 조원이 다시 대표를 맡을 수 있어요.'))run('taxiLead',{...ref,leader:false,settlementId:t.settlementId},'대표 역할을 해제했어요.')
  }}>대표 역할 내려놓기</button>
- const leave=<button type="button" className="link danger" onClick={()=>{
-  if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? '+(t.size===1?'마지막 한 명이 나가면 방이 사라져요.':'모집 중이면 다른 학생이 빈자리에 참여할 수 있어요.')))run('taxiLeave',ref,'동행에서 나왔어요.','taxi')
- }}>동행 나가기</button>
  if(!verified)return <section className="box stack"><h2>{routeName(t)} · {t.team}조</h2>
   <Note>출발하려면 조원 모두 학교 메일과 수윙스 재학 인증을 마쳐야 해요. 참여하지 않으면 동행에서 나가 주세요.</Note>
-  <MailLink data={data}/>{t.leader&&release}{leave}<Help trip={t} data={data} run={run}/>
+  <MailLink data={data}/>{t.leader&&release}<LeaveTrip trip={t} run={run}/><Help trip={t} data={data} run={run}/>
  </section>
  return <section className="box stack ticket taxi-meeting" tabIndex={-1}>
-  <div className="row"><h2>내 택시 동행</h2><span className="tag" role="status">{mins>0?'출발 '+timeLeft+' 전':mins===0?'출발 시간':'출발 '+(-mins)+'분 경과'}</span></div>
+  <div className="row"><h2>내 택시 동행 <span className="tag off">{directionTag[t.direction]}</span></h2><span className="tag" role="status">{mins>0?'출발 '+timeLeft+' 전':mins===0?'출발 시간':'출발 '+(-mins)+'분 경과'}</span></div>
   <TaxiBadge trip={t}/>
   {t.size===1&&t.state==='paused'?<div className="tx-next" role="status">
    <b>이 시간에는 새 일행을 받지 않아요.</b>
@@ -147,8 +146,7 @@ export function Meeting({trip:t,data,run,now}:Props){
    <b>{!active?'출발 15분 전에 이 화면을 다시 열어 주세요.':!t.arrived&&mins<=5&&mins>0?'곧 출발해요. 모일 곳에서 일행을 찾아 주세요.':status.title}</b>
    <p>{!active?(ready?'참여를 확인했어요. ':'')+'출발 5분 전까지 모여 주세요.':status.help}</p>
   </div>:null}
-  {t.selfService&&!ready&&!t.arrived&&<button type="button" className={'btn '+(!active?'main':'soft')} onClick={()=>run('taxiSignal',{...ref,signal:'ready'},'참여 의사를 알렸어요.')}>참여 확인 · 꼭 갈게요</button>}
-  {active&&!t.arrived&&<button type="button" className="btn main" onClick={()=>run('taxiArrive',{...ref,arrived:true},'도착을 표시했어요.')}><MapPin aria-hidden="true"/>집결지에 도착했어요</button>}
+  <TripActions trip={t} run={run} active={active}/>
   {active&&all&&!t.hasLeader&&<>
    <p>대표 한 명이 카카오 T로 직접 호출하고 결제해요. 다 같이 비용 부담을 미리 정하세요. 대표만 ‘택시 이용 상세’ 캡처로 실제 부담액을 신청할 수 있고 지원은 보장되지 않아요.</p>
    <button className="btn main" type="button" onClick={()=>{
@@ -171,10 +169,10 @@ export function Meeting({trip:t,data,run,now}:Props){
    }}>{t.waitingTeam}조로 옮기기</button></div>}
   {t.direction==='outbound'&&<LastTrain departure={t.departure}/>}
   <p className="small">모일 곳에서 일행을 확인한 뒤 택시를 탈 수 있는 안전한 곳으로 함께 이동하세요. 확인번호만으로 상대의 신원을 보장할 수 없어요. 연락처나 집 주소를 공유하지 말고, 불편하면 탑승하지 마세요.</p>
-  <div className="row tx-actions">
+  {(!!t.arrived||t.leader)&&<div className="row tx-actions">
    {!!t.arrived&&<button type="button" className="link" onClick={()=>run('taxiArrive',{...ref,arrived:false},'도착 표시를 취소했어요.')}>도착 표시 취소</button>}
-   {t.leader&&release}{leave}
-  </div>
+   {t.leader&&release}
+  </div>}
   <Help data={data} run={run} trip={t}/>
  </section>
 }
@@ -183,7 +181,7 @@ export function Settlement({data,bill,run}:{data:Dashboard;bill:TaxiSettlement;r
  const filed=data.mine.some(r=>r.settlement===bill.id&&!['rejected','cancelled'].includes(r.state))
  const trip=(data.taxi.currents??(data.taxi.current?[data.taxi.current]:[])).find(t=>t.direction===bill.direction)
  return <section className="box stack ticket">
-  <div className="row"><h2>내 택시 동행</h2><span className="tag">{trip?'출발 확정':'회차 종료'}</span></div>
+  <div className="row"><h2>내 택시 동행 <span className="tag off">{directionTag[bill.direction]}</span></h2><span className="tag">{trip?'출발 확정':'회차 종료'}</span></div>
   <div className="boarding">
    <div className="row"><h2><CarTaxiFront/>{routeName(bill)}</h2><b>{bill.team}조</b></div>
    <p><Clock3 size={18}/>{when(bill.departure)} 출발</p>

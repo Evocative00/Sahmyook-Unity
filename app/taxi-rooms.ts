@@ -11,6 +11,13 @@ export type RoomChoice={trip:string}&({mode:'create'}|{mode:'join';team:number})
 export const bookingLead=10*60_000
 const seoulDate=(at:number)=>new Date(at+9*3600_000).toISOString().slice(0,10)
 export const hhmm=(at:number)=>new Date(at+9*3600_000).toISOString().slice(11,16)
+// Times offered to students. The server accepts any minute, so this only keeps the choice short.
+const step=5*60_000
+export function fiveMinutes(from:number,to:number){
+ const times:number[]=[]
+ for(let at=Math.ceil(from/step)*step;at<=to;at+=step)times.push(at)
+ return times
+}
 export const studentTime=(t:TripSlot)=>t.id.length===25&&t.id[12]==='_'
 export function flexible(t:TripSlot){
  return t.selfService&&(t.id.length===12||studentTime(t))&&!!t.opensAt&&
