@@ -12,6 +12,7 @@ import type {Run} from './Ride'
 import {ledger, totals} from './ledger'
 import './operations-home.css'
 import {ServiceHealth} from './ServiceHealth'
+import {studentTime} from './taxi-rooms'
 
 const koreaTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone:'Asia/Seoul', month:'numeric', day:'numeric',
@@ -53,7 +54,8 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
   const taxiCount = queue.filter(r=>r.settlement).length
   const matches = queue.flatMap(r=>r.parts?.length ? r.parts : [r])
   const activeTrips = taxi.slots.filter(t=>
-    t.state==='open' && (t.opensAt||0)<=serverNow && (t.closesAt||t.departure)>serverNow
+    t.state==='open' && (t.opensAt||0)<=serverNow && (t.closesAt||t.departure)>serverNow &&
+    (!studentTime(t)||(taxi.groups.some(g=>g.trip===t.id)&&taxi.slots.some(s=>s.id===t.id.slice(0,12)&&s.state==='open')))
   ).length
   const missing=missingDetails(config)
   const steps=[

@@ -10,7 +10,7 @@ export function routeName(t:Pick<TripSlot,'direction'|'destination'>){
 }
 
 // Update local reminders between dashboard reads. No extra network requests.
-export function useTripTime(data:Dashboard){
+export function useTripTime(data:Dashboard,minuteTick=false){
  const {serverNow,taxi:{slots,currents,current}}=data
  const [,tick]=useReducer(n=>n+1,0)
  const offset=useMemo(()=>serverNow-Date.now(),[serverNow])
@@ -26,10 +26,10 @@ export function useTripTime(data:Dashboard){
  },Infinity))
  useEffect(()=>{
   if(!serverNow)return
-  const delay=Math.min(boundary-now,trips.length?(countdown?1000:15000):Infinity)
+  const delay=Math.min(boundary-now,trips.length?(countdown?1000:15000):Infinity,minuteTick?60000-now%60000:Infinity)
   const timer=delay>0&&delay<=2147483647?setTimeout(tick,delay):undefined
   document.addEventListener('visibilitychange',tick)
   return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',tick)}
- },[serverNow,trips.length,countdown,boundary,now])
+ },[serverNow,trips.length,countdown,boundary,now,minuteTick])
  return now
 }

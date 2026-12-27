@@ -8,7 +8,7 @@ import type {Dashboard,TaxiDirection,TaxiRoom,TripSlot} from './data'
 import {areasIn,directionOf,directions,otherDirection} from './taxi-areas'
 import {LastTrain,Meeting,Settlement} from './TaxiMeeting'
 import {cutoff,routeName,useTripTime,when} from './taxi-time'
-import {availableChoice,rankDepartures,type RoomChoice} from './taxi-rooms'
+import {availableChoice,bookingLead,flexible,hhmm,rankDepartures,studentTime,timeChoices,type RoomChoice} from './taxi-rooms'
 import './taxi-search.css'
 import './taxi-meeting.css'
 export {TaxiManager} from './TaxiManager'
@@ -40,6 +40,7 @@ function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boole
  const {slot:t,status,rooms}=row
  const open=status==='모집 중',inbound=t.direction==='inbound'
  const depart=when(t.departure)
+ const createLabel=flexible(t)?'시간 정해 방 만들기':'새 방 만들기'
  const relativeTime=(ms:number)=>{
   const date=when(ms)
   return date.slice(0,-5)===depart.slice(0,-5)?date.slice(-5):date
@@ -52,7 +53,9 @@ function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boole
    <h3>{inbound?t.destination:'삼육대'} <ArrowRight aria-label="에서" size={16}/> {inbound?'삼육대':t.destination}</h3>
    <span className={'tag '+(open?'':status==='모집 예정'?'pending':'off')}>{status}</span>
   </div>
-  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{depart} 출발</div>
+  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{depart} 출발
+   {flexible(t)&&<small>{studentTime(t)?'학생이 정한 시간':'추천 시간'}</small>}
+  </div>
   <span className="small">{t.region&&t.region+' · '}{status==='모집 예정'&&t.opensAt?relativeTime(t.opensAt)+' 모집 시작 · ':''}{relativeTime(cutoff(t))+' 마감'}</span>
   {open&&verified&&<>
    {rooms.length?<div className="room-list">
@@ -62,17 +65,24 @@ function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boole
     </details>}
    </div>:<p className="room-first">{full||departed?'빈자리가 있는 방이 없어요.':'첫 동행방을 만들어 보세요.'}</p>}
    <button className="room-create" type="button" id={actionId(target)} onClick={()=>choose(target)}
-    aria-label={routeName(t)+' '+when(t.departure)+' 새 방 만들기'}><Plus size={18} aria-hidden="true"/>새 방 만들기</button>
+    aria-label={routeName(t)+' '+when(t.departure)+' '+createLabel}><Plus size={18} aria-hidden="true"/>{createLabel}</button>
   </>}
   {open&&!verified&&<p className="room-first">재학 인증 후 방을 보거나 만들 수 있어요.</p>}
   {(full>0||departed>0)&&<span className="small">{[full?'모집 완료 '+full+'개 방':'',departed?'출발 확정 '+departed+'개 방':''].filter(Boolean).join(' · ')}</span>}
  </article>
 }
 
-function RoomReview({choice,slots,now,run,back}:{choice:RoomChoice;slots:TripSlot[];now:number;run:Run;back:()=>void}){
+function RoomReview({choice,slots,now,run,back,choose}:{choice:RoomChoice;slots:TripSlot[];now:number;run:Run;back:()=>void;choose:PickRoom}){
  const review=useRef<HTMLElement>(null)
- const target=availableChoice(slots,choice,now)
+ const current=availableChoice(slots,choice,now)
  const creating=choice.mode==='create'
+ const [base]=useState(()=>current?.slot)
+ const [time,setTime]=useState(()=>base?hhmm(base.departure):'')
+ const picker=creating&&base&&flexible(base)?timeChoices(slots,base,now,time):null
+ // The card used to open the form may close before a later time the student picked.
+ const target=current??(base&&picker?.source&&picker.departure>base.departure?{slot:picker.source,size:0}:null)
+ const departure=picker?picker.source&&picker.departure:target?.slot.departure
+ const existing=picker?.existing
  useEffect(()=>{
   review.current?.focus({preventScroll:true})
   review.current?.scrollIntoView({block:'start'})
@@ -80,9 +90,10 @@ function RoomReview({choice,slots,now,run,back}:{choice:RoomChoice;slots:TripSlo
  const submit=async(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault()
   const f=new FormData(e.currentTarget)
-  if(!target||!f.has('consent')||!f.has('sharing'))return
+  if(!target||!departure||!f.has('consent')||!f.has('sharing'))return
+  const selected=picker?.source?{mode:'create',trip:picker.source.id,departure}:choice
   const message=creating?'새 방을 만들었어요. 다른 학생이 참여하면 여기서 확인할 수 있어요.':choice.team+'조에 참여했어요. 모일 곳을 확인해 주세요.'
-  if(await run('taxiJoin',{...choice,consent:true,sharing:true},message)){
+  if(await run('taxiJoin',{...selected,consent:true,sharing:true},message)){
    requestAnimationFrame(()=>{
     const panel=document.querySelector<HTMLElement>('.taxi-meeting')
     panel?.focus({preventScroll:true})
@@ -100,10 +111,29 @@ function RoomReview({choice,slots,now,run,back}:{choice:RoomChoice;slots:TripSlo
    <h2>{creating?'새 동행방을 만들까요?':choice.team+'조에 참여할까요?'}</h2>
    <div className="room-summary">
     <strong>{routeName(target.slot)}</strong>
-    <div><Clock3 size={17} aria-hidden="true"/>{when(target.slot.departure)} 출발</div>
+    {!picker&&<div><Clock3 size={17} aria-hidden="true"/>{when(target.slot.departure)} 출발</div>}
     <div><UsersRound size={17} aria-hidden="true"/>{creating?'나부터 시작해 최대 4명까지':choice.team+'조 · 지금 '+target.size+'명, 나까지 '+(target.size+1)+'명'}</div>
    </div>
-   {target.slot.direction==='outbound'&&<LastTrain departure={target.slot.departure}/>}
+   {picker&&<section className="room-time">
+    <label htmlFor="room-time">출발 시각 <small>한국 시간 · 1분 단위</small></label>
+    <input id="room-time" type="time" required step={60} value={time}
+     min={hhmm(picker.earliest)} max={picker.latest?hhmm(picker.latest):undefined}
+     aria-invalid={!departure} aria-describedby="room-time-hint" onChange={e=>setTime(e.target.value)}/>
+    <div className="time-presets">
+     {picker.presets.map(t=><button key={t.id} type="button" aria-pressed={departure===t.departure}
+      onClick={()=>setTime(hhmm(t.departure))}>{hhmm(t.departure)} 추천</button>)}
+    </div>
+    <div id="room-time-hint" className="small" aria-live="polite">
+     {picker.latest&&<>선택 가능 {hhmm(picker.earliest)}~{hhmm(picker.latest)} · 출발 10분 전 마감</>}
+     {departure?<b>{hhmm(departure)} 출발 · {hhmm(departure-bookingLead)} 모집 마감</b>
+      :<b className="danger">선택할 수 있는 시각을 입력해 주세요.</b>}
+    </div>
+    {existing&&!!existing.rooms?.length&&<>
+     <p>같은 시간에 빈자리가 있어요. 이 방에 참여하거나 아래에서 새 방을 만드세요.</p>
+     <RoomRow slot={existing} room={existing.rooms[0]} recommended={false} choose={choose}/>
+    </>}
+   </section>}
+   {target.slot.direction==='outbound'&&<LastTrain departure={departure}/>}
    <p>{creating?'한 명 이상 더 참여해야 함께 출발할 수 있어요. 방을 만든 사람이 대표를 맡을 필요는 없어요.':'모일 곳은 참여 후 확인할 수 있어요. 출발을 확정하기 전에는 방을 나갈 수 있어요.'}</p>
    <p>현장에서 모두 동의한 뒤 대표 한 명이 카카오 T로 직접 호출하고 결제해요. 교통비 지원은 별도 신청이 필요해요.</p>
    <details><summary>어떤 정보를 왜 수집하나요?</summary>
@@ -119,7 +149,7 @@ function RoomReview({choice,slots,now,run,back}:{choice:RoomChoice;slots:TripSlo
    </details>
    <label className="agree"><input type="checkbox" name="sharing" required/><span>위 정보를 안내된 범위에서 다른 학생에게 제공하는 데 동의합니다. (필수)</span></label>
    <p className="small">각 동의를 거부할 수 있어요. 두 항목에 모두 동의해야 방을 만들거나 참여할 수 있어요.</p>
-   <button className="btn main" type="submit">{creating?'방 만들고 기다리기':choice.team+'조 참여 확정'}</button>
+   <button className="btn main" type="submit" disabled={!departure}>{creating?(picker&&departure?hhmm(departure)+' 출발 방 만들기':'방 만들고 기다리기'):choice.team+'조 참여 확정'}</button>
   </form>}
  </section>
 }
@@ -153,7 +183,7 @@ function TripSearch({data,run,leg,now}:ChoiceProps){
    focus?.scrollIntoView({block:'center'})
   })
  }
- if(choice&&verified)return <RoomReview choice={choice} slots={visible} now={now} run={run} back={back}/>
+ if(choice&&verified)return <RoomReview key={actionId(choice)} choice={choice} slots={visible} now={now} run={run} back={back} choose={choose}/>
  return <>
   <section className="box stack trip-list">
    <div className="trip-intro">
@@ -209,7 +239,7 @@ export function Taxi({data,run}:Props){
  const taxi=data.taxi
  const current=taxi.currents??(taxi.current?[taxi.current]:[])
  const bills=taxi.settlements??(taxi.settlement?[taxi.settlement]:[])
- const now=useTripTime(data)
+ const now=useTripTime(data,true)
  const active=current.find(t=>!t.confirmed)
  const available=taxi.slots.find(s=>s.state==='open'&&cutoff(s)>now&&!bills.some(b=>b.direction===s.direction))
  // Stay on the selected leg when a live update turns a meeting into a receipt.
