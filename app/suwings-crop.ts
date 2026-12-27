@@ -1,6 +1,7 @@
 import {extractSuwings} from './suwings-layout.ts'
 import {inspectSuwings} from './suwings-ocr.ts'
 import {hasReviewCells} from './suwings-manual.ts'
+import {openLocalImage} from './local-image.ts'
 
 export class CaptureIssue extends Error{
  readonly kind:'file'|'layout'|'recognition'|'ineligible'
@@ -36,22 +37,18 @@ function card(pixels:Uint8Array,selected:boolean){
 export const prepareManual=(pixels:Uint8Array)=>card(pixels,true)
 
 export async function prepareSuwings(file:File,offerSelection:(canvas:HTMLCanvasElement)=>void){
- if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>16*1024*1024)
-  throw Error('16MB 이하의 PNG, JPG 또는 WebP 캡처를 선택해 주세요.')
- const source=new Image(),url=URL.createObjectURL(file)
+ const image=await openLocalImage(file,16)
  const canvas=document.createElement('canvas')
  let retained=false
  try{
-  source.src=url
-  try{await source.decode()}catch{throw Error('사진을 열지 못했어요. 수윙스 학적정보조회를 다시 캡처해 주세요.')}
-  const {naturalWidth:w,naturalHeight:h}=source
+  const {width:w,height:h}=image
   if(w<200||h<125||w*h>24000000)throw Error('이미지가 너무 작거나 커요. 학적기본 탭만 보이도록 다시 캡처해 주세요.')
   const width=Math.min(w,4096),height=Math.round(h*width/w)
   canvas.width=width;canvas.height=height
   const ctx=canvas.getContext('2d',{willReadFrequently:true})
   if(!ctx)throw Error('기기에서 사진을 읽지 못했어요. 다른 브라우저에서 시도해 주세요.')
   ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height)
-  ctx.drawImage(source,0,0,width,height)
+  ctx.drawImage(image.source,0,0,width,height)
   const data=ctx.getImageData(0,0,width,height).data
   let pixels:Uint8Array
   try{pixels=extractSuwings(data,width,height)}
@@ -66,7 +63,7 @@ export async function prepareSuwings(file:File,offerSelection:(canvas:HTMLCanvas
   }
   throw error
  }finally{
-  URL.revokeObjectURL(url)
+  image.close()
   if(!retained)canvas.width=canvas.height=0
  }
 }

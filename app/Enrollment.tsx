@@ -1,6 +1,6 @@
 'use client'
-import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {ChevronDown,ImagePlus,LockKeyhole,ShieldCheck,Upload,ScanLine,MessageSquareWarning} from 'lucide-react'
+import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react'
+import {ChevronDown,FolderOpen,ImagePlus,LockKeyhole,ShieldCheck,Upload,ScanLine,MessageSquareWarning} from 'lucide-react'
 import {enrollmentFormat,selectedFormat,type Dashboard,type MemberKind} from './data'
 import {Field,Agree,Note,photo,time,type Run} from './Ride'
 import {CaptureIssue,prepareManual,prepareSuwings} from './suwings-crop'
@@ -85,8 +85,9 @@ function SuwingsForm({run}:{run:Run}){
    if(!(err instanceof CaptureIssue&&err.kind==='ineligible'))record('recognition')
   }
  }
- async function read(file:File){
-  if(busy)return
+ async function read(e:ChangeEvent<HTMLInputElement>){
+  const input=e.currentTarget,file=input.files?.[0]
+  if(busy||!file)return
   clear();setBusy('reading');setSelection(n=>n+1)
   try{
    const result=await prepareSuwings(file,setSource)
@@ -96,7 +97,11 @@ function SuwingsForm({run}:{run:Run}){
    setError(err instanceof Error?err.message:'화면을 읽을 수 없어요. 수윙스 학적정보조회를 다시 캡처해 주세요.')
    const kind=err instanceof CaptureIssue?err.kind:'file'
    if(kind!=='ineligible')record(kind)
-  }finally{setBusy(null)}
+  }finally{
+   // Keep the picker grant through the read, then allow the same file again.
+   input.value=''
+   setBusy(null)
+  }
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -114,11 +119,7 @@ function SuwingsForm({run}:{run:Run}){
  const picker=<label className={'upload '+(!capture?'suwings-upload':review?'suwings-retake':'suwings-replace')}>
   {(!capture||review)&&<ImagePlus aria-hidden="true"/>}
   {busy==='reading'?'수윙스 화면을 읽고 있어요…':pickerLabel}
-  <input aria-label={capture?pickerLabel:'수윙스 학적 화면 캡처 선택'} type="file" accept="image/png,image/jpeg,image/webp" disabled={!!busy} onChange={e=>{
-   const file=e.target.files?.[0]
-   e.target.value=''
-   if(file)void read(file)
-  }}/>
+  <input aria-label={capture?pickerLabel:'수윙스 학적 화면 캡처 선택'} type="file" accept="image/png,image/jpeg,image/webp" disabled={!!busy} onChange={read}/>
  </label>
 
  return <form method="post" className="suwings-form stack" onSubmit={submit} aria-busy={!!busy}>
@@ -133,7 +134,14 @@ function SuwingsForm({run}:{run:Run}){
   {picker}
   {error&&<div role="alert" className="suwings-advice">
    <strong className="suwings-error">{error}</strong>
+   {failure==='file'&&<p>아래 ‘파일에서 선택’을 눌러 보세요. 카카오톡 사진 선택창에 ‘⋮’가 보이면 ‘찾아보기’도 시도해 보세요.</p>}
   </div>}
+  {/* Without an image filter the host can offer a document picker instead of
+      its gallery. Both inputs go through the same byte and dimension checks. */}
+  {!source&&<label className="upload suwings-files">
+   <FolderOpen size={19} aria-hidden="true"/>파일에서 선택
+   <input aria-label="파일에서 선택" type="file" disabled={!!busy} onChange={read}/>
+  </label>}
   {source&&<button type="button" className="btn soft" disabled={!!busy} onClick={()=>{setSelecting(true);setError('')}}><ScanLine size={18} aria-hidden="true"/>직접 범위 지정 후 검토 요청</button>}
   <p className="small suwings-private"><LockKeyhole size={16} aria-hidden="true"/>이 기기에서 학번과 학적상태 두 칸만 잘라요. 전체 화면은 전송하지 않아요.</p>
   <p className="small">학번 10자리와 학적상태 ‘재학’이 확인되면 자동 승인돼요. 글자를 읽기 어려운 경우에만 운영자가 검토해요. 휴학·졸업 등 다른 상태는 지원받을 수 없어요.</p>

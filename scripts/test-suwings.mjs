@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {extractSuwings} from '../app/suwings-layout.ts'
 import {inspectSuwings} from '../app/suwings-ocr.ts'
 import {prepareSuwings} from '../app/suwings-crop.ts'
+import {openLocalImage} from '../app/local-image.ts'
 import {marksExtra,digitsExtra,inactiveExtra} from '../app/suwings-prototypes.js'
 import {buildModel} from '../app/suwings-templates.ts'
 import {suwingsTemplates} from './suwings-plugin.ts'
@@ -74,23 +75,83 @@ function screen({left=36,top=118,width=520,mode='clear',privateShade=38,
  return {w,h,d}
 }
 const extract=({d,w,h})=>extractSuwings(d,w,h)
-test('직접 선택에는 판독 실패한 캔버스만 남기고 휴학·정상·지원하지 않는 파일은 제외한다',async t=>{
- const canvases=[],offered=[]
- const file=new Blob(['fixture'],{type:'image/png'})
- let grid=screen()
- const previous={Image:globalThis.Image,document:globalThis.document}
- t.after(()=>{
-  for(const [key,value] of Object.entries(previous)){
-   if(value===undefined)delete globalThis[key]
-   else globalThis[key]=value
+const png=Uint8Array.of(137,80,78,71,13,10,26,10)
+
+function browserStubs(t,values){
+ const previous=Object.getOwnPropertyDescriptors(globalThis)
+ for(const [key,value] of Object.entries(values)){
+  Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
+  t.after(()=>{
+   if(previous[key])Object.defineProperty(globalThis,key,previous[key])
+   else delete globalThis[key]
+  })
+ }
+}
+
+test('파일 선택기의 형식 정보가 비어도 실제 바이트를 읽고 별도 메모리에서만 사진을 연다',async t=>{
+ const opened=[],closed=[]
+ browserStubs(t,{createImageBitmap:async blob=>{
+  opened.push(blob)
+  return {width:720,height:1280,close:()=>closed.push(blob)}
+ }})
+ for(const [bytes,mime] of [[png,'image/png'],[Uint8Array.of(255,216,255),'image/jpeg'],['RIFF1234WEBP','image/webp']]){
+  const file=new File([bytes],'document',{type:'application/octet-stream'})
+  const image=await openLocalImage(file,16)
+  assert.notEqual(opened.at(-1),file)
+  assert.equal(opened.at(-1).type,mime)
+  assert.deepEqual(await opened.at(-1).arrayBuffer(),await file.arrayBuffer())
+  image.close()
+ }
+ assert.deepEqual(closed,opened)
+})
+
+test('용량 초과·빈 파일·위장 파일은 디코딩하지 않고 원본 접근 실패는 구분한다',async t=>{
+ let calls=0
+ browserStubs(t,{createImageBitmap:()=>{calls++},FileReader:undefined})
+ const large={size:16*1024*1024+1,arrayBuffer:()=>{calls++}}
+ await assert.rejects(openLocalImage(large,16),/16MB/)
+ await assert.rejects(openLocalImage(new Blob([]),16),/저장/)
+ await assert.rejects(openLocalImage(new Blob(['<svg/>'],{type:'image/png'}),16),/PNG/)
+ await assert.rejects(openLocalImage({size:8,arrayBuffer:async()=>new ArrayBuffer(2)},16),/저장/)
+ assert.equal(calls,0)
+})
+
+test('파일 읽기·비트맵·임시 URL 실패 시 메모리 데이터로 재시도하고 URL을 해제한다',async t=>{
+ const steps=[]
+ const file=new Blob([png])
+ file.arrayBuffer=async()=>{throw Error()}
+ t.mock.method(URL,'createObjectURL',()=> 'blob:temporary')
+ const revoke=t.mock.method(URL,'revokeObjectURL',()=>{})
+ browserStubs(t,{
+  FileReader:class {
+   readAsArrayBuffer(source){steps.push(source);this.result=png.buffer;this.onloadend()}
+   readAsDataURL(source){steps.push(source.type);this.result='data:image/png;base64,fixture';this.onloadend()}
+  },
+  createImageBitmap:async()=>{steps.push('bitmap');throw Error()},
+  Image:class {
+   naturalWidth=720
+   naturalHeight=1280
+   set src(url){steps.push(url);queueMicrotask(()=>url.startsWith('blob:')?this.onerror():this.onload())}
+   removeAttribute(){}
   }
  })
- globalThis.Image=class {
+ const image=await openLocalImage(file,16)
+ assert.deepEqual(steps,[file,'bitmap','blob:temporary','image/png','data:image/png;base64,fixture'])
+ assert.deepEqual(revoke.mock.calls.map(c=>c.arguments),[['blob:temporary']])
+ assert.deepEqual([image.width,image.height],[720,1280])
+ image.close()
+})
+
+test('직접 선택에는 판독 실패한 캔버스만 남기고 휴학·정상·지원하지 않는 파일은 제외한다',async t=>{
+ const canvases=[],offered=[]
+ const file=new Blob([png],{type:'image/png'})
+ let grid=screen()
+ browserStubs(t,{createImageBitmap:undefined,Image:class {
   naturalWidth=grid.w
   naturalHeight=grid.h
-  async decode(){}
- }
- globalThis.document={createElement(tag){
+  set src(_){queueMicrotask(()=>this.onload())}
+  removeAttribute(){}
+ },document:{createElement(tag){
   assert.equal(tag,'canvas')
   const canvas={getContext:()=>({
    fillRect(){},drawImage(){},getImageData:()=>({data:grid.d}),
@@ -98,7 +159,7 @@ test('직접 선택에는 판독 실패한 캔버스만 남기고 휴학·정상
   }),toDataURL:()=> 'data:image/png;base64,'}
   canvases.push(canvas)
   return canvas
- }}
+ }}})
  const offer=canvas=>offered.push(canvas)
  const result=await prepareSuwings(file,offer)
  assert.equal(result.state,'approved')
