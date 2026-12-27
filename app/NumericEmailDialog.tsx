@@ -28,10 +28,15 @@ export function NumericEmailDialog({address,action,onCancel,onEdit,onConfirm}:Pr
  return <dialog className="numeric-email-dialog" ref={ref} aria-labelledby="numeric-title" aria-describedby="numeric-guide"
   onCancel={e=>{e.preventDefault();onCancel()}}>
   <div className="row">
-   <h2 id="numeric-title">학교 이메일 확인</h2>
+   <h2 id="numeric-title">혹시 학번을 입력하셨나요?</h2>
    <button type="button" aria-label="확인 창 닫기" onClick={onCancel}><X size={21} aria-hidden="true"/></button>
   </div>
-  <p id="numeric-guide">아이디가 숫자 10자리예요. 학번과 학교 메일 아이디는 다를 수 있어요. <OutlookLink/> 프로필에서 내 메일 주소를 확인해 주세요.</p>
+  <p id="numeric-guide">학번과 학교 메일 아이디는 다를 수 있어요.</p>
+  <dl className="numeric-example">
+   <dt>학번 예시</dt><dd>2026123456</dd>
+   <dt>학교 메일 예시</dt><dd>suya@syuin.ac.kr</dd>
+  </dl>
+  <OutlookLink prominent/>
   <form method="dialog" className="stack" onSubmit={submit}>
    <label className="field">
     학교 이메일 전체 주소
@@ -41,7 +46,7 @@ export function NumericEmailDialog({address,action,onCancel,onEdit,onConfirm}:Pr
      aria-invalid={result==='different'}/>
    </label>
    <p id="numeric-result" className="small" data-check={result} role="status">
-    {result==='match'?'처음 입력한 주소와 일치해요.':result==='different'?'처음 입력한 주소와 달라요. 주소 수정을 눌러 확인해 주세요.':'@syuin.ac.kr까지 포함해 입력하거나 붙여 넣어 주세요.'}
+    {result==='match'?'처음 입력한 주소와 일치해요.':result==='different'?'처음 입력한 주소와 달라요. 아래에서 주소를 수정해 주세요.':'Outlook 프로필에 표시된 전체 주소를 입력하거나 붙여 넣어 주세요.'}
    </p>
    <button type="submit" className="btn main" disabled={result!=='match'}>{action}</button>
    <button type="button" className="btn soft" onClick={onEdit}>주소 수정</button>

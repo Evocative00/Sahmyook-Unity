@@ -1,6 +1,6 @@
 'use client'
 import {useEffect,useState,type FormEvent} from 'react'
-import {ShieldCheck,KeyRound,PencilLine,MailWarning} from 'lucide-react'
+import {ShieldCheck,KeyRound,PencilLine,MailWarning,ExternalLink} from 'lucide-react'
 import {Field,Note} from './Ride'
 import type {MailState} from './data'
 import type {MailChallenge} from './auth/mail-request'
@@ -34,8 +34,12 @@ type RecipientProps={
  address:string
  onEdit:()=>void
 }
-export function OutlookLink(){
- return <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer">Outlook</a>
+export function OutlookLink({prominent=false}:{prominent?:boolean}){
+ return <a href="https://outlook.com/syuin.ac.kr" target="_blank" rel="noreferrer"
+  className={prominent?'btn outlook-button':undefined}
+  aria-label={prominent?'Outlook에서 내 주소 확인하기 (새 탭)':undefined}>
+  {prominent?<>Outlook에서 내 주소 확인하기<ExternalLink aria-hidden="true"/></>:'Outlook'}
+ </a>
 }
 export function DeliveryWarning({blocked}:{blocked:boolean}){
  return <div role="alert" className="mail-warning delivery-failed">
