@@ -115,20 +115,21 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
 
 type Report=ReturnType<typeof useReceiptScan>
 
-export function TaxiResult({report,index,amount,rail,apply}:{report:Report;index:number;amount:number;rail:number;apply:(value:number)=>void}){
+export function TaxiResult({report,index,amount,rail,apply,perPhoto=false}:{report:Report;index:number;amount:number;rail:number;apply:(value:number)=>void;perPhoto?:boolean}){
  const result=report.readings[index],issues=report.issues[index]
  if(!result)return null
  const t=result.trip
  return <div className={'ride-scan'+(issues.length?' review':'')} role="status">
   <strong>{issues.length?<ClipboardCheck size={19} aria-hidden="true"/>:<CheckCircle2 size={19} aria-hidden="true"/>}
-   {!t?'자동 판독이 어려워요':issues.length?'운영진 확인이 필요해요':'카카오 T 이용 내역을 읽었어요'}</strong>
+   {!t?(perPhoto?'운영진이 직접 확인해요':'자동 판독이 어려워요'):issues.length?'운영진 확인이 필요해요':'카카오 T 이용 내역을 읽었어요'}</strong>
   {t&&<dl>
    <div><dt>이용 일시</dt><dd>{t.date||'확인 필요'} {t.start&&t.end?t.start+'–'+t.end:''}</dd></div>
    <div><dt>학교 위치</dt><dd>{t.origin.state==='campus'?'출발지 · 삼육대학교':t.destination.state==='campus'?'도착지 · 삼육대학교':'확인 필요'}</dd></div>
    <div><dt>결제 금액</dt><dd>{t.amount?won(t.amount):'확인 필요'}</dd></div>
   </dl>}
-  {issues.map(text=><p key={text}>{text}</p>)}
-  {t&&t.confirmed&&t.amount>0&&t.amount+rail<=1000000&&(!amount||rail>0&&amount!==t.amount)&&<button type="button" className="link"
+  {perPhoto&&!t?<p>이용 내역을 읽지 못했어요. 카카오 T ‘택시 이용 상세’가 맞다면 본인이 낸 금액을 입력하고 검토를 요청하세요.</p>
+   :issues.map(text=><p key={text}>{text}</p>)}
+  {t&&t.confirmed&&t.amount>0&&t.amount+rail<=1000000&&(!amount||(perPhoto||rail>0)&&amount!==t.amount)&&<button type="button" className="link"
    onClick={()=>apply(t.amount+rail)}>{rail>0&&'KTX 포함 합계 '}{won(t.amount+rail)} 입력하기</button>}
  </div>
 }

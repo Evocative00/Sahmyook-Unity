@@ -8,8 +8,8 @@ import './receipt-guide.css'
 
 const Mask=({children='가림'}:{children?:string})=><b className="rx-mask">{children}</b>
 
-function TaxiSample({group,eventDate}:{group:boolean;eventDate:string}){
- const [returnTrip,showReturn]=useState(false)
+export function TaxiSample({group,eventDate,initialOutbound=false}:{group:boolean;eventDate:string;initialOutbound?:boolean}){
+ const [returnTrip,showReturn]=useState(initialOutbound)
  const outbound=group||returnTrip
  const {campus}=taxiExample
  const date=eventDate.replaceAll('-','.')||taxiExample.date
