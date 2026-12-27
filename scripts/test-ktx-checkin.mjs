@@ -5,13 +5,14 @@ import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 import {assemblyHours,assemblyPhase,assemblyStart} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
-test('총회 안내는 한국 날짜가 바뀐 뒤부터 보이며 15시 문구 전환, 23시 인증과 동시 종료',()=>{
+test('총회 안내는 한국 날짜가 바뀐 뒤부터 보이며 14시 문구 전환, 23시 인증과 동시 종료',()=>{
  const day=Date.parse('2026-12-27T15:00Z')
- assert.equal(assemblyHours,'15:00~23:00')
- assert.equal(assemblyStart,Date.parse('2026-12-28T06:00Z'))
+ assert.equal(assemblyHours,'14:00~23:00')
+ assert.equal(assemblyStart,Date.parse('2026-12-28T05:00Z'))
  assert.equal(assemblyPhase(day-1),null)
  assert.equal(assemblyPhase(day),'upcoming')
  assert.equal(assemblyPhase(ktxWindow.start),'upcoming')
+ assert.equal(assemblyPhase(assemblyStart-1),'upcoming')
  assert.equal(assemblyPhase(assemblyStart),'started')
  assert.equal(assemblyPhase(ktxWindow.end-1),'started')
  assert.equal(assemblyPhase(ktxWindow.end),null)
@@ -35,10 +36,10 @@ test('택시 외 교통비는 승인된 사진의 유효한 제출 시각이 필
  assert.equal(checkinHold(now,now),'')
  assert.equal(checkinHold(ktxWindow.start,ktxWindow.end+1),'')
 })
-test('현장 미션은 한국 시간 14시 30분부터 23시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
+test('현장 미션은 한국 시간 13시부터 23시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
  const {start,end}=ktxWindow
- assert.equal(ktxHours,'12월 28일 14:30~23:00 (한국 시간)')
- assert.equal(start,Date.parse('2026-12-28T05:30Z'))
+ assert.equal(ktxHours,'12월 28일 13:00~23:00 (한국 시간)')
+ assert.equal(start,Date.parse('2026-12-28T04:00Z'))
  assert.equal(end,Date.parse('2026-12-28T14:00Z'))
  const oldEnd=Date.parse('2026-12-28T20:00:00+09:00')
  for(const t of [start,oldEnd,end-1])assert.equal(inWindow(t),true)

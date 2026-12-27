@@ -13,8 +13,8 @@ const files = fs.readdirSync(dist, { recursive: true }).filter(f => f.endsWith('
 const hex = (n = 32) => randomBytes(n).toString('hex')
 const digest = s => createHash('sha256').update(s).digest('base64')
 const day = '2026-12-28'
-const at = Date.parse(day + 'T15:12:00+09:00')
-let now = at, external = 0
+const afternoon = Date.parse(day + 'T15:12:00+09:00')
+let now = afternoon, external = 0
 const clock = {
   type: 'ESModule', path: path.join(dist, 'local-ktx-clock.js'),
   contents: `import worker from './index.js'
@@ -98,7 +98,7 @@ async function test() {
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
       .bind(student, name, 'mail:' + name, name).run()
     await db.prepare('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)')
-      .bind(digest('student-session:' + token), student, at + 86400000).run()
+      .bind(digest('student-session:' + token), student, afternoon + 86400000).run()
     if (name !== 'unverified') await db.prepare("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) VALUES(?,?,?,'approved',NULL,'','suwings-auto',?)")
       .bind(hex(12), student, 'number:' + name, now).run()
   }
@@ -261,15 +261,20 @@ async function test() {
   await save(0)
   await api('before', 'ktxCheckin', { consent: true, configRev: config.rev, position: {} }, 400)
   await issue('before', 409, { configRev: config.rev - 1 })
-  assert.equal((await api()).serverNow, at)
+  assert.equal((await api()).serverNow, afternoon)
   await apply('before', inbound, 409)
   await issue('donor', 403)
   await issue('unverified', 403)
   await issue('before', 400, { consent: false })
-  now = Date.parse(day + 'T14:29:59+09:00')
-  await issue('before', 400)
+  // Both issue and submission open at 13:00, an hour before the assembly.
+  const at = Date.parse(day + 'T13:00:00+09:00')
+  now = at - 1000
+  for (const action of ['ktxIssue', 'ktxSubmit']) {
+    const denied = await api('before', action, { configRev: config.rev, consent: true }, 400)
+    assert.match(denied.error, /13:00~23:00/)
+  }
   assert.equal(await count(), 0)
-  now = at - 30000
+  now = at
   const [mission, concurrent] = await Promise.all([issue('before'), issue('before')])
   assert.deepEqual(mission, concurrent)
   assert.equal(await count(), 1)
@@ -288,7 +293,6 @@ async function test() {
   await submit('before', mission, photo, hash, 409, { rev: mission.rev + 1 })
   await submit('after', mission, photo, hash, 409)
   assert.equal(await missionFiles(), 0)
-  now = at
   await submit('before', mission, tagged(photo), hash)
   await submit('before', mission, different, similarHash, 409)
   await issue('before', 409)
@@ -312,7 +316,7 @@ async function test() {
   assert.equal((await api('before')).ktxCheckinAt, undefined)
 
   // Preserve the actual submission instant for review, even if approval is delayed.
-  now += 60000
+  now = afternoon + 60000
   await review(pending)
   await review(pending, 409)
   await issue('before', 409)
@@ -593,9 +597,9 @@ async function test() {
   assert.equal(finalReview.submitted, end - 1)
   now = end
   await issue('taxi', 400)
-  assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /14:30~23:00/)
+  assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /13:00~23:00/)
   assert.equal(await stored(tooLate.id), null)
-  console.log('현장 인증 시간 통과 · 20시 계속 발급·제출, 23시 미션 만료 및 신규 발급·제출 차단')
+  console.log('현장 인증 시간 통과 · 13시부터 발급·제출, 20시 계속 발급·제출, 23시 미션 만료 및 신규 발급·제출 차단')
   now = Date.parse('2026-12-29T08:21:00+09:00')
   await issue('retry', 400)
   assert.equal((await row(back)).state, 'ready')

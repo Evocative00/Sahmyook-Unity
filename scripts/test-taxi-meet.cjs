@@ -26,7 +26,7 @@ module.exports = async ({db,send,dispatch,org,admin}) => {
   const kst=value=>Date.parse(value+':00+09:00')
   const stations=['태릉입구역','별내역','석계역']
   const plan=[
-   ['inbound','09:00','13:50','14:00'],
+   ['inbound','09:00','12:50','13:00'],
    ['outbound','18:00','21:50','22:00'],
    ['outbound','18:00','23:05','23:15']
   ].flatMap(([direction,start,end,time])=>stations.map(destination=>({
@@ -57,7 +57,7 @@ module.exports = async ({db,send,dispatch,org,admin}) => {
   await advance('08:59',9,0)
   for(const t of scheduled)await send(a,'taxiJoin',create(t.id),409)
   for(const [time,start,end,visible,active,remaining] of [
-   ['14:00','09:01','13:51',9,3,0],
+   ['13:00','09:01','12:51',9,3,0],
    ['22:00','18:01','21:51',6,6,3],
    ['23:15','23:01','23:06',3,3,0]
   ]){
