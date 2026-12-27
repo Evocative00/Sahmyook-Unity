@@ -532,12 +532,31 @@ async function test() {
     assert.equal(ktxMode, policy)
     assert.doesNotMatch(JSON.stringify({ ...view, config: publicConfig }), /"ktx|"receipts"|"station"|"gesture"|mission\//)
   }
-  // A late challenge cannot extend the event. Submitting on time allows review after the event.
+  // The previous 20:00 cutoff no longer clips or invalidates an active mission.
   now = Date.parse(day + 'T19:59:45+09:00')
+  const extended = await issue('member')
+  assert.equal(extended.expires, now + 300000)
+  now = Date.parse(day + 'T20:00:00+09:00')
+  assert.deepEqual(await issue('member'), extended)
+  await submit('member', extended, await makePhoto(), hex(8))
+  await review(await queued(extended.id))
+  assert.equal((await api('member')).ktxCheckinAt, now)
+
+  // A late challenge cannot extend the event. Submitting on time allows review after the event.
+  now = Date.parse(day + 'T22:59:45+09:00')
+  const end = Date.parse(day + 'T23:00:00+09:00')
   const closing = await issue('general')
-  assert.equal(closing.expires, Date.parse(day + 'T20:00:00+09:00'))
+  const tooLate = await issue('oldOther')
+  assert.equal(closing.expires, end)
+  now = end - 1
   await submit('general', closing, await makePhoto(), '3333333333333333')
   const finalReview = await queued(closing.id)
+  assert.equal(finalReview.submitted, end - 1)
+  now = end
+  await issue('taxi', 400)
+  assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /14:30~23:00/)
+  assert.equal(await stored(tooLate.id), null)
+  console.log('현장 인증 시간 통과 · 20시 계속 발급·제출, 23시 미션 만료 및 신규 발급·제출 차단')
   now = Date.parse('2026-12-29T08:21:00+09:00')
   await issue('retry', 400)
   assert.equal((await row(back)).ktx.hold, '')

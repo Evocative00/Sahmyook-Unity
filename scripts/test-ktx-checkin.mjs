@@ -1,9 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {inWindow,ktxHold,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
+import {inWindow,ktxHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
+import {assemblyHours,assemblyPhase,assemblyStart} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
+test('총회 안내는 한국 날짜가 바뀐 뒤부터 보이며 15시 문구 전환, 23시 인증과 동시 종료',()=>{
+ const day=Date.parse('2026-12-27T15:00Z')
+ assert.equal(assemblyHours,'15:00~23:00')
+ assert.equal(assemblyStart,Date.parse('2026-12-28T06:00Z'))
+ assert.equal(assemblyPhase(day-1),null)
+ assert.equal(assemblyPhase(day),'upcoming')
+ assert.equal(assemblyPhase(ktxWindow.start),'upcoming')
+ assert.equal(assemblyPhase(assemblyStart),'started')
+ assert.equal(assemblyPhase(ktxWindow.end-1),'started')
+ assert.equal(assemblyPhase(ktxWindow.end),null)
+ assert.equal(assemblyPhase(day+86_400_000),null)
+})
 test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 현장 인증을 면제한다',()=>{
  const event='2026-12-28',taxi={kind:'kakao'}
  for(const receipts of [[taxi],[taxi,taxi]])assert.equal(requiresCheckin(event,receipts),false)
@@ -22,15 +35,20 @@ test('시내교통·기타는 승차권 시각 없이도 미션 승인 시각이
  assert.equal(ktxHold([],now,now),'')
  assert.equal(ktxHold([],ktxWindow.start,ktxWindow.end+1),'')
 })
-test('현장 미션은 한국 시간 14시 30분부터 20시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
+test('현장 미션은 한국 시간 14시 30분부터 23시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
  const {start,end}=ktxWindow
+ assert.equal(ktxHours,'12월 28일 14:30~23:00 (한국 시간)')
  assert.equal(start,Date.parse('2026-12-28T05:30Z'))
- assert.equal(end,Date.parse('2026-12-28T11:00Z'))
- for(const t of [start,end-1])assert.equal(inWindow(t),true)
- for(const t of [start-1,end])assert.equal(inWindow(t),false)
+ assert.equal(end,Date.parse('2026-12-28T14:00Z'))
+ const oldEnd=Date.parse('2026-12-28T20:00:00+09:00')
+ for(const t of [start,oldEnd,end-1])assert.equal(inWindow(t),true)
+ for(const t of [start-1,end,end+1])assert.equal(inWindow(t),false)
  assert.equal(ktxDuration,300000)
  assert.equal(missionExpiry(start),start+300000)
+ assert.equal(missionExpiry(oldEnd-60000),oldEnd+240000)
  assert.equal(missionExpiry(end-500),end)
+ assert.equal(ktxHold([],end-1,end+1),'')
+ assert.match(ktxHold([],end,end+1),/끝났/)
  assert.equal(new Set(ktxGestures).size,5)
 })
 test('미션 사진만 크기 및 형식을 재검사해 손상된 파일과 과대 요청을 거부',()=>{

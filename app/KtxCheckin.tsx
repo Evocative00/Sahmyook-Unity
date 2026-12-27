@@ -8,7 +8,7 @@ import {ServerOffset} from './OfferClock'
 import {currentLogin} from './student-session'
 import {Support} from './Support'
 import {ktxEvent} from './ktx'
-import {inWindow,ktxDuration,ktxHours,ktxWindow,ktxGestures,ktxMaxAttempts,ktxPhotoMode,type KtxMission} from './ktx-checkin'
+import {checkinClosesAt,checkinRange,inWindow,ktxDuration,ktxHours,ktxWindow,ktxGestures,ktxMaxAttempts,ktxPhotoMode,type KtxMission} from './ktx-checkin'
 import {missionFrame} from './ktx-camera'
 import './ktx-checkin.css'
 import './ktx-apply.css'
@@ -157,7 +157,7 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
      <strong>{ktxGestures[m.gesture]}</strong>
      <p>손동작과 오늘 총회 현수막이나 무대가 함께 보이게 찍어 주세요.</p>
     </div>}
-    {!active&&!standalone&&<p>총회 현수막이나 무대 앞에서 안내된 손동작과 배경을 함께 촬영해요. 미션을 받으면 <b>{ktxDuration/60_000}분 이내</b>에 제출하세요. 20시에는 남은 시간과 관계없이 마감돼요. (발급 {m?.attempts??0}/{ktxMaxAttempts}회)</p>}
+    {!active&&!standalone&&<p>총회 현수막이나 무대 앞에서 안내된 손동작과 배경을 함께 촬영해요. 미션을 받으면 <b>{ktxDuration/60_000}분 이내</b>에 제출하세요. 시간이 남아 있어도 {checkinClosesAt}에 마감돼요. (발급 {m?.attempts??0}/{ktxMaxAttempts}회)</p>}
     {!instructions&&<p className="small">촬영이 허용된 곳에서만 찍어 주세요. 얼굴, 명찰, 투표 내용이 나오지 않도록 해 주세요.</p>}
     {standalone?<details>
      <summary>현장 사진 수집 및 이용 안내</summary><p className="small">{ktxConsent}</p>
@@ -184,11 +184,10 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
 
 function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
  const day=new Date(ktxWindow.start).toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Seoul'})
- const clock=(ms:number)=>new Date(ms).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Seoul'})
  return <div className="ktx-instructions">
   <h2>총회 현장에서 한 번만 인증해요</h2>
   <p>택시만 타셨다면 인증이 필요 없어요. 다른 교통수단은 신청 전후 한 번만 인증하면 왕복에 적용돼요.</p>
-  <div className="ktx-times"><span>{day}</span><strong>{clock(ktxWindow.start)}~{clock(ktxWindow.end)}</strong></div>
+  <div className="ktx-times"><span>{day}</span><strong>{checkinRange}</strong></div>
   {!open&&<p role="status">인증 시작 전이에요. 위 시간에 미션을 받을 수 있어요.</p>}
   <ol>
    <li><b>현장에서 미션을 받으세요</b>
@@ -196,7 +195,7 @@ function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
    <li><b>손동작과 총회 현장을 함께 찍으세요</b>
     <p>현수막이나 무대가 보이는 곳에서 찍어 주세요. 얼굴, 명찰, 투표 내용은 나오지 않게 해 주세요.</p></li>
    <li><b>미션을 받은 뒤 {ktxDuration/60_000}분 안에 제출하세요</b>
-    <p>시간이 남아 있어도 오후 8시에 마감돼요.</p></li>
+    <p>시간이 남아 있어도 {checkinClosesAt}에 마감돼요.</p></li>
   </ol>
   <p className="ktx-safety">촬영이 허용된 곳에서만 찍어 주세요. 촬영이나 손동작이 어렵다면 운영진에게 문의해 주세요.</p>
  </div>
