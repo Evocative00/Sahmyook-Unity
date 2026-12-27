@@ -134,7 +134,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
   </div>:item.kind==='ktx'?<div className="proof-check">
    <h3>증빙 {i+1} · KTX {item.direction==='inbound'?'상경편':'귀가편'}</h3>
    <p>{item.date} {item.time} · {item.station}역 {item.direction==='inbound'?'도착':'출발'} · {won(item.amount)}</p>
-   <p className="small">학생이 입력한 내용입니다. 코레일 이용 증빙의 열차 종류, 구간, 일시와 실결제액을 대조하세요. 예매만 한 표와 취소·환불 건은 반려해 주세요.</p>
+   <p className="small">코레일 영수증의 열차 종류, 구간, 일시와 실결제액을 학생이 입력한 내용과 대조하세요. 현장 사진 승인 후에는 출발 전에도 승인할 수 있어요. 결제가 확인되지 않거나 취소·환불된 표는 반려해 주세요.</p>
   </div>:<div className="proof-check">
    <h3>증빙 {i+1} · {needsMission?'기타 철도 등':'일반 교통'}</h3>
    <p className="small">KTX, 시외·고속버스 또는 택시가 포함됐다면 반려하고 해당 교통수단으로 다시 신청하도록 안내해 주세요.</p>
@@ -146,8 +146,8 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
  {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held||incomplete||waitingPhoto} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
   <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':<>
-   {rail&&'KTX 이용 일시·역과 승인된 사진 제출 시각을 대조했습니다. '}
-   {coach&&'시외·고속버스 승차권의 출발 일시·구간과 승인된 현장 사진의 제출 시각을 대조했습니다. '}
+   {rail&&'KTX 영수증의 이용 일시와 역을 신청 내역과 대조했습니다. '}
+   {coach&&'시외·고속버스 승차권의 출발 일시와 구간을 신청 내역과 대조했습니다. '}
    {transit&&'교통카드 이용 일자·이동 방향과 환승 내역을 대조했습니다. '}
    {general&&'기타 교통 증빙에 KTX, 시외·고속버스 또는 택시가 없음을 확인했습니다. '}
    {kakao&&'카카오 T 이용 상세에서 행사일, 학교 위치와 이동 방향을 대조했습니다. '}

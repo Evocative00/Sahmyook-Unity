@@ -74,10 +74,10 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
  const title=ktx?'KTX 운임 영수증':taxi?'택시 이용 상세':transit?'교통카드 이용 내역':coach?'시외·고속버스 영수증':'영수증 사진'
  const days=ktxDates(direction??'inbound')
  const policy=ktx?(direction?days[0].slice(5,7)+'월 '+days[0].slice(8)+'~'+days[1].slice(8)+'일 서울역 또는 용산역'+
-   (inbound?'에 도착한':'에서 출발한')+' KTX만 신청할 수 있어요.':'이동 방향을 고르면 신청 가능한 날짜와 역을 알려드려요.')
+   (inbound?'에 도착하는':'에서 출발하는')+' KTX만 신청할 수 있어요. 결제한 표는 출발 전에도 신청할 수 있어요.':'이동 방향을 고르면 신청 가능한 날짜와 역을 알려드려요.')
   :taxi?'카카오 T 앱의 ‘택시 이용 상세’ 화면만 받아요.'
   :transit?'행사에 오간 구간만 환승 내역과 함께 캡처해 주세요.'
-  :coach?'실제로 이용한 승차권의 영수증을 올려 주세요. 예매 확인 화면이나 취소·환불한 표는 사용할 수 없어요.'
+  :coach?'출발 전에도 결제한 승차권의 영수증을 올릴 수 있어요. 결제 내역이 없는 예약 화면이나 취소·환불한 표는 사용할 수 없어요.'
   :'KTX·버스·지하철·택시는 각각 해당 교통수단을 선택해 주세요.'
  const keep=ktx?'이용 일시, 출발·도착역, 실결제액':taxi?(direction?inbound?'도착지의 ':'출발지의 ':'')+'학교명, 이용 일시, 결제 금액'
   :transit?'이용일, 교통수단, 요금, 시각 또는 승하차 장소':coach?'출발 일시, 출발·도착 터미널, 실결제액':'날짜, 시간, 교통수단, 결제액'

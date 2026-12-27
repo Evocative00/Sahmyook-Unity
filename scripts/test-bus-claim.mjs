@@ -3,7 +3,7 @@ import test from 'node:test'
 import {guidedTotals,draftAmounts,changeDirection} from '../app/guided-flow.ts'
 import {readReceipts} from '../app/receipt-files.ts'
 import {checkClaimReceipts} from '../app/kakao-claim.ts'
-import {ktxHold} from '../app/ktx-checkin.ts'
+import {requiresCheckin} from '../app/ktx-checkin.ts'
 
 const day='2026-12-28'
 const photo={name:'example.jpg',size:123,src:'local-image'}
@@ -140,9 +140,8 @@ test('판독 불일치·취소·충전과 경로·환승 확인 사유를 구분
  assert.match(wrongTime.reasons.join(' '),/출발 일시/)
 })
 
-test('KTX·시내교통 환승과 KTX·고속버스 왕복에서 첨부 순서와 무관하게 금액과 인증 시각을 확인한다',()=>{
+test('KTX·시내교통 환승과 KTX·고속버스 왕복에서 첨부 순서와 무관하게 금액과 현장 인증 대상을 확인한다',()=>{
  const back={...coach,inbound:0,outbound:12300,direction:'outbound',time:'18:15',reading:{...coach.reading,time:'18:15'}}
- const at=Date.parse(day+'T15:25:00+09:00'),later=Date.parse(day+'T19:00:00+09:00')
  for(const pair of orders(rail,transit)){
   assert.deepEqual(reviews(pair,36750).map(r=>r.kind),pair.map(r=>r.kind))
   assert(check(pair,36749).error)
@@ -152,10 +151,9 @@ test('KTX·시내교통 환승과 KTX·고속버스 왕복에서 첨부 순서�
  for(const pair of orders(rail,back)){
   const tickets=reviews(pair,35000,12300)
   assert.deepEqual(tickets.map(r=>r.kind),pair.map(r=>r.kind))
-  assert(ktxHold(tickets,null,at))
-  assert(ktxHold(tickets,at,at))
-  assert.equal(ktxHold(tickets,at,later),'')
-  assert(ktxHold(tickets,later,later))
+  assert(requiresCheckin(day,tickets))
+  assert.equal(tickets.find(r=>r.kind==='coach').time,back.time)
+  assert(check(pair,35000,12299).error)
  }
 })
 

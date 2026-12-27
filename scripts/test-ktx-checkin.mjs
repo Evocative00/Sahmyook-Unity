@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {inWindow,ktxHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
+import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 import {assemblyHours,assemblyPhase,assemblyStart} from '../app/assembly-time.ts'
 
@@ -28,12 +28,12 @@ test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 �
   }
  }
 })
-test('시내교통·기타는 승차권 시각 없이도 미션 승인 시각이 유효해야 한다',()=>{
- assert.match(ktxHold([],null,now),/현장/)
- assert.match(ktxHold([],null,ktxWindow.end),/끝났/)
- for(const invalid of [ktxWindow.start-1,ktxWindow.end,now+1,now-.5])assert(ktxHold([],invalid,now))
- assert.equal(ktxHold([],now,now),'')
- assert.equal(ktxHold([],ktxWindow.start,ktxWindow.end+1),'')
+test('택시 외 교통비는 승인된 사진의 유효한 제출 시각이 필요하며 마감 뒤에도 검토할 수 있다',()=>{
+ assert.match(checkinHold(null,now),/한 번/)
+ assert.match(checkinHold(null,ktxWindow.end),/끝났/)
+ for(const invalid of [ktxWindow.start-1,ktxWindow.end,now+1,now-.5])assert(checkinHold(invalid,now))
+ assert.equal(checkinHold(now,now),'')
+ assert.equal(checkinHold(ktxWindow.start,ktxWindow.end+1),'')
 })
 test('현장 미션은 한국 시간 14시 30분부터 23시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
  const {start,end}=ktxWindow
@@ -47,8 +47,8 @@ test('현장 미션은 한국 시간 14시 30분부터 23시 직전까지 발급
  assert.equal(missionExpiry(start),start+300000)
  assert.equal(missionExpiry(oldEnd-60000),oldEnd+240000)
  assert.equal(missionExpiry(end-500),end)
- assert.equal(ktxHold([],end-1,end+1),'')
- assert.match(ktxHold([],end,end+1),/끝났/)
+ assert.equal(checkinHold(end-1,end+1),'')
+ assert.match(checkinHold(end,end+1),/끝났/)
  assert.equal(new Set(ktxGestures).size,5)
 })
 test('미션 사진만 크기 및 형식을 재검사해 손상된 파일과 과대 요청을 거부',()=>{
@@ -64,16 +64,4 @@ test('유사 이미지 5비트까지는 운영진에게 표시하고 본인과 �
  assert.equal(b.similar,1)
  assert.deepEqual(reviewQueue(rows,'three'),[b])
  assert.deepEqual(reviewQueue(rows,'two'),[])
-})
-test('현장 확인 한 번으로 왕복을 검토하되 열차 이용 전이거나 시간 순서가 맞지 않으면 보류',()=>{
- const arrival={direction:'inbound',date:'2026-12-28',time:'13:38'}
- const departure={direction:'outbound',date:'2026-12-29',time:'10:35'}
- const later=Date.parse('2026-12-29T14:00:00+09:00')
- assert.match(ktxHold([arrival],null,now),/한 번/)
- assert.match(ktxHold([arrival],null,later),/끝났/)
- assert.equal(ktxHold([arrival],now,now),'')
- assert.match(ktxHold([arrival,departure],now,now),/지난 뒤/)
- assert.equal(ktxHold([arrival,departure],now,later),'')
- assert.match(ktxHold([{...arrival,time:'15:13'}],now,later),/늦/)
- assert.match(ktxHold([{...departure,date:arrival.date}],now,later),/빨라/)
 })

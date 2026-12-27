@@ -9,7 +9,7 @@ import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
 import {ktxEvent} from '../ktx'
-import {ktxHold,ktxPhotoMode,requiresCheckin,type CheckinTicket,type KtxMission,type KtxReview} from '../ktx-checkin'
+import {checkinHold,ktxPhotoMode,requiresCheckin,type KtxMission,type KtxReview} from '../ktx-checkin'
 import {approvedTime,missionList,MissionError,ownMission,publicMission,reviewMission,studentMission} from '../mission-server'
 import {reviewQueue} from '../mission-photo'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
@@ -94,15 +94,15 @@ async function cleanup(r:Entry){
  await clearReceipt({id:r.id,proof:r.proof})
 }
 
-// Freeze the policy at submission. Before checkinEvent existed only KTX and
-// coach receipts needed a mission. Only those tickets carry comparable times.
+// Preserve the attendance requirement recorded at submission. Before
+// checkinEvent existed only KTX and coach receipts needed a mission.
 function claimCheckin(items:ReturnType<typeof parseScan>){
- const tickets=items.map(m=>m.receipt).filter((t):t is CheckinTicket=>t?.kind==='ktx'||t?.kind==='coach')
+ const coach=items.some(m=>m.receipt?.kind==='coach')
  const marked=items.some(m=>m.checkinEvent!==undefined)
- if(!marked&&!tickets.length)return
+ if(!marked&&!coach&&!items.some(m=>m.receipt?.kind==='ktx'))return
  const valid=!marked||items.every(m=>m.receipt&&
   (m.receipt.kind==='kakao'?m.checkinEvent===undefined:m.checkinEvent===ktxEvent))
- return {tickets,valid}
+ return {coach,valid}
 }
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
 const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold') AND "+eligibleClaim('r')
@@ -231,8 +231,8 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
      const hold=!mission.valid||!checkins?checkinChanged:
       !operator&&ktxMission?.state==='pending'?'운영진이 현장 사진을 검토하고 있어요.':
       !operator&&!at&&config.ktxMode!==ktxPhotoMode?'현장 인증이 중지되어 있어요. 운영진에게 문의해 주세요.':
-      ktxHold(mission.tickets,at,serverNow)
-     info.ktx={at,...(mission.tickets.some(t=>t.kind==='coach')?{coach:true}:{}),hold}
+      checkinHold(at,serverNow)
+     info.ktx={at,...(mission.coach?{coach:true}:{}),hold}
     }
    }
    if(operator){
@@ -606,9 +606,9 @@ export async function performAction(req:Request,practice?:PracticeRole){
      if(mission){
       check(!practice&&mission.valid&&cfg.date===ktxEvent,checkinChanged,409)
       ktxAt=await approvedTime(r.student)
-      const hold=ktxHold(mission.tickets,ktxAt,now)
+      const hold=checkinHold(ktxAt,now)
       check(!hold,hold,409)
-      check(b.ktxAt===ktxAt&&b.riskConfirmed===true,'현장 인증 시각과 교통비 증빙을 확인해 주세요.',409)
+      check(b.ktxAt===ktxAt&&b.riskConfirmed===true,'현장 사진 승인 여부와 교통비 증빙을 확인해 주세요.',409)
      }
      if(!practice&&marks.some(m=>m.receipt?.kind==='coach'||m.receipt?.kind==='transit'))
       check(b.busConfirmed===true&&b.generalConfirmed===true&&b.riskConfirmed===true,'판독 결과와 대중교통 증빙 원본을 대조해 주세요.',409)

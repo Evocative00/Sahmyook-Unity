@@ -9,7 +9,7 @@ import {ktxFare,type ReceiptPic} from './receipt-files'
 import type {BusReading} from './bus-reader'
 import type {TransitRow} from './transit-reader'
 import {assessBus,unreadableBus,type BusKind} from './bus-claim'
-import {requiresCheckin,type CheckinTicket} from './ktx-checkin'
+import {requiresCheckin} from './ktx-checkin'
 import {ktxEvent} from './ktx'
 import type {KakaoTrip} from './kakao-rules'
 import {assessKakaoTrip,checkClaimReceipts} from './kakao-claim'
@@ -126,7 +126,6 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
  const unavailable=!ktxEnabled&&(needsCheckin||ktx||coach||wrongRail)
  const wrongMode=wrongTaxi||wrongRail||unavailable
  const checked=ktx||hasBus?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null
- const tickets=checked&&'items' in checked?checked.items.map(item=>item.receipt).filter((r):r is CheckinTicket=>r.kind==='ktx'||r.kind==='coach'):[]
  const problem=unavailable?'총회 현장 인증이 중지되어 지금은 택시비만 신청할 수 있어요.':
   wrongTaxi?'택시 영수증이 보입니다. 해당 사진을 삭제하고 ‘카카오 T 택시’를 선택해 다시 첨부해 주세요.':
   wrongMode?'KTX 영수증이 보여요. 해당 사진을 삭제하고 ‘KTX’를 선택해 다시 첨부해 주세요.':
@@ -134,7 +133,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   pics.some(p=>p.taxi?.direction==='inbound'&&!inbound)?'오는 길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   pics.some(p=>p.taxi?.direction==='outbound'&&!outbound)?'귀갓길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   missingDirection?missingDirection+' 영수증을 추가하거나 신청 금액을 확인해 주세요.':''
- return {scan,receipts,readings,busy,taxi,ktx,coach,buses,hasBus,needsCheckin,tickets,railPaid,manual,issues,problem,progress,wrongMode,
+ return {scan,receipts,readings,busy,taxi,ktx,coach,buses,hasBus,needsCheckin,railPaid,manual,issues,problem,progress,wrongMode,
   stop:()=>interrupt.current?.abort(),suggestion:taxi||ktx||hasBus||wrongMode?0:suggestedFare(readings)}
 }
 

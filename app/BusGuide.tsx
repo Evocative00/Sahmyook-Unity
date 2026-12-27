@@ -73,11 +73,11 @@ const transitRoutes:Route[]=[
 const coachRoutes:Route[]=[
  {name:'버스타고',steps:[
   '버스타고 홈페이지에서 ‘조회/변경/취소’를 여세요.',
-  '이용한 승차권의 ‘상세보기(+)’를 누르고 ‘영수증 출력’을 선택하세요.',
+  '결제한 승차권의 ‘상세보기(+)’를 누르고 ‘영수증 출력’을 선택하세요.',
   '출발 일시와 구간, 결제 금액이 보이게 캡처하세요.',
  ],link:['버스타고 안내','https://www.bustago.or.kr/newweb/kr/support/faq/faq.do?faqNum=6']},
  {name:'다른 예매처',steps:[
-  '예매한 앱이나 홈페이지에서 이용이 끝난 승차권을 찾으세요.',
+  '예매한 앱이나 홈페이지에서 결제한 승차권을 찾으세요.',
   '상세 내역에서 영수증이나 결제 내역을 여세요.',
   '구간과 출발 일시, 실제 결제 금액을 확인할 수 없으면 예매처에 영수증을 요청하세요.',
  ]},
@@ -144,7 +144,7 @@ export function BusExample({coach,eventDate,outbound}:{coach:boolean;eventDate:s
    </div>
    <p className="rx-stamp">가상의 예시로, 실제 증빙으로 사용할 수 없어요.</p>
   </figure>
-  <p className="bus-example-note">{coach?'이용이 끝난 승차권의 영수증을 올려 주세요. 예매 확인 화면이나 취소·환불한 승차권은 사용할 수 없어요.':
+  <p className="bus-example-note">{coach?'출발 전에도 결제한 승차권의 영수증을 올릴 수 있어요. 결제 내역이 없는 예약 화면이나 취소·환불한 표는 사용할 수 없어요.':
    '이 예시에서는 무료 환승을 제외한 1,750원만 신청해요. 왕복 내역이 한 장에 있으면 한 번에 신청하세요.'}</p>
  </>
 }

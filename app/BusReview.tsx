@@ -51,7 +51,7 @@ export function BusReview({item,index,src,onReady}:Props){
     </dl>
     <div className="br-advice">
      {reasons.length>0&&<ul>{reasons.map(reason=><li key={reason}>{reason}</li>)}</ul>}
-     <p>{coach?'원본에서 실제 이용 구간과 결제 여부를 확인하세요. 예매만 한 표나 취소·환불 건은 제외하세요.':
+     <p>{coach?'원본에서 구간과 결제 내역을 확인하세요. 현장 사진 승인 후에는 출발 전에도 승인할 수 있어요. 결제가 확인되지 않거나 취소·환불된 표는 반려해 주세요.':
       transfers?'환승 구간을 묶어 실제 차감액만 합산하세요. 0원 환승은 이동 경로만 확인하세요.':
       '이용 구간과 실제 차감액을 대조하세요. 충전액이나 잔액은 제외하세요.'}</p>
     </div>
