@@ -15,6 +15,31 @@
 .route li:is(.is-past,[aria-current])::after{border-color:var(--primary)}
 .route li[aria-current]{color:var(--green);font-weight:700}
 .route li[aria-current]::after{background:var(--primary);box-shadow:0 0 0 4px #c9e2ff}
+/* The rider and the moving stop share a centre. Only the first leg fills. */
+@media(prefers-reduced-motion:no-preference){
+ .route[data-event-ride]{--ride:1.4s cubic-bezier(.42,0,.32,1) .2s both var(--ride-state,running)}
+ .route[data-event-ride=waiting]{--ride-state:paused}
+ .route[data-event-ride] .route-rider,.route[data-event-ride]::after{
+  left:30%;translate:-50% 0;animation:ride-to-event var(--ride)
+ }
+ .route[data-event-ride] .route-rider{animation:ride-to-event var(--ride),ride-lift var(--ride)}
+ .route[data-event-ride]::after{
+  content:"";position:absolute;z-index:2;top:calc(var(--rider) + 6px);width:16px;height:16px;
+  border-radius:50%;background:var(--primary);box-shadow:0 0 0 4px #c9e2ff
+ }
+ .route[data-event-ride] li[aria-current]::before{
+  background:linear-gradient(var(--primary) 0 0) left center/100% 100% no-repeat #d1d6db;
+  animation:ride-fill var(--ride)
+ }
+ .route[data-event-ride] li[aria-current]::after{background:white;border-color:#d1d6db;box-shadow:none}
+ .route[data-event-ride] li.is-past{animation:ride-depart var(--ride)}
+ .route[data-event-ride] li[aria-current]{animation:ride-arrive var(--ride)}
+ @keyframes ride-to-event{from{left:10%}}
+ @keyframes ride-lift{0%,100%{transform:none}40%{transform:translateY(-7%) rotate(3deg)}78%{transform:translateY(-2%) rotate(-1deg)}}
+ @keyframes ride-fill{from{background-size:0% 100%}}
+ @keyframes ride-depart{0%,15%{color:var(--green);font-weight:700}45%{color:var(--muted);font-weight:500}}
+ @keyframes ride-arrive{0%,55%{color:var(--muted);font-weight:500}}
+}
 .act-tiles{display:grid;gap:8px}
 .act-tile{display:flex;flex-direction:column;gap:2px;padding:16px 20px;border:1px solid #d1d6db;border-radius:12px;background:white;transition:transform .12s,background-color .12s}
 .act-tile:active{transform:scale(.98)}
