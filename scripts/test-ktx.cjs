@@ -91,7 +91,7 @@ async function test() {
   }
   await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
-  for (const name of ['before', 'after', 'retry', 'general', 'unverified']) {
+  for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
@@ -130,12 +130,63 @@ async function test() {
   }, status)
   const row = async id => (await api('owner')).queue.find(r => r.id === id)
   const approve = (id, patch, status) => api('owner', 'approve', { id, rev: 1, riskConfirmed: true, ...patch }, status)
+  const busApply = (actor, receipts, inbound, outbound, status = 200, patch = {}) => api(actor, 'apply', {
+    configRev: config.rev, consent: true, expectedUsed: 0, inbound, outbound, receipts,
+    photos: receipts.map(() => dataUrl(Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex'))),
+    scan: receipts.map(() => ({ hash: hex(8), flags: [] })), ...patch,
+  }, status)
+  const transit = {
+    kind: 'transit', direction: 'inbound', inbound: 1750, outbound: 0, date: '', time: '',
+    reading: { date: day, time: '13:05', amount: 1750, vehicle: 'subway', nearby: true, flags: [] },
+  }
+  const coach = {
+    kind: 'coach', direction: 'inbound', inbound: 12300, outbound: 0, date: day, time: '10:20',
+    reading: { date: day, time: '10:20', amount: 12300, vehicle: 'coach', nearby: false, flags: [] },
+  }
+  const checkedBus = { busConfirmed: true, generalConfirmed: true, riskConfirmed: true }
 
   // The feature switch is independent of the ordinary transport and donor gates.
   await save(1, '')
   assert.equal(config.ktxMode, '')
   await issue('before', 409)
   await apply('before', inbound, 409)
+  await busApply('coach', [coach], 12300, 0, 409)
+  // Local transit is independent of the mission switch. Even a clean result
+  // must be inspected by a reviewer before any matching can start.
+  await busApply('transit', [transit], 1750, 0, 409, { configRev: config.rev - 1 })
+  await busApply('transit', [transit], 1750, 0, 409, { expectedUsed: 100 })
+  await busApply('transit', [transit], 1700, 0, 400)
+  await busApply('transit', [transit], 1850, 0, 400)
+  const privateReading = { ...transit.reading, rawText: 'do-not-store-ocr', station: 'do-not-store-stop', account: 'do-not-store-card' }
+  const metroId = (await busApply('transit', [{ ...transit, reading: privateReading }], 1750, 0)).id
+  const metro = await row(metroId)
+  assert.equal(metro.state, 'pending')
+  assert.equal(metro.ktx, undefined)
+  assert.deepEqual(metro.receipts, [{ ...transit, level: 'ok', reasons: [] }])
+  assert.equal((await api('transit')).mine[0].receipts, undefined)
+  const storedScan = await db.prepare('SELECT scan FROM requests WHERE id=?').bind(metroId).first('scan')
+  assert.doesNotMatch(storedScan, /do-not-store|rawText|station|account/)
+  assert.deepEqual(JSON.parse(storedScan)[0].receipt.reading, transit.reading)
+  for (const key of Object.keys(checkedBus)) {
+    await approve(metroId, { ...checkedBus, [key]: false }, 409)
+  }
+  await approve(metroId, { ...checkedBus, rev: 2 }, 409)
+  assert.equal((await row(metroId)).state, 'pending')
+  await approve(metroId, checkedBus)
+  assert.equal((await row(metroId)).state, 'ready')
+  assert.equal((await row(metroId)).riskCheckedAt, now)
+  // One image with two paid legs needs manual handling. An untrusted client
+  // cannot make a malformed reading into a clean result or store free text.
+  const both = { ...transit, direction: 'both', outbound: 1650, reading: { ...privateReading, flags: ['unknown-raw-text'] } }
+  await busApply('roundtrip', [both], 1750, 1600, 400)
+  const bothId = (await busApply('roundtrip', [both], 1750, 1650)).id
+  const combined = await row(bothId)
+  assert.equal(combined.amount, 3400)
+  assert.equal(combined.receipts[0].level, 'manual')
+  assert.deepEqual(combined.receipts[0].reading.flags, ['unreadable'])
+  assert.doesNotMatch(JSON.stringify(combined), /do-not-store|unknown-raw-text/)
+  await approve(bothId, {}, 409)
+  await approve(bothId, checkedBus)
   await api('owner', 'save', { ...config, ktxMode: policy, ktxReviewed: false }, 400)
   await api('owner', 'save', { ...config, ktxMode: 'legacy', ktxReviewed: true }, 400)
   assert.equal(await count(), 0)
@@ -247,7 +298,7 @@ async function test() {
   const early = (await apply('after', { ...outbound, date: day, time: '14:03' })).id
   assert.match((await approve(early, { ktxAt: afterAt }, 409)).error, /출발 시각/)
   const general = (await apply('general', { kind: 'other' })).id
-  assert.match((await approve(general, {}, 409)).error, /일반 교통/)
+  assert.match((await approve(general, {}, 409)).error, /기타 증빙/)
   await approve(general, { generalConfirmed: true })
   assert.equal(await count(), 2)
 
@@ -289,6 +340,40 @@ async function test() {
   now = last.expires
   await issue('retry', 409)
   assert.equal(await count(), 3)
+
+  // A mixed coach + local transfer stays entirely on hold until the single
+  // on-site check has been approved. KTX on the return leg reuses that check.
+  await save(1)
+  await busApply('coach', [coach, transit], 14051, 0, 400)
+  await busApply('coach', [{ ...coach, direction: 'both', outbound: 1750 }], 12300, 1750, 400)
+  const coachId = (await busApply('coach', [coach, transit], 14050, 0)).id
+  const coachRow = await row(coachId)
+  assert.equal(coachRow.state, 'pending')
+  assert.equal(coachRow.amount, 14050)
+  assert.deepEqual(coachRow.receipts.map(r => [r.kind, r.inbound, r.level]), [['coach', 12300, 'ok'], ['transit', 1750, 'ok']])
+  assert.equal(coachRow.ktx.coach, true)
+  assert.equal(coachRow.ktx.at, null)
+  assert.match((await approve(coachId, { ...checkedBus, ktxAt: now }, 409)).error, /현장|미션/)
+  const shared = await issue('coach')
+  await submit('coach', shared, await makePhoto(), '5555555555555555')
+  const sharedAt = now
+  assert.match((await api('coach')).mine[0].ktx.hold, /검토/)
+  await approve(coachId, { ...checkedBus, ktxAt: sharedAt }, 409)
+  now += 60000
+  await review(await queued(shared.id))
+  assert.deepEqual((await row(coachId)).ktx, { at: sharedAt, coach: true, hold: '' })
+  await approve(coachId, { ...checkedBus, ktxAt: now }, 409)
+  await approve(coachId, { ktxAt: sharedAt, generalConfirmed: true }, 409)
+  await approve(coachId, { ...checkedBus, ktxAt: sharedAt })
+  assert.equal((await row(coachId)).state, 'ready')
+  now = Date.parse(day + 'T17:00:00+09:00')
+  const returnId = (await apply('coach', { ...outbound, date: day, time: '16:30' })).id
+  assert.deepEqual((await row(returnId)).ktx, { at: sharedAt, hold: '' })
+  await approve(returnId, { ktxAt: sharedAt })
+  assert.equal((await row(returnId)).state, 'ready')
+  assert.equal(await count(), 4)
+  await save(0)
+  console.log('버스·지하철 및 시외·고속버스 통과 · 원문 제외, 원본 대조, 왕복·환승 금액, 현장 인증 공유')
 
   // Simulate an existing donor's view without opening matching, even in this test.
   await api('donor', 'match', { consent: true, max: 50000, sender: '테스트' }, 400)

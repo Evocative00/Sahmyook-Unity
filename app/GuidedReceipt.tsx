@@ -6,13 +6,14 @@ import type {Direction} from './kakao-rules'
 import {ktxDates} from './ktx'
 import {photo} from './Ride'
 import {ReceiptGuide,TaxiSample} from './ReceiptGuide'
+import {BusExample,BusGuide} from './BusGuide'
 import {maskSteps} from './receipt-guide'
 import {maxPhotoMB,readReceipts,receiptLimit,receiptTypeNames,receiptTypes,type KtxDraft,type ReceiptPic} from './receipt-files'
 import {Scan,TaxiResult,type useReceiptScan} from './Scan'
 import './guided-receipt.css'
 
 type Props={
- mode:'ktx'|'kakao'|'other'
+ mode:'ktx'|'kakao'|'transit'|'coach'|'other'
  direction:Direction|null
  photos:ReceiptPic[]
  index:number
@@ -69,13 +70,19 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
  const revision=useRef(0),area=useRef<HTMLDivElement>(null)
  const hint=useId(),pic=photos[index],label='영수증 '+(index+1)
  const ktx=mode==='ktx',taxi=mode==='kakao',inbound=direction==='inbound'
- const title=ktx?'KTX 운임 영수증':taxi?'택시 이용 상세':'영수증 사진'
+ const coach=mode==='coach',transit=mode==='transit',bus=coach||transit
+ const title=ktx?'KTX 운임 영수증':taxi?'택시 이용 상세':transit?'교통카드 이용 내역':coach?'시외·고속버스 영수증':'영수증 사진'
  const days=ktxDates(direction??'inbound')
  const policy=ktx?(direction?days[0].slice(5,7)+'월 '+days[0].slice(8)+'~'+days[1].slice(8)+'일 서울역 또는 용산역'+
    (inbound?'에 도착한':'에서 출발한')+' KTX만 신청할 수 있어요.':'이동 방향을 고르면 신청 가능한 날짜와 역을 알려드려요.')
-  :taxi?'카카오 T 앱의 ‘택시 이용 상세’ 화면만 받아요.':'KTX와 택시를 제외한 교통수단만 선택해 주세요.'
- const keep=ktx?'이용 일시, 출발·도착역, 실결제액':taxi?(direction?inbound?'도착지의 ':'출발지의 ':'')+'학교명, 이용 일시, 결제 금액':'날짜, 시간, 교통수단, 결제액'
- const hide=ktx?'이름, 예약·좌석·카드번호, QR·바코드':taxi?'집 주소, 기사명, 차량·카드번호':'이름, 상세 주소, 카드번호'
+  :taxi?'카카오 T 앱의 ‘택시 이용 상세’ 화면만 받아요.'
+  :transit?'행사에 오간 구간만 환승 내역과 함께 캡처해 주세요.'
+  :coach?'실제로 이용한 승차권의 영수증을 올려 주세요. 예매 확인 화면이나 취소·환불한 표는 사용할 수 없어요.'
+  :'KTX·버스·지하철·택시는 각각 해당 교통수단을 선택해 주세요.'
+ const keep=ktx?'이용 일시, 출발·도착역, 실결제액':taxi?(direction?inbound?'도착지의 ':'출발지의 ':'')+'학교명, 이용 일시, 결제 금액'
+  :transit?'이용일, 교통수단, 요금, 시각 또는 승하차 장소':coach?'출발 일시, 출발·도착 터미널, 실결제액':'날짜, 시간, 교통수단, 결제액'
+ const hide=ktx?'이름, 예약·좌석·카드번호, QR·바코드':taxi?'집 주소, 기사명, 차량·카드번호'
+  :transit?'이름, 카드번호, 상세 주소, 다른 거래':coach?'이름, 예매번호, 좌석, 카드번호, QR·바코드':'이름, 상세 주소, 카드번호'
  const flags=report.scan.flatMap(r=>r.flags)
  const simpleReview=ktx&&flags.length>0&&flags.every(f=>f==='unclear'||f==='unreadable')
  const accept=receiptTypes.join(',')
@@ -113,7 +120,7 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
  return <div className="guided-receipt" ref={area} tabIndex={-1} role="group" aria-label={title}>
   <div className="gr-heading">
    <h3>{title}</h3>
-   {(ktx||taxi)&&<button type="button" aria-haspopup="dialog" onClick={()=>example.current?.showModal()}>제출 예시</button>}
+   {mode!=='other'&&<button type="button" aria-haspopup="dialog" onClick={()=>example.current?.showModal()}>제출 예시</button>}
   </div>
   {pic?<div className="gr-attached">
    <button type="button" aria-label={label+' 크게 보기'} aria-haspopup="dialog" onClick={()=>preview.current?.showModal()}>
@@ -130,12 +137,15 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
   </div>:<>
    <p className="gr-policy">{policy}</p>
    <label className="gr-choose gr-picker"><ImagePlus size={27} aria-hidden="true"/>
-    {ktx?'KTX 운임 영수증 선택':taxi?'카카오 T 캡처 선택':'사진 선택'}
+    {ktx?'KTX 운임 영수증 선택':taxi?'카카오 T 캡처 선택':transit?'교통카드 이용 내역 선택':coach?'승차권 영수증 선택':'사진 선택'}
     <input type="file" accept={accept} disabled={busy||!direction} onChange={select} aria-describedby={hint}/>
    </label>
-   {!taxi&&<label className="gr-choose gr-camera"><Camera size={17} aria-hidden="true"/>직접 촬영
-    <input type="file" capture="environment" accept="image/*" disabled={busy||!direction} onChange={select} aria-describedby={hint}/>
-   </label>}
+   {!taxi&&<div className={bus?'gr-bus-actions':undefined}>
+    {bus&&<BusGuide key={mode} coach={coach}/>}
+    <label className="gr-choose gr-camera"><Camera size={17} aria-hidden="true"/>직접 촬영
+     <input type="file" capture="environment" accept="image/*" disabled={busy||!direction} onChange={select} aria-describedby={hint}/>
+    </label>
+   </div>}
    <div className="gr-rules" id={hint}>
     {!direction&&<p>먼저 이동 방향을 선택해 주세요.</p>}
     <p><b>남겨 주세요</b>{keep}</p>
@@ -143,17 +153,21 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
     <p>{receiptTypeNames}　한 장에 최대 {maxPhotoMB}MB</p>
    </div>
    {taxi&&<p className="gr-tip"><Info size={17} aria-hidden="true"/>캡처를 올리면 이용 일시와 결제 금액을 읽어 드려요. 읽기 어려운 사진은 운영진이 직접 확인해요.</p>}
+   {transit&&<p className="gr-tip"><Info size={17} aria-hidden="true"/>무료 환승은 빼고 실제로 낸 금액만 신청해요. 왕복 내역이 한 장에 있으면 한 번에 신청하세요.</p>}
   </>}
   {busy&&<p role="status">사진 처리 중…</p>}
   {errors.map((text,i)=><p className="error" role="alert" key={i}>{text}</p>)}
   {pic?.ktx&&<TicketFields ticket={pic.ktx} busy={busy} update={ktx=>onChange(photos.map((p,i)=>i===index?{...p,ktx}:p))}/>}
   {pic?.taxi&&!busy&&<TaxiResult report={report} index={index} amount={amount} rail={0} apply={apply} perPhoto/>}
-  {pic&&(report.busy||report.wrongMode||flags.length>0)&&(simpleReview&&!report.busy&&!report.wrongMode?
+  {bus&&pic&&!report.busy&&!report.wrongMode&&flags.includes('duplicate')&&
+   <p className="ga-warn" role="status">사진 두 장이 비슷해요. 같은 이용 내역을 두 번 올리지 않았는지 확인해 주세요.</p>}
+  {!bus&&pic&&(report.busy||report.wrongMode||flags.length>0)&&(simpleReview&&!report.busy&&!report.wrongMode?
    <p className="gr-policy" role="status">운영진이 영수증 금액을 직접 확인해요.</p>:<Scan report={report}/>)}
-  {ktx||taxi?<dialog ref={example} className="receipt-dialog" aria-label={title+' 제출 예시'}>
+  {mode!=='other'?<dialog ref={example} className="receipt-dialog" aria-label={title+' 제출 예시'}>
    <div className="row"><strong>{title} 제출 예시</strong><button type="button" onClick={()=>example.current?.close()}><X size={18} aria-hidden="true"/>닫기</button></div>
    <div className="rx-examples">
-    {ktx?<TicketExample direction={direction} eventDate={eventDate}/>:<TaxiSample key={direction} group={false} eventDate={eventDate} initialOutbound={direction==='outbound'}/>}
+    {bus?<BusExample coach={coach} eventDate={eventDate} outbound={direction==='outbound'}/>:
+     ktx?<TicketExample direction={direction} eventDate={eventDate}/>:<TaxiSample key={direction} group={false} eventDate={eventDate} initialOutbound={direction==='outbound'}/>}
     <div className="rx-how">
      <h4>개인정보를 가리는 방법</h4>
      <ol>{maskSteps.map(t=><li key={t}>{t}</li>)}</ol>

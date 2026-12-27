@@ -3,7 +3,7 @@ import type {Reading} from './receipt-reader'
 
 export type Fares={inbound:string;outbound:string}
 // Only fares live in Ride while navigating. No photo or consent is retained.
-export type GuidedFare={mode:'ktx'|'kakao'|'other';direction:keyof Fares|null;fare:string}
+export type GuidedFare={mode:'ktx'|'kakao'|'other'|'transit'|'coach';direction:keyof Fares|null;fare:string;returnFare?:string}
 export type FareDraft={basis:string;personal?:Fares;taxi?:{id:string;fares:Fares};guided?:GuidedFare[]}
 
 // Publishing an urgent notice also increments the settings revision. Keep only

@@ -23,7 +23,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
  const reviewRequired=ktxEnabled&&!wasEnabled
  const change=(key:keyof typeof c,value:string|number)=>setDraft(prev=>({...prev,[key]:value}))
  const changes=intakeChanges(c,draft)
- if(ktxEnabled!==wasEnabled)changes.push(ktxEnabled?'KTX 신청 및 사진 인증 허용':'KTX 신청 및 사진 인증 중지')
+ if(ktxEnabled!==wasEnabled)changes.push(ktxEnabled?'KTX·시외·고속버스 신청 및 사진 인증 허용':'KTX·시외·고속버스 신청 및 사진 인증 중지')
  const missing=missingDetails(draft)
  const contact=supportContact(draft.contact)
  const invalidContact=contact.kind==='invalid'
@@ -40,7 +40,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
   if(changes.length&&!confirm([
    changes.join(' · '),
    opening?draft.date+' · '+draft.place.trim()+' · 1인 최대 '+won(draft.cap):'교통비 신청과 후원 연결은 모두 닫힌 상태가 됩니다.',
-   ...(ktxEnabled?['교통비 접수와 별도로 지정 시간에 KTX 현장 미션 사진을 받습니다.']:[]),
+   ...(ktxEnabled?['교통비 접수와 별도로 지정 시간에 장거리 현장 미션 사진을 받습니다.']:[]),
    '저장하면 참여자 화면에 바로 적용됩니다. 기존 연결과 수령 확인은 유지됩니다.',
    '변경 사항을 저장할까요?'
   ].join('\n')))return
@@ -96,22 +96,22 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    </div>
   </section>
   {draft.date===ktxEvent&&<section className="box stack">
-   <h2>KTX 지원 설정</h2>
+   <h2>장거리 교통 지원 설정</h2>
    <label className="switch">
-    <span>KTX 신청 및 사진 인증 <b>{ktxEnabled?'허용':'중지'}</b></span>
-    <input type="checkbox" aria-label="KTX 신청 및 사진 인증 허용" checked={ktxEnabled}
+    <span>KTX·시외·고속버스 신청 및 사진 인증 <b>{ktxEnabled?'허용':'중지'}</b></span>
+    <input type="checkbox" aria-label="KTX·시외·고속버스 신청 및 사진 인증 허용" checked={ktxEnabled}
      onChange={e=>{setKtxOn(e.target.checked);setReviewed(false)}}/>
    </label>
-   <p className="small">KTX 신청은 교통비 접수 중에만 가능해요. 미션 사진은 접수 상태와 관계없이 {ktxHours}에 받아요. 이 설정은 다른 교통비와 후원 연결에 영향을 주지 않아요.</p>
+   <p className="small">KTX·시외·고속버스 신청은 교통비 접수 중에만 가능해요. 미션 사진은 접수 상태와 관계없이 {ktxHours}에 받아요. 이 설정은 다른 교통비와 후원 연결에 영향을 주지 않아요.</p>
    {ktxEnabled?<div className="stack">
-    <p>‘KTX 인증’ 메뉴에서 손동작과 총회 현수막 또는 무대를 확인하세요. 신청 전에도 검토할 수 있고 한 번 승인하면 왕복에 적용돼요.</p>
-    {missingKtxContact&&<p role="alert" className="error">KTX 지원에 필요한 공개 문의처를 위에 입력하세요.</p>}
+    <p>현장 인증 메뉴에서 손동작과 총회 현수막 또는 무대를 확인하세요. 신청 전에도 검토할 수 있고 한 번 승인하면 왕복에 적용돼요.</p>
+    {missingKtxContact&&<p role="alert" className="error">장거리 교통 지원에 필요한 공개 문의처를 위에 입력하세요.</p>}
     <details><summary>학생에게 표시되는 사진 처리 안내</summary><p className="small">{ktxConsent}</p></details>
     {reviewRequired&&<label className="agree">
      <input type="checkbox" required checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
      <span>미션 사진 처리 안내와 촬영 가능 여부를 확인했고 사진을 검토할 준비가 되었습니다.</span>
     </label>}
-   </div>:wasEnabled&&<p className="small" role="alert">저장하면 새 KTX 신청과 사진 제출이 중지돼요. 아직 사진을 제출하지 못한 신청이 있는지 확인하세요.</p>}
+   </div>:wasEnabled&&<p className="small" role="alert">저장하면 새 KTX·시외·고속버스 신청과 사진 제출이 중지돼요. 아직 사진을 제출하지 못한 신청이 있는지 확인하세요.</p>}
   </section>}
   <details className="box op-publish">
    <summary>행사명 · 홈 화면 단계 · 공지 및 공유 설정{c.urgent?' (긴급 공지 게시 중)':''}</summary>
@@ -134,7 +134,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    </div>
   </details>
   <div className="op-save">
-   <span>{missingKtxContact?'공개 문의처를 입력하세요.':reviewRequired&&!reviewed?'KTX 사진 처리 안내를 검토해 주세요.':changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
+   <span>{missingKtxContact?'공개 문의처를 입력하세요.':reviewRequired&&!reviewed?'장거리 교통 사진 처리 안내를 검토해 주세요.':changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
    <button type="submit" disabled={blocked} className="btn main">{changes.length?'접수 변경 확인':'설정 저장'}</button>
   </div>
  </form>

@@ -10,8 +10,8 @@ export function KtxMissionReview({queue,run}:{queue:KtxReview[];run:Run}){
  const index=Math.max(0,queue.findIndex(item=>item.id===selected))
  const item=queue[index]
  return <section className="box stack ktx-review">
-  <div className="row"><h2>KTX 현장 인증</h2><strong role="status">검토 대기 {queue.length}건</strong></div>
-  <p>교통비 신청 전에도 사진을 확인할 수 있어요. 한 번 승인하면 왕복에 적용돼요. 영수증은 ‘신청·후원’에서 따로 검토하세요.</p>
+  <div className="row"><h2>KTX·시외·고속버스 현장 인증</h2><strong role="status">검토 대기 {queue.length}건</strong></div>
+  <p>교통비 신청 전에도 사진을 확인할 수 있어요. 한 번 승인하면 KTX와 시외·고속버스 왕복에 함께 적용돼요. 영수증은 ‘신청·후원’에서 따로 검토하세요.</p>
   {!item?<p className="small">검토할 미션 사진이 없습니다.</p>:<>
    {queue.length>1&&<div className="row">
     <button type="button" className="link" disabled={!index} onClick={()=>select(queue[index-1].id)}>이전</button>

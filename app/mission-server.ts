@@ -34,7 +34,7 @@ export async function studentMission(student:string,b:Input,now:number){
   sql('SELECT 1 WHERE '+eligibleStudent('?'),student)
  ])
  check(eligible.results.length,'학교 메일과 재학 인증을 먼저 완료해 주세요.',403)
- check(config.results.length,'KTX 인증이 닫혔거나 설정이 변경됐습니다. 새로고침해 주세요.',409)
+ check(config.results.length,'장거리 현장 인증이 닫혔거나 설정이 변경됐습니다. 새로고침해 주세요.',409)
  check(inWindow(now),'현장 인증은 '+ktxHours+'에만 가능해요.')
  if(b.action==='ktxIssue'){
   const gesture=crypto.getRandomValues(new Uint32Array(1))[0]%ktxGestures.length

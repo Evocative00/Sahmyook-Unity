@@ -15,6 +15,11 @@
  font-size:1rem;font-weight:650;
 }
 .guided-apply .gr-camera{margin:0 auto;gap:4px;width:fit-content;min-width:112px;min-height:44px;font-size:.875rem;color:#54667f}
+.guided-apply .gr-bus-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 4px;margin-top:4px}
+.guided-apply .gr-bus-actions .gr-camera{margin:0;min-width:80px}
+.guided-apply .gr-bus-actions+.gr-rules{border-top:1px solid var(--ga-line);margin-top:5px;padding-top:15px}
+.guided-apply .gr-bus-actions+.gr-rules p{display:flex}
+.guided-apply .gr-bus-actions+.gr-rules b{flex:none}
 .guided-apply .gr-rules{margin-top:12px}
 .guided-apply .gr-rules b{color:#334052;font-weight:620;margin-right:12px}
 .guided-apply .gr-rules p+p{margin-top:5px}

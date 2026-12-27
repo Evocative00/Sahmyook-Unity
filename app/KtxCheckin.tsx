@@ -24,9 +24,9 @@ export function KtxCheckin({data:d,run,onBack}:Props&{onBack?:()=>void}){
  return <section className="box ktx-apply-screen">
   <div className="ktx-apply-title">
    <button type="button" onClick={onBack} aria-label="신청 화면으로 돌아가기"><ArrowLeft size={23} aria-hidden="true"/></button>
-   <h1>KTX 현장 인증</h1>
+   <h1>장거리 현장 인증</h1>
   </div>
-  {eligible(d)?<CheckinContent data={d} run={run} standalone/>:<p>현재 KTX 현장 인증을 이용할 수 없어요.</p>}
+  {eligible(d)?<CheckinContent data={d} run={run} standalone/>:<p>현재 장거리 현장 인증을 이용할 수 없어요.</p>}
  </section>
 }
 
@@ -34,18 +34,18 @@ function CheckinContent({data:d,run,standalone}:Props&{standalone?:boolean}){
  const mission=d.ktxMission
  if(d.ktxCheckinAt)return <section className="box ktx-checkin ktx-result" role="status">
   <CheckCircle2 size={21} aria-hidden="true"/>
-  <div><h3>KTX 현장 인증 완료</h3><p>{time(d.ktxCheckinAt)} 제출 · 왕복 모두 적용돼요.</p></div>
+  <div><h3>장거리 현장 인증 완료</h3><p>{time(d.ktxCheckinAt)} 제출 · KTX·시외·고속버스 왕복에 모두 적용돼요.</p></div>
  </section>
  if(mission?.state==='pending')return <section className="box ktx-checkin ktx-result" role="status">
   <Clock3 size={21} aria-hidden="true"/>
-  <div><h3>KTX 현장 사진 검토 중</h3>
+  <div><h3>장거리 현장 사진 검토 중</h3>
    <p>{mission.submitted&&time(mission.submitted)+' 제출 · '}운영진이 확인하고 있어요. 승인되면 왕복 모두 적용돼요.</p>
   </div>
  </section>
  if(d.config.ktxMode!==ktxPhotoMode){
-  if(mission?.state!=='rejected')return standalone?<p>현재 KTX 현장 인증이 중지되어 있어요.</p>:null
+  if(mission?.state!=='rejected')return standalone?<p>현재 장거리 현장 인증이 중지되어 있어요.</p>:null
   return <section className="box ktx-checkin">
-   <h3>KTX 현장 사진 반려</h3><p>{mission.note}</p><p>현재 새 미션 발급은 중지되어 있어요.</p>
+   <h3>장거리 현장 사진 반려</h3><p>{mission.note}</p><p>현재 새 미션 발급은 중지되어 있어요.</p>
    <Support contact={d.config.contact} mode="link"/>
   </section>
  }
@@ -102,7 +102,7 @@ export function KtxEntry({data:d,onOpen,inline=false}:{data:Dashboard;onOpen:()=
  return <button type="button" className={'ktx-entry'+(inline?' ktx-inline':'')} onClick={onOpen}>
   <span className="ktx-entry-icon"><Icon size={21} aria-hidden="true"/></span>
   <span className="ktx-entry-text">
-   <strong>{inline&&!complete&&!m?'현장 인증은 한 번만 하면 돼요':'KTX 현장 인증'}</strong>
+   <strong>{inline&&!complete&&!m?'현장 인증은 한 번만 하면 돼요':'장거리 현장 인증'}</strong>
    <small>{hint}</small>
   </span>
   <span className="ktx-entry-action">{action}<ChevronRight size={17} aria-hidden="true"/></span>
@@ -138,10 +138,10 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
   finally{setIssuing(false)}
  }
  const instructions=standalone&&!active&&!ended&&!exhausted
- return <section className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="KTX 현장 인증">
-  {(!standalone||ended||exhausted)&&<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>KTX 현장 인증</h3><span>{status}</span></div>}
+ return <section className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="장거리 현장 인증">
+  {(!standalone||ended||exhausted)&&<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>장거리 현장 인증</h3><span>{status}</span></div>}
   {instructions?<MissionSteps attempts={m?.attempts??0} open={open}/>:
-   !active&&<p>{ktxHours}<br/>KTX 신청 전후에 현장 사진을 한 번만 인증하면 왕복에 적용돼요.</p>}
+   !active&&<p>{ktxHours}<br/>KTX·시외·고속버스 신청 전후에 현장 사진을 한 번만 인증하면 왕복에 적용돼요.</p>}
   {m?.state==='rejected'&&<p className="ktx-reason" role="alert"><strong>사진이 반려됐어요.</strong> {m.note}</p>}
   {m?.state==='issued'&&!active&&<p role="status">미션 시간이 끝났어요. 제출하지 않은 사진은 사라져요.</p>}
   {exhausted&&<p>미션 발급 {ktxMaxAttempts}회를 모두 사용했어요.</p>}
@@ -185,7 +185,7 @@ function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
  const clock=(ms:number)=>new Date(ms).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Seoul'})
  return <div className="ktx-instructions">
   <h2>총회 현장에서 한 번만 인증해요</h2>
-  <p>교통비 신청 전에도, 신청 후에도 할 수 있어요.</p>
+  <p>KTX와 시외·고속버스에 함께 적용돼요. 신청 전후 모두 가능해요.</p>
   <div className="ktx-times"><span>{day}</span><strong>{clock(ktxWindow.start)}~{clock(ktxWindow.end)}</strong></div>
   {!open&&<p role="status">인증 시작 전이에요. 위 시간에 미션을 받을 수 있어요.</p>}
   <ol>

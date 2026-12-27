@@ -9,6 +9,7 @@ import {hasReviewCells} from './suwings-manual'
 import {decodeSuwings,suwingsPng} from './suwings-png'
 import {wingsHints,eligibleStudent,eligibleAccountWhere} from './eligibility-server'
 import {isReviewReason} from './suwings-reasons'
+import {busCheck} from './bus-claim'
 import {kakaoCheck,type CheckedReceipt,type ReceiptReview} from './kakao-claim'
 const q=(s:string,...args:unknown[])=>env.DB!.prepare(s).bind(...args)
 const str=(x:unknown)=>typeof x==='string'?x.trim():''
@@ -242,6 +243,7 @@ export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
   for(const [i,m] of marks.entries()){
    // A successful reading still requires explicit attestation against the original image.
    if(m.receipt?.kind==='kakao')out.add(kakaoCheck)
+   if(m.receipt?.kind==='transit'||m.receipt?.kind==='coach')out.add(busCheck)
    for(const c of m.checks)out.add(c)
    for(const other of marks.slice(0,i)){
     if(other.digest===m.digest)out.add('동일한 사진 반복')

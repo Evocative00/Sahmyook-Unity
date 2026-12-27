@@ -139,13 +139,13 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
         {(['other','ktx','kakao'] as const).map(k=>(k!=='ktx'||showKtx)&&<button type="button" key={k} disabled={busy||k==='ktx'&&!canAddKtx} aria-pressed={k===mode}
          style={k==='ktx'&&!canAddKtx?{opacity:.55,cursor:'not-allowed'}:undefined}
          aria-describedby={k==='ktx'&&!canAddKtx?hint+'-paused':undefined}
-         onClick={()=>{pick(k);setErrors([])}}>{k==='other'?'버스·지하철 등':k==='ktx'?'KTX':'카카오 T 택시'}</button>)}
+         onClick={()=>{pick(k);setErrors([])}}>{k==='other'?'기타 철도 등':k==='ktx'?'KTX':'카카오 T 택시'}</button>)}
       </div>}
       {showKtx&&!ktxEnabled&&<p id={hint+'-paused'} className="small">현재 KTX 현장 인증이 중지되어 KTX 신청을 받지 않아요. 다른 교통비는 신청할 수 있어요.</p>}
       <p id={hint}>{taxi?<>{group&&<b>카카오 T ‘택시 이용 상세’ 캡처만 받습니다.<br/></b>}
        {group?'출발지의 학교명':both?'학교명':direction==='inbound'?'도착지의 학교명':'출발지의 학교명'}과 이용 일시, 결제 금액을 남겨 주세요.<br/>집 주소, 기사명, 차량·카드번호는 가려 주세요.</>
        :ktx?<>KTX 이용 일시, 출발·도착역, 실결제액이 보이는 운임 영수증을 올려 주세요.<br/>이름, 예약·좌석·카드번호, QR·바코드는 가려 주세요.</>
-       :<>{eventDate===ktxEvent&&'KTX와 택시를 제외한 교통수단만 선택해 주세요. '}날짜·시간·교통수단·결제액이 보이게 해 주세요.<br/>이름, 상세 주소, 카드번호는 가려 주세요.</>}</p>
+       :<>{eventDate===ktxEvent&&'KTX·버스·지하철·택시는 교통수단 선택 화면에서 따로 신청해 주세요. '}날짜·시간·교통수단·결제액이 보이게 해 주세요.<br/>이름, 상세 주소, 카드번호는 가려 주세요.</>}</p>
       <div className={'receipt-choices'+(taxi?' taxi-picker':'')}>
        {!taxi&&<label><Camera size={20} aria-hidden="true"/>직접 촬영
         <input type="file" capture="environment" accept="image/*" disabled={busy} aria-describedby={hint} onChange={e=>void select(e)}/>
