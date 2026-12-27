@@ -25,33 +25,37 @@ const directions:Direction[]=['inbound','outbound']
 function Home({p,ktxEnabled,start,openMission}:{p:Props;ktxEnabled:boolean;start:(mode:Mode)=>void;openMission:()=>void}){
  const {data:d,access,refresh,onOrdinary}=p
  const c=d.config
+ const paused=c.date===ktxEvent&&!ktxEnabled
  const day=c.date?new Date(c.date+'T00:00:00+09:00').toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Seoul'}):'추후 공지'
  return <>
   <div className="ga-row"><h1>교통비 신청</h1><span className="ga-ok"><ShieldCheck size={16} aria-hidden="true"/>재학 인증 완료</span></div>
   <p className="ga-intro">{c.name} · {day}</p>
-  <div className="ga-cap">남은 신청 한도<strong>{won(access.left)}</strong></div>
+  <div className="ga-overview">
+   <div className="ga-cap">남은 신청 한도<strong>{won(access.left)}</strong></div>
+   {ktxEnabled&&<KtxEntry data={d} onOpen={openMission}/>}
+  </div>
   <section className="ga-pick">
    <h2>어떤 교통수단을 이용했나요?</h2>
-   {ktxEnabled?<button type="button" className="ga-choice" onClick={()=>start('ktx')}>
+   {ktxEnabled&&<button type="button" className="ga-choice" onClick={()=>start('ktx')}>
     <span className="ga-art"><img src="/apply-train.svg" alt=""/></span>
-    <span><b>KTX</b><small>운임 영수증 · 현장 인증 1회</small></span><ChevronRight size={20} aria-hidden="true"/>
-   </button>:c.date===ktxEvent&&<p className="ga-hint">현재 KTX·시외·고속버스 신청이 중지되어 있어요.</p>}
+    <span><b>KTX</b><small>코레일 운임 영수증</small></span><ChevronRight size={20} aria-hidden="true"/>
+   </button>}
+   {paused&&<p className="ga-hint">총회 현장 인증이 중지되어 지금은 택시비만 신청할 수 있어요.</p>}
    <button type="button" className="ga-choice ga-car" onClick={()=>start('kakao')}>
     <span className="ga-art"><img src="/apply-taxi.svg" alt=""/></span>
-    <span><b>카카오 T 택시</b><small>‘택시 이용 상세’ 화면 캡처</small></span><ChevronRight size={20} aria-hidden="true"/>
+    <span><b>카카오 T 택시</b><small>{ktxEnabled?'이용 상세 캡처 · 현장 인증 면제':'‘택시 이용 상세’ 화면 캡처'}</small></span><ChevronRight size={20} aria-hidden="true"/>
    </button>
-   <button type="button" className="ga-choice" onClick={()=>start('transit')}>
+   {!paused&&<button type="button" className="ga-choice" onClick={()=>start('transit')}>
     <span className="ga-art ga-metro"><img src="/apply-metro.svg" alt=""/></span>
     <span><b>시내버스·지하철</b><small>교통카드 이용 내역 캡처</small></span><ChevronRight size={20} aria-hidden="true"/>
-   </button>
+   </button>}
    {ktxEnabled&&<button type="button" className="ga-choice" onClick={()=>start('coach')}>
     <span className="ga-art ga-coach"><img src="/apply-coach.svg" alt=""/></span>
-    <span><b>시외·고속버스</b><small>승차권 영수증 · 현장 인증 1회</small></span><ChevronRight size={20} aria-hidden="true"/>
+    <span><b>시외·고속버스</b><small>승차권 영수증</small></span><ChevronRight size={20} aria-hidden="true"/>
    </button>}
-   <button type="button" className="ga-bus" onClick={onOrdinary}><TrainFront size={19} aria-hidden="true"/><span>기타 철도 등</span><ChevronRight size={18} aria-hidden="true"/></button>
+   {!paused&&<button type="button" className="ga-bus" onClick={onOrdinary}><TrainFront size={19} aria-hidden="true"/><span>기타 철도 등</span><ChevronRight size={18} aria-hidden="true"/></button>}
   </section>
-  <div className="ga-mission"><KtxEntry data={d} onOpen={openMission}/></div>
-  <p className="ga-info"><Info size={17} aria-hidden="true"/>{ktxEnabled?'KTX와 시외·고속버스는 한 번만 현장 인증하면 돼요. 같은 방향의 증빙은 함께 올려 주세요.':'같은 방향의 영수증은 한 번에 함께 올려 주세요.'}</p>
+  <p className="ga-info"><Info size={17} aria-hidden="true"/>같은 방향의 영수증은 한 번에 함께 올려 주세요.</p>
   <div className="ga-foot"><a href="#guide">교통비 신청 기준 보기</a>{refresh}</div>
  </>
 }
@@ -68,6 +72,7 @@ function legDetail(item:Leg,review:boolean){
 export function GuidedApplication(p:Props){
  const {data:d,access:{canInbound,canOutbound,left,used},draft,save,mark,lock,guard,run}=p
  const c=d.config,ktxEnabled=c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
+ const paused=c.date===ktxEvent&&!ktxEnabled
  const basis=fareBasis(c),saved=draft?.basis===basis?draft:undefined
  const [legs,setLegs]=useState<Leg[]>([])
  const [index,setIndex]=useState(0)
@@ -85,6 +90,7 @@ export function GuidedApplication(p:Props){
  const both=item?.mode==='transit'&&item.returnFare!==undefined
  const roundTrip=item?.mode==='transit'&&canInbound&&canOutbound
  const long=item?.mode==='ktx'||item?.mode==='coach'
+ const nonTaxi=item&&item.mode!=='kakao'
  const current=guidedTotals(legs,left)
  const {photos,inbound,outbound,amount,total}=current
  const report=useReceiptScan(photos,inbound,outbound,c.date,ktxEnabled)
@@ -113,7 +119,7 @@ export function GuidedApplication(p:Props){
  }
  function start(mode:Mode){
   dialog.current?.close();previousLeg.current=null
-  if(!canAdd||(mode==='ktx'||mode==='coach')&&!ktxEnabled)return
+  if(!canAdd||paused&&mode!=='kakao'||(mode==='ktx'||mode==='coach')&&!ktxEnabled)return
   const prev=saved?.guided?.[legs.length]
   const restore=prev&&prev.mode===mode&&prev.direction&&allowed(prev.direction)&&(prev.returnFare===undefined||canOutbound)&&(prev.fare||prev.returnFare)?prev:undefined
   const direction=legs.some(l=>l.mode===mode)&&(mode==='ktx'||mode==='coach')?(legs[0].direction==='inbound'?'outbound':'inbound'):firstDirection
@@ -189,9 +195,12 @@ export function GuidedApplication(p:Props){
      <div className="ga-cap"><span>신청 금액{total>left&&<small>합계 {won(total)} 중 한도 적용</small>}</span><strong>{won(amount)}</strong></div>
      <p className="ga-hint">{amount===left?'한도를 모두 사용해 다른 방향은 추가로 신청할 수 없어요.':'신청 후 남는 한도는 '+won(left-amount)+'이에요.'}</p>
      <p className="ga-hint">방향별로 한 번만 신청할 수 있어요.{canAdd&&' 같은 방향의 영수증은 지금 함께 올려 주세요.'}</p>
-     {(report.ktx||report.coach)&&<>
-      <p className="ga-warn">장거리 현장 인증과 영수증이 승인될 때까지 함께 신청한 교통비 전액이 보류돼요.</p>
+     {report.needsCheckin&&ktxEnabled&&<>
       <KtxEntry data={d} inline onOpen={openMission}/>
+      {!d.ktxCheckinAt&&!railNotice&&<p className="ga-hint">{report.taxi?
+       '다른 교통수단과 함께 신청하면 현장 사진이 승인될 때까지 택시비도 함께 보류돼요.':
+       d.ktxMission?.state==='pending'?'현장 사진과 영수증이 승인되면 후원 대기로 넘어가요.':
+       '먼저 신청해도 돼요. 후원 연결을 받으려면 총회 현장에서 사진 인증을 마쳐 주세요.'}</p>}
      </>}
      {railNotice&&<p role="alert" className="error">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
      {report.manual&&<p className="ga-warn">제출 후 운영진이 이용 내역을 직접 확인해요.</p>}
@@ -220,7 +229,7 @@ export function GuidedApplication(p:Props){
      </div>
      {firstDirection&&<p className="ga-hint">{canInbound?'귀갓길':'오는 길'}은 이미 신청했어요.</p>}
      {both&&<p className="ga-hint">한 장에 양쪽 내역이 있을 때만 선택하세요. 사진이 다르면 한 장씩 추가해 주세요.</p>}
-     {long&&!ktxEnabled&&<p className="error">현재 장거리 신청이 중지되어 있어요. 다른 교통수단을 선택해 주세요.</p>}
+     {nonTaxi&&paused&&!item.photo&&<p className="error">총회 현장 인증이 중지되어 지금은 택시비만 신청할 수 있어요.</p>}
      <GuidedReceipt mode={item.mode} direction={item.direction} photos={photos} index={index} onChange={updatePhotos}
       busy={processing} onBusy={v=>{setBusy(v);lock(v)}} eventDate={c.date} ktxEnabled={ktxEnabled} report={report}
       amount={parseFare(item.fare)||0} apply={n=>changeFare(formatFare(String(n)))}/>
@@ -241,7 +250,7 @@ export function GuidedApplication(p:Props){
       {restored&&<p className="ga-hint">이 탭에서 작성하던 금액이에요. 영수증과 맞는지 확인해 주세요.</p>}
      </>}
      {notice}
-     {long&&<KtxEntry data={d} inline onOpen={openMission}/>}
+     {nonTaxi&&ktxEnabled&&<KtxEntry data={d} inline onOpen={openMission}/>}
      {item.photo&&<>
       <button type="button" className="btn main ga-submit" disabled={processing||report.busy||report.wrongMode}
        onClick={()=>{if(validate())setReview(true)}}>
@@ -257,9 +266,9 @@ export function GuidedApplication(p:Props){
     <p>같은 방향의 다른 교통수단이나 반대 방향의 영수증을 추가할 수 있어요.</p>
     {ktxEnabled&&(item?.mode!=='ktx'||canInbound&&canOutbound)&&<button type="button" className="btn soft" onClick={()=>start('ktx')}>KTX</button>}
     <button type="button" className="btn soft" onClick={()=>start('kakao')}>카카오 T 택시</button>
-    <button type="button" className="btn soft" onClick={()=>start('transit')}>시내버스·지하철</button>
+    {!paused&&<button type="button" className="btn soft" onClick={()=>start('transit')}>시내버스·지하철</button>}
     {ktxEnabled&&(item?.mode!=='coach'||canInbound&&canOutbound)&&<button type="button" className="btn soft" onClick={()=>start('coach')}>시외·고속버스</button>}
-    <button type="button" className="btn soft" onClick={()=>start('other')}>기타 철도 등</button>
+    {!paused&&<button type="button" className="btn soft" onClick={()=>start('other')}>기타 철도 등</button>}
    </dialog>
   </div>}
  </>

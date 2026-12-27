@@ -91,7 +91,8 @@ async function test() {
   }
   await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
-  for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip']) {
+  for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip',
+    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
@@ -103,8 +104,8 @@ async function test() {
   }
   let config = (await api('owner')).config
   const policy = 'photo-v1'
-  async function save(accepting, ktxMode = policy) {
-    await api('owner', 'save', { name: '모의 총회', date: day, place: '대강당', contact: '모의 문의처',
+  async function save(accepting, ktxMode = policy, date = day) {
+    await api('owner', 'save', { name: '모의 총회', date, place: '대강당', contact: '모의 문의처',
       cap: 100000, accepting, funding: 0, stage: 'event', rev: config.rev, ktxMode, ktxReviewed: true })
     config = (await api()).config
     assert.deepEqual([config.accepting, config.funding], [accepting, 0])
@@ -144,21 +145,82 @@ async function test() {
     reading: { date: day, time: '10:20', amount: 12300, vehicle: 'coach', nearby: false, flags: [] },
   }
   const checkedBus = { busConfirmed: true, generalConfirmed: true, riskConfirmed: true }
+  const other = { kind: 'other' }
+  const taxi = { kind: 'kakao', direction: 'inbound', manual: true }
+  const homeTaxi = { ...taxi, direction: 'outbound' }
+  const scanOf = async id => JSON.parse(await db.prepare('SELECT scan FROM requests WHERE id=?').bind(id).first('scan'))
+  const replaceScan = (id, scan) => db.prepare('UPDATE requests SET scan=? WHERE id=?').bind(JSON.stringify(scan), id).run()
+  // Reproduce persisted pre-rollout records without changing the validated
+  // receipts, hashes, warnings, or any other application fields.
+  async function legacy(id) {
+    const marks = await scanOf(id)
+    assert(marks.every(m => m.checkinEvent === day))
+    for (const mark of marks) delete mark.checkinEvent
+    await replaceScan(id, marks)
+  }
+  async function held(actor, id, amount) {
+    const admin = await row(id)
+    const student = (await api(actor)).mine.find(r => r.id === id)
+    for (const claim of [admin, student]) {
+      assert.equal(claim.state, 'pending')
+      assert.equal(claim.amount, amount)
+      assert.equal(claim.remaining, 0)
+      assert.equal(claim.ktx.at, null)
+      assert.match(claim.ktx.hold, /현장|미션|검토/)
+      assert.deepEqual(claim.parts, [])
+      assert.doesNotMatch(JSON.stringify(claim), /checkinEvent/)
+    }
+  }
 
-  // The feature switch is independent of the ordinary transport and donor gates.
+  // The same ordinary proof is accepted without a photo on another event date.
+  await save(1, '', '2026-12-27')
+  const offDay = (await apply('differentDay', other)).id
+  assert.equal((await row(offDay)).ktx, undefined)
+  assert.equal((await scanOf(offDay))[0].checkinEvent, undefined)
+  await approve(offDay, {})
+
+  // On the target date a paused photo feature leaves only pure taxi claims open.
   await save(1, '')
   assert.equal(config.ktxMode, '')
   await issue('before', 409)
   await apply('before', inbound, 409)
   await busApply('coach', [coach], 12300, 0, 409)
-  // Local transit is independent of the mission switch. Even a clean result
-  // must be inspected by a reviewer before any matching can start.
+  await apply('general', other, 409)
+  await busApply('transit', [transit], 1750, 0, 409)
+  await busApply('mixed', [taxi, transit], 13750, 0, 409)
+  await busApply('mixed', [other, homeTaxi], 1750, 12000, 409)
+  assert.deepEqual((await api('mixed')).mine, [])
+  const forged = { hash: hex(8), flags: [], checkinEvent: day }
+  const personal = (await busApply('taxi', [taxi, homeTaxi], 9000, 12000, 200, { scan: [forged, forged] })).id
+  const settlement = '000000ABC123'
+  await db.batch([
+    db.prepare("INSERT INTO trips(id,destination,meeting,departure,state,sign) VALUES('test-trip','도착지','모의 집결지',?,'ended','표식')").bind(now - 3600000),
+    db.prepare("INSERT INTO taxi_settlements(id,trip,team,leader,confirmed) VALUES(?,'test-trip',1,'student:leader',1)").bind(settlement),
+    db.prepare("INSERT INTO taxi_passengers(student,settlement) VALUES('student:leader',?),('student:member',?)").bind(settlement, settlement),
+  ])
+  await busApply('member', [homeTaxi], 0, 12000, 403, { settlement })
+  await busApply('leader', [other], 0, 12000, 400, { settlement })
+  const group = (await busApply('leader', [homeTaxi], 0, 12000, 200, { settlement })).id
+  for (const id of [personal, group]) {
+    assert.equal((await row(id)).ktx, undefined)
+    assert((await scanOf(id)).every(m => m.receipt.kind === 'kakao' && m.checkinEvent === undefined))
+    await approve(id, { riskConfirmed: false }, 409)
+    await approve(id, {})
+    assert.equal((await row(id)).state, 'ready')
+  }
+  await api('owner', 'save', { ...config, ktxMode: policy, ktxReviewed: false }, 400)
+  await api('owner', 'save', { ...config, ktxMode: 'legacy', ktxReviewed: true }, 400)
+  await save(1)
+
+  // Pending local transit and ordinary claims from before rollout still
+  // require their original checks, with no retrospective photo requirement.
   await busApply('transit', [transit], 1750, 0, 409, { configRev: config.rev - 1 })
   await busApply('transit', [transit], 1750, 0, 409, { expectedUsed: 100 })
   await busApply('transit', [transit], 1700, 0, 400)
   await busApply('transit', [transit], 1850, 0, 400)
   const privateReading = { ...transit.reading, rawText: 'do-not-store-ocr', station: 'do-not-store-stop', account: 'do-not-store-card' }
   const metroId = (await busApply('transit', [{ ...transit, reading: privateReading }], 1750, 0)).id
+  await legacy(metroId)
   const metro = await row(metroId)
   assert.equal(metro.state, 'pending')
   assert.equal(metro.ktx, undefined)
@@ -175,6 +237,11 @@ async function test() {
   await approve(metroId, checkedBus)
   assert.equal((await row(metroId)).state, 'ready')
   assert.equal((await row(metroId)).riskCheckedAt, now)
+  const older = (await apply('oldOther', other)).id
+  await legacy(older)
+  assert.equal((await row(older)).ktx, undefined)
+  assert.match((await approve(older, {}, 409)).error, /기타 증빙/)
+  await approve(older, { generalConfirmed: true })
   // One image with two paid legs needs manual handling. An untrusted client
   // cannot make a malformed reading into a clean result or store free text.
   const both = { ...transit, direction: 'both', outbound: 1650, reading: { ...privateReading, flags: ['unknown-raw-text'] } }
@@ -186,9 +253,9 @@ async function test() {
   assert.deepEqual(combined.receipts[0].reading.flags, ['unreadable'])
   assert.doesNotMatch(JSON.stringify(combined), /do-not-store|unknown-raw-text/)
   await approve(bothId, {}, 409)
-  await approve(bothId, checkedBus)
-  await api('owner', 'save', { ...config, ktxMode: policy, ktxReviewed: false }, 400)
-  await api('owner', 'save', { ...config, ktxMode: 'legacy', ktxReviewed: true }, 400)
+  await held('roundtrip', bothId, 3400)
+  await approve(bothId, checkedBus, 409)
+  await approve(bothId, { ...checkedBus, ktxAt: now }, 409)
   assert.equal(await count(), 0)
   // Check-in can precede an application. Neither intake nor funding is required.
   await save(0)
@@ -261,6 +328,7 @@ async function test() {
   await apply('before', { ...inbound, station: '광명' }, 400)
   await apply('before', { ...outbound, date: '2026-12-27' }, 400)
   const late = (await apply('before', { ...inbound, date: day, time: '17:00' })).id
+  await legacy(late)
   assert.match((await approve(late, { ktxAt: at }, 409)).error, /도착 시각/)
   await api('owner', 'reject', { id: late, rev: 1, note: '도착 시각 확인' })
   const first = (await apply('before', inbound)).id
@@ -275,6 +343,7 @@ async function test() {
   assert.match((await approve(back, { ktxAt: at }, 409)).error, /이용 시각/)
 
   const second = (await apply('after', { ...inbound, date: day, time: '13:20' })).id
+  await legacy(second)
   assert.equal((await row(second)).ktx.at, null)
   assert.match((await approve(second, { ktxAt: now }, 409)).error, /현장|미션/)
   assert.equal((await api('after')).mine[0].ktx.at, null)
@@ -297,9 +366,16 @@ async function test() {
   await approve(second, { ktxAt: afterAt })
   const early = (await apply('after', { ...outbound, date: day, time: '14:03' })).id
   assert.match((await approve(early, { ktxAt: afterAt }, 409)).error, /출발 시각/)
-  const general = (await apply('general', { kind: 'other' })).id
-  assert.match((await approve(general, {}, 409)).error, /기타 증빙/)
-  await approve(general, { generalConfirmed: true })
+  const general = (await apply('general', other)).id
+  await held('general', general, 1500)
+  await approve(general, { generalConfirmed: true }, 409)
+  await approve(general, { generalConfirmed: true, ktxAt: afterAt }, 409)
+  // A current event claim stays on hold if a later setting pauses new photos.
+  await save(1, '')
+  await approve(general, { generalConfirmed: true, ktxAt: now }, 409)
+  await held('general', general, 1500)
+  assert.match((await api('general')).mine.find(r => r.id === general).ktx.hold, /현장 인증이 중지/)
+  await save(1)
   assert.equal(await count(), 2)
 
   // Expiry and rejection permit a new challenge, but a page refresh does not reset the cap.
@@ -362,6 +438,15 @@ async function test() {
   now += 60000
   await review(await queued(shared.id))
   assert.deepEqual((await row(coachId)).ktx, { at: sharedAt, coach: true, hold: '' })
+  const coachMarks = await scanOf(coachId)
+  assert.deepEqual(coachMarks.map(m => m.checkinEvent), [day, day])
+  const completeReview = { ...checkedBus, ktxAt: sharedAt }
+  const incomplete = structuredClone(coachMarks)
+  delete incomplete[1].checkinEvent
+  await replaceScan(coachId, incomplete)
+  assert((await row(coachId)).ktx.hold)
+  await approve(coachId, completeReview, 409)
+  await replaceScan(coachId, coachMarks)
   await approve(coachId, { ...checkedBus, ktxAt: now }, 409)
   await approve(coachId, { ktxAt: sharedAt, generalConfirmed: true }, 409)
   await approve(coachId, { ...checkedBus, ktxAt: sharedAt })
@@ -372,8 +457,69 @@ async function test() {
   await approve(returnId, { ktxAt: sharedAt })
   assert.equal((await row(returnId)).state, 'ready')
   assert.equal(await count(), 4)
+
+  // A pre-rollout coach receipt still needs a photo and still checks departure time.
+  const earlyCoach = { ...coach, direction: 'outbound', inbound: 0, outbound: 12300, time: '13:00',
+    reading: { ...coach.reading, time: '13:00' } }
+  const oldCoach = (await busApply('transit', [earlyCoach], 0, 12300, 200, { expectedUsed: 1750 })).id
+  await legacy(oldCoach)
+  await held('transit', oldCoach, 12300)
+  await approve(oldCoach, { ...checkedBus, ktxAt: now }, 409)
+  const oldCoachPhoto = await issue('transit')
+  await submit('transit', oldCoachPhoto, await makePhoto(), hex(8))
+  await review(await queued(oldCoachPhoto.id))
+  assert.match((await approve(oldCoach, { ...checkedBus, ktxAt: now }, 409)).error, /귀갓길 버스 출발이 현장 인증보다 빨라요/)
+
+  // One approved photo covers both legs of a single transit request.
+  const roundPhoto = await issue('roundtrip')
+  const roundAt = now
+  await submit('roundtrip', roundPhoto, await makePhoto(), hex(8))
+  await held('roundtrip', bothId, 3400)
+  await approve(bothId, { ...checkedBus, ktxAt: roundAt }, 409)
+  now += 60000
+  await review(await queued(roundPhoto.id))
+  assert.deepEqual((await row(bothId)).ktx, { at: roundAt, hold: '' })
+  await approve(bothId, checkedBus, 409)
+  await approve(bothId, { ...checkedBus, ktxAt: now }, 409)
+  await approve(bothId, { ...checkedBus, ktxAt: roundAt })
+  assert.equal((await row(bothId)).state, 'ready')
+
+  // A taxi first in the list cannot exempt a local transfer. The second
+  // direction can reuse the photo, but must retain its own proof checks.
+  const local = { ...transit, reading: { ...transit.reading, time: '19:30' } }
+  const mixedId = (await busApply('mixed', [taxi, local], 13750, 0, 200, {
+    ktxAt: now, scan: [forged, { ...forged, hash: hex(8), checkinEvent: '2099-01-01' }],
+  })).id
+  const homeId = (await busApply('mixed', [other], 0, 2500, 200, { expectedUsed: 13750 })).id
+  assert.deepEqual((await scanOf(mixedId)).map(m => m.checkinEvent), [undefined, day])
+  await held('mixed', mixedId, 13750)
+  await held('mixed', homeId, 2500)
+  await approve(mixedId, { ...checkedBus, ktxAt: now }, 409)
+  const mixedPhoto = await issue('mixed')
+  const mixedAt = now
+  await submit('mixed', mixedPhoto, await makePhoto(), hex(8))
+  await approve(homeId, { generalConfirmed: true, ktxAt: mixedAt }, 409)
+  now += 60000
+  await review(await queued(mixedPhoto.id))
+  await issue('mixed', 409)
+  // A local card timestamp is neither a KTX arrival nor a coach departure.
+  for (const id of [mixedId, homeId])assert.deepEqual((await row(id)).ktx, { at: mixedAt, hold: '' })
+  const original = await scanOf(homeId)
+  await replaceScan(homeId, [{ ...original[0], checkinEvent: '2099-01-01' }])
+  assert((await row(homeId)).ktx.hold)
+  await approve(homeId, { generalConfirmed: true, ktxAt: mixedAt }, 409)
+  await replaceScan(homeId, original)
+  for (const field of Object.keys(checkedBus)) {
+    await approve(mixedId, { ...checkedBus, ktxAt: mixedAt, [field]: false }, 409)
+  }
+  await approve(mixedId, { ...checkedBus, ktxAt: mixedAt })
+  await approve(homeId, { ktxAt: mixedAt }, 409)
+  await approve(homeId, { ktxAt: mixedAt, generalConfirmed: true })
+  assert.equal((await row(mixedId)).state, 'ready')
+  assert.equal((await row(homeId)).state, 'ready')
+  assert.equal(await count(), 7)
   await save(0)
-  console.log('버스·지하철 및 시외·고속버스 통과 · 원문 제외, 원본 대조, 왕복·환승 금액, 현장 인증 공유')
+  console.log('현장 인증 통과 · 순수 개인·공동 택시 면제, 혼합 전액 보류, 왕복 1회, 구버전 보존, 표식·시각 대조')
 
   // Simulate an existing donor's view without opening matching, even in this test.
   await api('donor', 'match', { consent: true, max: 50000, sender: '테스트' }, 400)

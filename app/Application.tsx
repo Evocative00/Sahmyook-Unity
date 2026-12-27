@@ -7,6 +7,7 @@ import {MailLink} from './Mail'
 import {Scan,TaxiResult,useReceiptScan} from './Scan'
 import {ClaimConsent,FareInput,railWarning,sendClaim} from './ClaimFields'
 import {GuidedApplication} from './GuidedApplication'
+import {KtxCheckin} from './KtxCheckin'
 import {ReceiptPhotos} from './ReceiptPhotos'
 import {ApplicationLeave,type ApplicationGuard} from './ApplicationLeave'
 import type {ReceiptPic} from './receipt-files'
@@ -29,7 +30,7 @@ function BeforeOpen({data:d}:{data:Dashboard}){
    <div className="fare-prep"><Ticket aria-hidden="true"/><div>
     <strong>지금은 새 신청을 받지 않아요</strong>
     <p>접수 기간에 오는 길과 귀갓길을 한 번에 또는 따로 신청할 수 있어요. 개인정보를 가린 영수증을 준비하세요. 개인·조별 택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받아요.</p>
-    {c.date===ktxEvent&&<p>{c.ktxMode===ktxPhotoMode?'KTX와 시외·고속버스는 영수증과 총회 당일 미션 사진이 필요해요. 신청 전에도 현장 인증을 할 수 있어요.':'현재 KTX·시외·고속버스 신청과 현장 사진 인증은 중지되어 있어요.'}</p>}
+    {c.date===ktxEvent&&<p>{c.ktxMode===ktxPhotoMode?'개인·조별 택시비만 신청하면 현장 인증이 필요 없어요. 다른 교통수단은 총회에서 한 번 인증해 주세요.':'현재 총회 현장 인증과 택시 외 교통비 신청은 중지되어 있어요.'}</p>}
    </div></div>
    <a className="btn soft" href="#guide">신청 기준 보기<ChevronRight/></a>
   </section>
@@ -105,7 +106,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
  const valid=inbound!==null&&outbound!==null
  const sum=valid?inbound+outbound:0,amount=Math.min(left,sum)
  const ktxEnabled=!group&&!practiceReceipt&&c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
- const report=useReceiptScan(pics,inbound||0,outbound||0,c.date,ktxEnabled)
+ const report=useReceiptScan(pics,inbound||0,outbound||0,c.date,ktxEnabled,!!practiceReceipt)
  const {busy:reading,suggestion}=report
  const railNotice=railWarning(d,ktxEnabled,report)
  const totals={inbound:inbound||0,outbound:outbound||0}
@@ -141,7 +142,9 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
   </label>
  }
  const identity=group?'출발 확정 · 조 대표':'재학 인증 완료'
- return <form className="box claim-form" noValidate onSubmit={submit}>
+ return <>
+  {ktxEnabled&&(!pics.length||report.needsCheckin)&&<KtxCheckin data={d} run={run}/>}
+  <form className="box claim-form" noValidate onSubmit={submit}>
   {!practiceReceipt&&(hasAmount||hasReceipt)&&<ApplicationLeave guard={guard} hasReceipt={hasReceipt} hasAmount={hasAmount}/>}
   <div className="fare-event">
    <h2>{c.name}</h2>
@@ -191,14 +194,15 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    </div>}
   </div>
   <div className="fare-submit">
-   {ktxEnabled&&report.ktx&&<p className="small">KTX와 함께 제출한 교통비는 한 건으로 심사해요. 미션 사진과 열차 이용 확인 전에는 전액이 보류돼요. 다른 방향은 따로 신청할 수 있어요.</p>}
+   {ktxEnabled&&report.needsCheckin&&!d.ktxCheckinAt&&!railNotice&&<p className="small">먼저 신청할 수 있어요. 현장 사진과 영수증이 승인될 때까지 함께 신청한 교통비 전액이 보류돼요.</p>}
    {railNotice&&<p className="error" role="alert">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
    {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>
     :<ClaimConsent key={c.rev+'-'+used+'-'+photoRev} taxi={report.taxi}/>}
    {consentError&&<p className="error fare-consent-error" role="alert">제출하려면 필수 항목에 동의해 주세요.</p>}
-   <button type="submit" disabled={processing||reading||report.ktx&&!ktxEnabled} className="btn main">
+   <button type="submit" disabled={processing||reading||report.needsCheckin&&!ktxEnabled} className="btn main">
     {processing?'사진 처리 중…':reading?'영수증 확인 중…':amount>0?<><Check size={19}/>{won(amount)} {report.manual?'검토 요청하기':'신청하기'}</>:'교통비 신청하기'}
    </button>
   </div>
  </form>
+ </>
 }
