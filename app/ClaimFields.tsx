@@ -2,7 +2,7 @@
 
 import {Agree,type Run} from './Ride'
 import {fareHistory,parseFare,typedFare} from './application-flow'
-import {ktxHold,ktxTimeConflict,ktxWindow} from './ktx-checkin'
+import {checkinExpired,ktxWindow} from './ktx-checkin'
 import {privacy,type Dashboard} from './data'
 import type {useReceiptScan} from './Scan'
 import type {useClaimMail} from './MatchMail'
@@ -38,8 +38,8 @@ export function FareInput({name,label,before,update,changes}:{name:string;label:
 
 export function railWarning(d:Dashboard,ktxEnabled:boolean,report:Report){
  // A pending mission can still be reviewed after the submission window closes.
- return !ktxEnabled||!report.needsCheckin?'':d.ktxCheckinAt?ktxTimeConflict(report.tickets,d.ktxCheckinAt):
-  d.ktxMission?.state!=='pending'&&d.serverNow>=ktxWindow.end?ktxHold([],null,d.serverNow):''
+ if(!ktxEnabled||!report.needsCheckin||d.ktxCheckinAt||d.ktxMission?.state==='pending')return ''
+ return d.serverNow>=ktxWindow.end?checkinExpired:''
 }
 
 export function ClaimConsent({taxi,bus}:{taxi:boolean;bus?:boolean}){

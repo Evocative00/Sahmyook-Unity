@@ -92,7 +92,7 @@ async function test() {
   await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
   for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip',
-    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay']) {
+    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay', 'railPair', 'coachPair']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
@@ -311,7 +311,7 @@ async function test() {
   await review(pending, 409, { confirmed: false })
   assert.equal((await api('before')).ktxCheckinAt, undefined)
 
-  // Preserve the submission instant for ticket comparisons even if review is delayed.
+  // Preserve the actual submission instant for review, even if approval is delayed.
   now += 60000
   await review(pending)
   await review(pending, 409)
@@ -327,11 +327,12 @@ async function test() {
   await save(1)
   await apply('before', { ...inbound, station: '광명' }, 400)
   await apply('before', { ...outbound, date: '2026-12-27' }, 400)
-  const late = (await apply('before', { ...inbound, date: day, time: '17:00' })).id
-  await legacy(late)
-  assert.match((await approve(late, { ktxAt: at }, 409)).error, /도착 시각/)
-  await api('owner', 'reject', { id: late, rev: 1, note: '도착 시각 확인' })
-  const first = (await apply('before', inbound)).id
+  const refunded = (await apply('before', inbound)).id
+  await api('owner', 'reject', { id: refunded, rev: 1, note: '환불한 승차권' })
+  // A legacy ticket's declared arrival is later than both check-in and review.
+  // Only the approved photo and the operator's manual receipt check unlock it.
+  const first = (await apply('before', { ...inbound, date: day, time: '17:00' })).id
+  await legacy(first)
   assert.deepEqual((await row(first)).ktx, { at, hold: '' })
   await approve(first, {}, 409)
   await approve(first, { ktxAt: now }, 409)
@@ -339,8 +340,9 @@ async function test() {
   await approve(first, { ktxAt: at })
   assert.equal((await row(first)).state, 'ready')
   const back = (await apply('before', outbound)).id
-  assert.equal((await row(back)).ktx.at, at)
-  assert.match((await approve(back, { ktxAt: at }, 409)).error, /이용 시각/)
+  assert.deepEqual((await row(back)).ktx, { at, hold: '' })
+  await approve(back, { ktxAt: at })
+  assert.equal((await row(back)).state, 'ready')
 
   const second = (await apply('after', { ...inbound, date: day, time: '13:20' })).id
   await legacy(second)
@@ -365,7 +367,9 @@ async function test() {
   assert.deepEqual((await api('after')).mine[0].ktx, { at: afterAt, hold: '' })
   await approve(second, { ktxAt: afterAt })
   const early = (await apply('after', { ...outbound, date: day, time: '14:03' })).id
-  assert.match((await approve(early, { ktxAt: afterAt }, 409)).error, /출발 시각/)
+  assert.deepEqual((await row(early)).ktx, { at: afterAt, hold: '' })
+  await approve(early, { ktxAt: afterAt })
+  assert.equal((await row(early)).state, 'ready')
   const general = (await apply('general', other)).id
   await held('general', general, 1500)
   await approve(general, { generalConfirmed: true }, 409)
@@ -458,7 +462,7 @@ async function test() {
   assert.equal((await row(returnId)).state, 'ready')
   assert.equal(await count(), 4)
 
-  // A pre-rollout coach receipt still needs a photo and still checks departure time.
+  // Pre-rollout coach receipts need a photo and manual review even for an earlier departure.
   const earlyCoach = { ...coach, direction: 'outbound', inbound: 0, outbound: 12300, time: '13:00',
     reading: { ...coach.reading, time: '13:00' } }
   const oldCoach = (await busApply('transit', [earlyCoach], 0, 12300, 200, { expectedUsed: 1750 })).id
@@ -468,7 +472,9 @@ async function test() {
   const oldCoachPhoto = await issue('transit')
   await submit('transit', oldCoachPhoto, await makePhoto(), hex(8))
   await review(await queued(oldCoachPhoto.id))
-  assert.match((await approve(oldCoach, { ...checkedBus, ktxAt: now }, 409)).error, /귀갓길 버스 출발이 현장 인증보다 빨라요/)
+  assert.deepEqual((await row(oldCoach)).ktx, { at: now, coach: true, hold: '' })
+  await approve(oldCoach, { ...checkedBus, ktxAt: now })
+  assert.equal((await row(oldCoach)).state, 'ready')
 
   // One approved photo covers both legs of a single transit request.
   const roundPhoto = await issue('roundtrip')
@@ -518,8 +524,41 @@ async function test() {
   assert.equal((await row(mixedId)).state, 'ready')
   assert.equal((await row(homeId)).state, 'ready')
   assert.equal(await count(), 7)
+
+  // Both tickets were filed as one claim before check-in. Keep that original
+  // record and approve its full amount without advancing to the return trip.
+  const coachHome = { ...coach, direction: 'outbound', inbound: 0, outbound: 12300,
+    time: '22:10', reading: { ...coach.reading, time: '22:10' } }
+  for (const [actor, tickets, fare, checks] of [
+    ['railPair', [inbound, outbound], inbound.amount, { riskConfirmed: true }],
+    ['coachPair', [coach, coachHome], coach.inbound, checkedBus],
+  ]) {
+    const claim = { configRev: config.rev, consent: true, inbound: fare, outbound: fare, receipts: tickets }
+    const photos = tickets.map(() => dataUrl(Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex')))
+    await api(actor, 'apply', { ...claim, photos: photos.slice(0, 1) }, 400)
+    const { id } = await api(actor, 'apply', { ...claim, photos })
+    const marks = await scanOf(id)
+    assert.deepEqual(marks.map(m => m.checkinEvent), [day, day])
+    await held(actor, id, 2 * fare)
+    const challenge = await issue(actor)
+    await submit(actor, challenge, await makePhoto(), hex(8))
+    const fields = { ...checks, ktxAt: now }
+    await approve(id, fields, 409)
+    await review(await queued(challenge.id))
+    assert(now < Date.parse(tickets[1].date + 'T' + tickets[1].time + ':00+09:00'))
+    const waiting = await row(id)
+    assert.equal(waiting.state, 'pending')
+    assert.equal(waiting.ktx.hold, '')
+    assert.equal((await api(actor)).mine[0].ktx.hold, '')
+    assert.deepEqual(await scanOf(id), marks)
+    for (const key of Object.keys(checks)) await approve(id, { ...fields, [key]: false }, 409)
+    await approve(id, fields)
+    const approved = await row(id)
+    assert.equal(approved.state, 'ready')
+    assert.equal(approved.remaining, 2 * fare)
+  }
   await save(0)
-  console.log('현장 인증 통과 · 순수 개인·공동 택시 면제, 혼합 전액 보류, 왕복 1회, 구버전 보존, 표식·시각 대조')
+  console.log('현장 인증 통과 · 순수 개인·공동 택시 면제, 혼합 전액 보류, 구버전 보존, 현장·증빙 검토 후 KTX·시외버스 왕복 즉시 승인')
 
   // Simulate an existing donor's view without opening matching, even in this test.
   await api('donor', 'match', { consent: true, max: 50000, sender: '테스트' }, 400)
@@ -559,8 +598,6 @@ async function test() {
   console.log('현장 인증 시간 통과 · 20시 계속 발급·제출, 23시 미션 만료 및 신규 발급·제출 차단')
   now = Date.parse('2026-12-29T08:21:00+09:00')
   await issue('retry', 400)
-  assert.equal((await row(back)).ktx.hold, '')
-  await approve(back, { ktxAt: at })
   assert.equal((await row(back)).state, 'ready')
   for (const { id, rev, state } of (await api('owner')).queue) {
     if (state !== 'rejected') await api('owner', 'cancel', { id, rev })
