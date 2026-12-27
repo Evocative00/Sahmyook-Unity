@@ -45,15 +45,18 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
     ('3','other','rejected',777,0),('4','other','cancelled',777,0);
  `)
  const baseline=await read()
+ assert.equal(baseline.verifiedMembers,1)
  assert.deepEqual(baseline.fundingImpact,{approved:0,confirmed:0,reserved:0,needed:0,applicants:0,supported:0,waiting:0})
  assert.equal(baseline.stats.total,10000)
  db.exec(`
+  INSERT INTO student_mail VALUES ('alumni-b','other',0,'other-mail');
   INSERT INTO requests(id,student,state,amount,received) VALUES
    ('5','student-a','done',3000,0),('6','student-a','ready',5000,1000),
    ('7','student-b','done',1000,0),('8','student-b','done',2000,0);
   INSERT INTO parts VALUES ('6','done',1000),('6','sent',1500);
  `)
  const mixed=await read()
+ assert.equal(mixed.verifiedMembers,2)
  assert.deepEqual(mixed.fundingImpact,{approved:11000,confirmed:7000,reserved:1500,needed:2500,applicants:2,supported:1,waiting:1})
  assert.doesNotMatch(JSON.stringify(mixed),/student-|archived:|account|mail/)
  db.exec("UPDATE parts SET state='hold' WHERE state='sent'")
@@ -100,13 +103,15 @@ test('운영자 연락처 중 검증한 1:1 링크·메일·전화만 클릭할 
 test('공개 금액·건수만 10초 미만 보관하고, 변경 후 늦은 결과와 오류는 재사용하지 않는다',async()=>{
  let now=1,calls=0
  const cache=publicFundingCache(()=>now)
- const load=async()=>({stats:{done:++calls},fundingBoard:{waiting:[]},mine:['private']})
+ const load=async()=>({stats:{done:++calls},fundingBoard:{waiting:[]},verifiedMembers:calls,mine:['private']})
  const first=await cache.read(load)
- assert.deepEqual(Object.keys(first).sort(),['fundingBoard','stats'])
+ assert.deepEqual(Object.keys(first).sort(),['fundingBoard','stats','verifiedMembers'])
+ assert.equal(first.verifiedMembers,1)
  now+=9999
  assert.equal(await cache.read(load),first)
  now++
  assert.equal((await cache.read(load)).stats.done,2)
+ assert.equal((await cache.read(load)).verifiedMembers,2)
  cache.clear()
  let release
  const late=cache.read(()=>new Promise(resolve=>{release=resolve}))

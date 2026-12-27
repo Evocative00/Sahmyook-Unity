@@ -126,11 +126,18 @@ const admin = 'organizer';
     await send('stu', 'enroll', proof, 403);
     isVerified = false;
     await send('stu', 'mailConfirm', auth(), 403);
+    assert.equal((await publicSummary('')).verifiedMembers, 0);
     isVerified = true;
     await send('stu', 'mailConfirm', auth('outsider'), 403);
     await send('stu', 'mailConfirm', auth());
     await send('phone', 'mailConfirm', auth());
     assert.notEqual(sessions.stu, sessions.phone);
+    for (const id of ['', 'phone']) {
+        const home = await publicSummary(id);
+        assert.equal(home.verifiedMembers, 1, 'One verified member across two sessions, before submitting proof');
+        assert.equal(home.mail.manager, undefined);
+        checkMemberPrivacy(home.enrollment);
+    }
     assert((await send('phone')).mail.verified);
     assert(!(await send('stranger')).mail.verified);
     await send('wrong', 'mailConfirm', auth('duplicate'), 409);
@@ -397,6 +404,7 @@ const admin = 'organizer';
     }
     await checkAlumni();
     await checkMemberCounts({ automatic: 1, manual: 1, rejected: 2, unsubmitted: 1, alumni: 5, statusReviews: 3 });
+    assert.equal((await publicSummary('')).verifiedMembers, (await org()).mail.manager.total);
     for (const who of ['', 'stranger', 'fresh', 'grad', 'alt']) checkMemberPrivacy((await send(who)).enrollment);
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
     async function checkTaxiSchedule() {
@@ -1209,6 +1217,7 @@ const admin = 'organizer';
     console.log('Legacy upgrade, two concurrent sign-ins and retired receipt passed');
     await send(admin, 'archive', { confirm: '마감 후 삭제' });
     await checkMemberCounts();
+    assert.equal((await publicSummary('')).verifiedMembers, 0);
     assert.equal(await db.prepare("SELECT COUNT(*) n FROM suwings_review_counts").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM student_sessions").first('n'), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM match_events").first('n'), 0);

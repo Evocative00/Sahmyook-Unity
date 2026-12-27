@@ -82,7 +82,7 @@ export function schoolCodes(project:string){
 export async function knownSchoolAccount(email:string){
  return !!await q('SELECT 1 FROM student_mail WHERE address=? AND school=1 AND account IS NOT NULL',await addressId(email)).first()
 }
-export async function mailState(user:string|null,admin:boolean):Promise<MailState>{
+export async function mailState(user:string|null,manager:false|{verifiedMembers:number}):Promise<MailState>{
  const cfg=await config(),p=provider(cfg)
  const open=!!(p&&cfg.enabled&&keyReady())
  const school=user?await q('SELECT school FROM student_mail WHERE student=?',user).first<number>('school'):null
@@ -92,9 +92,8 @@ export async function mailState(user:string|null,admin:boolean):Promise<MailStat
  if(p&&keyReady())data.apiKey=p.apiKey
  if(p&&keyReady()&&pilotEnabled(p.project))data.pilot=env.MAIL_PILOT_FORMAT==='link'?'link':'code'
  if(p&&keyReady()&&schoolCodes(p.project))data.pilot='school'
- if(admin){
-  const total=await q("SELECT COUNT(*) n FROM student_mail").first<number>('n')
-  data.manager={connected:!!p,rev:cfg.rev,total:total||0,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
+ if(manager){
+  data.manager={connected:!!p,rev:cfg.rev,total:manager.verifiedMembers,project:p?.project||'',legacy:!!cfg.secret&&!p,preset:!p&&webKey.test(preset())}
   if(data.pilot==='school')data.manager.capacity=await withMailDigests(capacityState)
  }
  return data

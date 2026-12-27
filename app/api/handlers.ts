@@ -159,7 +159,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const serverNow=Date.now(),config=await settings(practice)
  const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
  const loadFunding=()=>fundingSummary(env.DB!)
- const {stats,fundingBoard,fundingImpact:impact}=await (reusable?publicFunding.read(loadFunding):loadFunding())
+ const {stats,fundingBoard,fundingImpact:impact,verifiedMembers}=await (reusable?publicFunding.read(loadFunding):loadFunding())
  // Check the current gate after every cache hit. Only the isolated rehearsal
  // and the authenticated console can preview the event while funding is closed.
  const fundingImpact=practice||operator||config.funding===1?impact:undefined
@@ -253,7 +253,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   sql('SELECT 1 FROM alerts WHERE id=1').first().then(Boolean),
   readHealth(serverNow).catch(()=>undefined)
  ]):[undefined,undefined]
- const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator),enrollmentState(user,operator)])
+ const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator?{verifiedMembers}:false),enrollmentState(user,operator)])
  if(operator&&!practice)enrollment.feedback=await feedbackToday(serverNow).catch(()=>undefined)
  restrictMailOrigin(req,mail)
  // Pre-version tabs poll this endpoint but cannot load a new form via JSON.
@@ -268,7 +268,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion})
+ return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion})
  }catch(e){return error(e)}
 }
 
