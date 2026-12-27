@@ -12,3 +12,10 @@ export function copiedSchoolAddress(value:string){
 export function missingSchoolAt(typed:string){
  return !typed.includes('@')&&typed.endsWith('syuin.ac.kr')
 }
+
+// A second entry must include the school domain. Never auto-complete it here.
+export function numericAddressCheck(address:string,entry:string){
+ const full=copiedSchoolAddress(entry)
+ if(!full)return 'incomplete'
+ return full===address?'match':'different'
+}

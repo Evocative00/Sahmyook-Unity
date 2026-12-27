@@ -1,7 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {copiedSchoolAddress,missingSchoolAt} from '../app/auth/school-address.ts'
+import {copiedSchoolAddress,missingSchoolAt,numericAddressCheck} from '../app/auth/school-address.ts'
 import {mailChoice} from '../app/auth/mail-choice.ts'
+
+test('숫자 10자리 주소를 다시 확인할 때는 같은 학교 메일 전체 주소만 허용한다',()=>{
+ const address='2024123456@syuin.ac.kr'
+ for(const entry of [address,' 2024123456@SYUIN.AC.KR ','학생 <2024123456@syuin.ac.kr>','mailto:'+address])
+  assert.equal(numericAddressCheck(address,entry),'match')
+ for(const entry of ['','2024123456','2024123456@syuin.ac.k','2024123456@example.com',address+'.fake',address+';'+address])
+  assert.equal(numericAddressCheck(address,entry),'incomplete')
+ for(const entry of ['2024123457@syuin.ac.kr','example@syuin.ac.kr'])
+  assert.equal(numericAddressCheck(address,entry),'different')
+})
 
 test('단일 Outlook 학교 주소는 공백과 연락처 표기를 정리하고 숫자 주소는 학번 확인을 유지한다',()=>{
  for(const input of ['  Student.Name@SYUIN.AC.KR  ','홍길동 <Student.Name@syuin.ac.kr>','MAILTO:student.name@syuin.ac.kr'])
