@@ -6,7 +6,7 @@ import {Field, type Run} from './Ride'
 import {UrgentField} from './UrgentNotice'
 import {ktxConsent, phases, won, type Dashboard} from './data'
 import {ktxEvent} from './ktx'
-import {ktxHours} from './ktx-checkin'
+import {ktxHours,ktxPhotoMode} from './ktx-checkin'
 import {intakeChanges, missingDetails} from './operations'
 import {siteUrl} from './site.mjs'
 import {supportContact} from './support-contact'
@@ -15,17 +15,15 @@ import './event-support.css'
 export function EventSettings({data,run}:{data:Dashboard;run:Run}){
  const {config:c,paymentReady}=data
  const [draft,setDraft]=useState(c)
- const currentPolicy=c.ktxPolicy?.trim()||''
- const [ktxOn,setKtxOn]=useState(c.date===ktxEvent&&!!currentPolicy)
+ const wasEnabled=c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
+ const [ktxOn,setKtxOn]=useState(wasEnabled)
  const [reviewed,setReviewed]=useState(false)
  const ktxEnabled=draft.date===ktxEvent&&ktxOn
- const ktxPolicy=ktxEnabled?draft.ktxPolicy?.trim()||'':''
- const policyChanged=ktxPolicy!==currentPolicy
- const reviewRequired=ktxEnabled&&policyChanged
- const invalidPolicy=ktxEnabled&&(!ktxPolicy||ktxPolicy.length>1800||/[\u0000-\u0009\u000b-\u001f]/.test(ktxPolicy))
+ const ktxMode=ktxEnabled?ktxPhotoMode:''
+ const reviewRequired=ktxEnabled&&!wasEnabled
  const change=(key:keyof typeof c,value:string|number)=>setDraft(prev=>({...prev,[key]:value}))
  const changes=intakeChanges(c,draft)
- if(policyChanged)changes.push(!ktxEnabled?'KTX 신청 및 현장 인증 중지':!currentPolicy?'KTX 신청 및 현장 인증 허용':'KTX 위치정보 약관 변경')
+ if(ktxEnabled!==wasEnabled)changes.push(ktxEnabled?'KTX 신청 및 사진 인증 허용':'KTX 신청 및 사진 인증 중지')
  const missing=missingDetails(draft)
  const contact=supportContact(draft.contact)
  const invalidContact=contact.kind==='invalid'
@@ -33,7 +31,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
  if(invalidContact)missing.push('공개 문의처 형식')
  const opening=!!(draft.accepting||draft.funding)
  const blocked=!!(invalidContact||opening&&missing.length||draft.funding&&!c.funding&&paymentReady===false||
-  missingKtxContact||invalidPolicy||reviewRequired&&!reviewed)
+  missingKtxContact||reviewRequired&&!reviewed)
 
  function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -42,12 +40,12 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
   if(changes.length&&!confirm([
    changes.join(' · '),
    opening?draft.date+' · '+draft.place.trim()+' · 1인 최대 '+won(draft.cap):'교통비 신청과 후원 연결은 모두 닫힌 상태가 됩니다.',
-   ...(ktxEnabled?['KTX 위치정보 약관을 공개하고, 교통비 접수와 별도로 지정 시간에 위치 인증을 허용합니다.']:[]),
+   ...(ktxEnabled?['교통비 접수와 별도로 지정 시간에 KTX 현장 미션 사진을 받습니다.']:[]),
    '저장하면 참여자 화면에 바로 적용됩니다. 기존 연결과 수령 확인은 유지됩니다.',
    '변경 사항을 저장할까요?'
   ].join('\n')))return
   void run('save',{...Object.fromEntries(form),rev:c.rev,cap:draft.cap,contact:contact.value,
-   ktxPolicy,...(reviewRequired&&reviewed?{ktxReviewed:true}:{}),
+   ktxMode,...(reviewRequired&&reviewed?{ktxReviewed:true}:{}),
    accepting:draft.accepting,funding:draft.funding,responseMinutes:Number(form.get('responseMinutes'))},
    changes.length?'접수 상태를 변경했습니다.':'행사 정보를 저장했습니다.')
  }
@@ -100,25 +98,20 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
   {draft.date===ktxEvent&&<section className="box stack">
    <h2>KTX 지원 설정</h2>
    <label className="switch">
-    <span>KTX 신청 및 현장 인증 <b>{ktxEnabled?'허용':'중지'}</b></span>
-    <input type="checkbox" aria-label="KTX 신청 및 현장 인증 허용" checked={ktxEnabled}
+    <span>KTX 신청 및 사진 인증 <b>{ktxEnabled?'허용':'중지'}</b></span>
+    <input type="checkbox" aria-label="KTX 신청 및 사진 인증 허용" checked={ktxEnabled}
      onChange={e=>{setKtxOn(e.target.checked);setReviewed(false)}}/>
    </label>
-   <p className="small">KTX 신청은 교통비 접수 중에만 가능해요. 위치 인증은 접수 상태와 별도로 {ktxHours}에 허용돼요. 이 설정을 꺼도 다른 교통비와 후원 연결 설정은 유지돼요.</p>
-   {ktxEnabled?<div className="urgent-editor">
-    <label htmlFor="ktx-policy">공개 위치정보 이용약관 (필수)</label>
-    <p className="small" id="ktx-policy-help">운영자 명칭·주소·연락처, 이용 목적과 보유 기간, 이용자 권리와 동의 철회 방법을 명시하세요. 신고 대상 여부, 이용 기록 보존 의무와 국외 처리 사항도 확인하세요. 저장한 약관은 이용 안내와 위치 동의 화면에 공개됩니다.</p>
-    <textarea id="ktx-policy" required rows={7} minLength={1} maxLength={1800} value={draft.ktxPolicy??''}
-     aria-describedby="ktx-policy-help" aria-invalid={invalidPolicy}
-     onChange={e=>{change('ktxPolicy',e.target.value);setReviewed(false)}}/>
-    <p className="small">{ktxPolicy.length.toLocaleString('ko-KR')} / 1,800자 · 탭과 제어 문자는 사용할 수 없습니다.</p>
+   <p className="small">KTX 신청은 교통비 접수 중에만 가능해요. 미션 사진은 접수 상태와 관계없이 {ktxHours}에 받아요. 이 설정은 다른 교통비와 후원 연결에 영향을 주지 않아요.</p>
+   {ktxEnabled?<div className="stack">
+    <p>‘KTX 인증’ 메뉴에서 손동작과 총회 현수막 또는 무대를 확인하세요. 신청 전에도 검토할 수 있고 한 번 승인하면 왕복에 적용돼요.</p>
     {missingKtxContact&&<p role="alert" className="error">KTX 지원에 필요한 공개 문의처를 위에 입력하세요.</p>}
-    <details><summary>약관과 함께 표시되는 위치정보 안내</summary><p className="small">{ktxConsent}</p></details>
-    {(reviewRequired||invalidPolicy)&&<label className="agree">
-     <input type="checkbox" required disabled={invalidPolicy} checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
-     <span>공개할 약관과 위치정보 안내를 검토했고, 신고·기록 보존·국외 처리 관련 사항을 확인했습니다.</span>
+    <details><summary>학생에게 표시되는 사진 처리 안내</summary><p className="small">{ktxConsent}</p></details>
+    {reviewRequired&&<label className="agree">
+     <input type="checkbox" required checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
+     <span>미션 사진 처리 안내와 촬영 가능 여부를 확인했고 사진을 검토할 준비가 되었습니다.</span>
     </label>}
-   </div>:currentPolicy&&<p className="small" role="alert">저장하면 공개 약관이 내려가고 새 KTX 신청과 위치 인증이 중지돼요. 인증을 기다리는 기존 신청이 있는지 먼저 확인하세요.</p>}
+   </div>:wasEnabled&&<p className="small" role="alert">저장하면 새 KTX 신청과 사진 제출이 중지돼요. 아직 사진을 제출하지 못한 신청이 있는지 확인하세요.</p>}
   </section>}
   <details className="box op-publish">
    <summary>행사명 · 홈 화면 단계 · 공지 및 공유 설정{c.urgent?' (긴급 공지 게시 중)':''}</summary>
@@ -141,7 +134,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    </div>
   </details>
   <div className="op-save">
-   <span>{invalidPolicy?'공개 위치정보 이용약관을 1~1,800자로 입력하세요.':reviewRequired&&!reviewed?'위치정보 약관 검토를 확인하세요.':changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
+   <span>{missingKtxContact?'공개 문의처를 입력하세요.':reviewRequired&&!reviewed?'KTX 사진 처리 안내를 검토해 주세요.':changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
    <button type="submit" disabled={blocked} className="btn main">{changes.length?'접수 변경 확인':'설정 저장'}</button>
   </div>
  </form>

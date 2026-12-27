@@ -1,10 +1,20 @@
-.ktx-location.box{display:grid;gap:8px;padding:16px;border:1px solid var(--line)}
-.ktx-location .ktx-head,.ktx-location.ktx-done{display:flex;align-items:center;gap:8px;color:var(--green)}
-.ktx-location svg{flex-shrink:0}
-.ktx-location .ktx-head span{margin-left:auto;font-size:.8125rem;font-weight:700;background:var(--mint);padding:3px 8px;border-radius:8px}
-.ktx-location h3{margin:0;font-size:1rem}
-.ktx-location p{font-size:.875rem;line-height:1.55;margin:0}
-.ktx-location p.small{font-size:.8125rem}
-.ktx-location .agree{margin:0;min-height:40px;align-items:center}
-.ktx-location .btn{width:100%}
-.ktx-location.ktx-done{background:var(--mint)}
+.ktx-checkin.box{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;padding:18px;border:1px solid var(--line)}
+.ktx-checkin .ktx-head,.ktx-checkin.ktx-result{display:flex;align-items:center;gap:8px;color:var(--green)}
+.ktx-checkin .ktx-head span{margin-left:auto;font-size:.8125rem;font-weight:700;background:var(--mint);padding:3px 8px;border-radius:8px}
+.ktx-checkin h3{margin:0;font-size:1rem}
+.ktx-checkin p{font-size:.9rem;line-height:1.55;margin:0}
+.ktx-checkin p.small,.ktx-checkin summary{font-size:.8125rem}
+.ktx-checkin .agree{margin:0;min-height:40px;align-items:center}
+.ktx-checkin .btn{width:100%;padding-inline:10px}
+.ktx-checkin.ktx-result,.ktx-checkin .ktx-task{background:var(--mint)}
+.ktx-checkin .ktx-task{display:grid;gap:6px;padding:14px;border-radius:12px}
+.ktx-checkin .ktx-task .row{font-size:.9rem;color:var(--green);font-variant-numeric:tabular-nums;font-weight:700}
+.ktx-checkin .ktx-task strong{font-size:1.18rem}
+.ktx-checkin .ktx-reason{background:#fff5e7;color:var(--warn);padding:12px;border-radius:10px}
+.ktx-checkin .ktx-soon,.ktx-checkin p.error{color:var(--red)}
+.ktx-checkin summary{color:var(--body);cursor:pointer}
+.ktx-checkin details>*+*{margin-top:8px}
+.ktx-checkin .ktx-help{border-top:1px solid var(--line);padding-top:10px}
+.ktx-checkin .ktx-camera{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.ktx-checkin .ktx-camera :is(video,img){width:100%;max-height:min(47vh,480px);max-height:min(47dvh,480px);object-fit:contain;border-radius:12px;background:var(--ink)}
+.ktx-checkin .ktx-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}

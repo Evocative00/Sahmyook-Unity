@@ -9,7 +9,7 @@ import {ReceiptPhotos} from './ReceiptPhotos'
 import {ApplicationLeave,type ApplicationGuard} from './ApplicationLeave'
 import type {ReceiptPic} from './receipt-files'
 import {ktxEvent} from './ktx'
-import {ktxHold,ktxTimeConflict,ktxWindow} from './ktx-checkin'
+import {ktxHold,ktxPhotoMode,ktxTimeConflict,ktxWindow} from './ktx-checkin'
 import {availableFares,eligibility,fareBasis,fareHistory,formatFare,parseFare,typedFare,type FareDraft,type Fares} from './application-flow'
 import {privacy,showCode,won,type Dashboard} from './data'
 import './application.css'
@@ -27,7 +27,7 @@ function BeforeOpen({data:d}:{data:Dashboard}){
    <div className="fare-prep"><Ticket aria-hidden="true"/><div>
     <strong>지금은 새 신청을 받지 않아요</strong>
     <p>접수 기간에 오는 길과 귀갓길을 한 번에 또는 따로 신청할 수 있어요. 개인정보를 가린 영수증을 준비하세요. 개인·조별 택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받아요.</p>
-    {c.date===ktxEvent&&<p>{c.ktxPolicy?.trim()?'KTX는 영수증과 총회 당일 현장 위치 확인이 필요해요. 신청 전에 위치를 먼저 확인해도 돼요.':'현재 KTX 신청과 현장 위치 인증은 중지되어 있어요.'}</p>}
+    {c.date===ktxEvent&&<p>{c.ktxMode===ktxPhotoMode?'KTX는 영수증과 총회 당일 미션 사진이 필요해요. 신청 전에도 현장 인증을 할 수 있어요.':'현재 KTX 신청과 현장 사진 인증은 중지되어 있어요.'}</p>}
    </div></div>
    <a className="btn soft" href="#guide">신청 기준 보기<ChevronRight/></a>
   </section>
@@ -92,13 +92,12 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
  const inbound=parseFare(fares.inbound),outbound=parseFare(fares.outbound)
  const valid=inbound!==null&&outbound!==null
  const sum=valid?inbound+outbound:0,amount=Math.min(left,sum)
- const ktxEnabled=!group&&!practiceReceipt&&c.date===ktxEvent&&!!c.ktxPolicy?.trim()
+ const ktxEnabled=!group&&!practiceReceipt&&c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
  const report=useReceiptScan(pics,inbound||0,outbound||0,c.date,ktxEnabled)
  const {busy:reading,scan,receipts,suggestion}=report
- // Filing is available independently of the location check. Flag timing
- // conflicts now so the student can correct the ticket before review.
+ // A pending mission can still be reviewed after the submission window closes.
  const railNotice=!ktxEnabled||!report.ktx?'':d.ktxCheckinAt?ktxTimeConflict(report.tickets,d.ktxCheckinAt):
-  d.serverNow>=ktxWindow.end?ktxHold([],null,d.serverNow):''
+  d.ktxMission?.state!=='pending'&&d.serverNow>=ktxWindow.end?ktxHold([],null,d.serverNow):''
  const totals={inbound:inbound||0,outbound:outbound||0}
  const firstDirection=pics[0]?.taxi?.direction??pics[0]?.ktx?.direction
  const direction=!canInbound?'outbound':!canOutbound?'inbound':
@@ -126,7 +125,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
   }
   const label=group?'조별 택시비':inbound&&outbound?'왕복 교통비':inbound?'오는 길 교통비':'귀갓길 교통비'
   const message=railNotice?'신청을 접수했어요. '+railNotice:
-   report.ktx?'신청을 접수했어요. 현장 위치 확인과 영수증 검토가 끝나면 후원 대기로 넘어가요.':
+   report.ktx?'신청을 접수했어요. 현장 미션 사진과 영수증을 승인받으면 후원 대기로 넘어가요.':
    report.manual?'신청을 접수했어요. 운영진이 택시 이용 내역을 직접 확인합니다.':label+' 신청을 접수했습니다.'
   run('apply',{inbound,outbound,settlement:group?bill!.id:'',scan,photos,...(practiceReceipt?{}:{receipts}),configRev:c.rev,expectedUsed:used,consent:true},message,'me')
  }
@@ -210,12 +209,10 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    </div>}
   </div>
   <div className="fare-submit">
-   {ktxEnabled&&report.ktx&&<p className="small">KTX와 함께 제출한 교통비는 한 건으로 심사해요. 현장 인증과 열차 이용 확인 전에는 전액이 보류돼요. 다른 방향은 따로 신청할 수 있어요.</p>}
+   {ktxEnabled&&report.ktx&&<p className="small">KTX와 함께 제출한 교통비는 한 건으로 심사해요. 미션 사진과 열차 이용 확인 전에는 전액이 보류돼요. 다른 방향은 따로 신청할 수 있어요.</p>}
    {railNotice&&<p className="error" role="alert">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
    {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>
-    :<><details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p>
-     {ktxEnabled&&report.ktx&&<><strong>KTX 위치정보 이용약관</strong><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{c.ktxPolicy}</p></>}
-    </details>
+    :<><details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
     <Agree key={c.rev+'-'+used+'-'+photoRev}>{report.taxi&&<><b>개인정보를 가린 카카오 T ‘택시 이용 상세’를 첨부했고 운영진의 사진 검토에 동의합니다.</b><br/></>}개인정보 처리와 계정에 신청 내역을 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree></>}
    {consentError&&<p className="error fare-consent-error" role="alert">제출하려면 필수 항목에 동의해 주세요.</p>}
    <button type="submit" disabled={processing||reading||report.ktx&&!ktxEnabled} className="btn main">

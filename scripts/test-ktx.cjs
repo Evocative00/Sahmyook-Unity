@@ -4,6 +4,8 @@ const { createHash, randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Miniflare, Response } = require('miniflare')
+// Use Miniflare's image dependency for synthetic, metadata-free test captures.
+const sharp = require('node:module').createRequire(require.resolve('miniflare'))('sharp')
 const root = path.resolve(__dirname, '..')
 const dist = path.join(root, 'dist/server')
 const cfg = require(path.join(dist, 'wrangler.json'))
@@ -16,10 +18,16 @@ let now = at, external = 0
 const clock = {
   type: 'ESModule', path: path.join(dist, 'local-ktx-clock.js'),
   contents: `import worker from './index.js'
+    import { withEnv } from 'cloudflare:workers'
     let clock
     Date.now = () => clock
     export default { fetch(req, env, ctx) {
       clock = Number(req.headers.get('x-local-clock'))
+      if (req.headers.has('x-local-d1')) {
+        const local = { ...env, FREE_PROOFS: '1' }
+        delete local.BUCKET
+        return withEnv(local, () => worker.fetch(req, local, ctx))
+      }
       return worker.fetch(req, env, ctx)
     } }`,
 }
@@ -35,6 +43,22 @@ const actors = {
   owner: { 'x-ride-console': '1', 'oai-authenticated-user-id': 'operator', 'oai-authenticated-user-email': 'operator@example.test' },
   donor: { 'x-ride-receipt': key },
 }
+const dataUrl = bytes => 'data:image/jpeg;base64,' + bytes.toString('base64')
+const makePhoto = () => sharp(randomBytes(640 * 480 * 3), { raw: { width: 640, height: 480, channels: 3 } })
+  .jpeg({ quality: 85, progressive: false }).toBuffer()
+const tag = Buffer.from('Exif\0\0private-test-marker')
+const tagged = bytes => Buffer.concat([
+  bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tag.length + 2]), tag, bytes.subarray(2),
+])
+
+async function checkPhoto(row, original) {
+  const stored = await inspect('owner', row)
+  assert(!stored.includes(tag))
+  // Storage can strip other optional JPEG segments such as JFIF too.
+  const pixels = jpeg => sharp(jpeg).raw().toBuffer()
+  assert((await pixels(stored)).equals(await pixels(original)))
+}
+
 async function api(actor, action, fields = {}, status = 200) {
   const res = await mf.dispatchFetch('http://ktx.test/api', {
     headers: { ...actors[actor], 'content-type': 'application/json', 'x-ride': '1', 'x-local-clock': String(now) },
@@ -43,6 +67,18 @@ async function api(actor, action, fields = {}, status = 200) {
   const body = await res.json()
   assert.equal(res.status, status, [actor, action || 'GET', res.status, body.error].join(' '))
   return body
+}
+
+async function inspect(actor, { id, rev }, status = 200) {
+  const res = await mf.dispatchFetch('http://ktx.test/api?mission=' + encodeURIComponent(id) + '&rev=' + rev, {
+    headers: { ...actors[actor], 'x-local-clock': String(now) },
+  })
+  assert.equal(res.status, status, 'mission photo access for ' + actor)
+  assert.match(res.headers.get('cache-control'), /no-store/)
+  const data = Buffer.from(await res.arrayBuffer())
+  if (status === 200) assert.equal(res.headers.get('content-type'), 'image/jpeg')
+  else assert(!res.headers.get('content-type').includes('image/'))
+  return data
 }
 
 async function test() {
@@ -55,7 +91,7 @@ async function test() {
   }
   await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
-  for (const name of ['before', 'after', 'general', 'unverified']) {
+  for (const name of ['before', 'after', 'retry', 'general', 'unverified']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
@@ -66,16 +102,25 @@ async function test() {
       .bind(hex(12), student, 'number:' + name, now).run()
   }
   let config = (await api('owner')).config
-  const policy = '모의 행사 안내 · 실제 위치를 수집하지 않는 격리 시험'
-  async function save(accepting, ktxPolicy = policy) {
+  const policy = 'photo-v1'
+  async function save(accepting, ktxMode = policy) {
     await api('owner', 'save', { name: '모의 총회', date: day, place: '대강당', contact: '모의 문의처',
-      cap: 100000, accepting, funding: 0, stage: 'event', rev: config.rev, ktxPolicy, ktxReviewed: true })
+      cap: 100000, accepting, funding: 0, stage: 'event', rev: config.rev, ktxMode, ktxReviewed: true })
     config = (await api()).config
     assert.deepEqual([config.accepting, config.funding], [accepting, 0])
   }
-  const checkin = (actor, patch = {}, status = 200) => api(actor, 'ktxCheckin', { consent: true, configRev: config.rev,
-    position: { latitude: 37.643927, longitude: 127.105538, accuracy: 15, measuredAt: now, ...patch } }, status)
-  const count = () => db.prepare('SELECT COUNT(*) n FROM ktx_checkins').first('n')
+  const count = () => db.prepare('SELECT COUNT(*) n FROM ktx_missions').first('n')
+  const stored = id => db.prepare('SELECT image FROM ktx_missions WHERE id=?').bind(id).first('image')
+  const missionFiles = async () => (await bucket.list({ prefix: 'mission/' })).objects.length
+  const issue = async (actor, status = 200, patch = {}) => (await api(actor, 'ktxIssue', {
+    configRev: config.rev, consent: true, ...patch,
+  }, status)).mission
+  const submit = (actor, { id, rev }, photo, hash, status = 200, patch = {}) => api(actor, 'ktxSubmit', {
+    id, rev, configRev: config.rev, consent: true, photo: dataUrl(photo), hash, ...patch,
+  }, status)
+  const queued = async id => (await api('owner')).ktxQueue?.find(m => m.id === id)
+  const review = ({ id, rev, similar }, status = 200, patch = {}) =>
+    api('owner', 'ktxReview', { id, rev, approved: true, confirmed: true, similar, ...patch }, status)
   const inbound = { kind: 'ktx', direction: 'inbound', station: '서울', date: '2026-12-27', time: '22:15', amount: 35000 }
   const outbound = { ...inbound, direction: 'outbound', station: '용산', date: '2026-12-29', time: '08:20' }
   const apply = (actor, receipt, status = 200) => api(actor, 'apply', {
@@ -86,30 +131,78 @@ async function test() {
   const row = async id => (await api('owner')).queue.find(r => r.id === id)
   const approve = (id, patch, status) => api('owner', 'approve', { id, rev: 1, riskConfirmed: true, ...patch }, status)
 
-  // A disabled policy blocks both location collection and KTX intake, even on the event day.
+  // The feature switch is independent of the ordinary transport and donor gates.
   await save(1, '')
-  assert.equal(config.ktxPolicy, '')
-  await checkin('before', {}, 409)
+  assert.equal(config.ktxMode, '')
+  await issue('before', 409)
   await apply('before', inbound, 409)
-  await api('owner', 'save', { ...config, ktxPolicy: policy, ktxReviewed: false }, 400)
+  await api('owner', 'save', { ...config, ktxMode: policy, ktxReviewed: false }, 400)
+  await api('owner', 'save', { ...config, ktxMode: 'legacy', ktxReviewed: true }, 400)
   assert.equal(await count(), 0)
-  // Check-in can precede applications even when both admission and funding are closed.
+  // Check-in can precede an application. Neither intake nor funding is required.
   await save(0)
-  await api('before','ktxCheckin',{consent:true,configRev:config.rev-1},409)
+  await api('before', 'ktxCheckin', { consent: true, configRev: config.rev, position: {} }, 400)
+  await issue('before', 409, { configRev: config.rev - 1 })
   assert.equal((await api()).serverNow, at)
   await apply('before', inbound, 409)
-  await checkin('donor', {}, 403)
-  await checkin('unverified', {}, 403)
-  await api('before', 'ktxCheckin', { consent: false }, 400)
-  await checkin('before', { longitude: 127.1088311 }, 400)
-  await checkin('before', { accuracy: 101 }, 400)
-  await checkin('before', { measuredAt: at - 61000 }, 400)
+  await issue('donor', 403)
+  await issue('unverified', 403)
+  await issue('before', 400, { consent: false })
+  now = Date.parse(day + 'T14:29:59+09:00')
+  await issue('before', 400)
   assert.equal(await count(), 0)
-  const retries = await Promise.all([checkin('before'), checkin('before')])
-  assert.deepEqual(retries, [{ ok: true, at }, { ok: true, at }])
+  now = at - 30000
+  const [mission, concurrent] = await Promise.all([issue('before'), issue('before')])
+  assert.deepEqual(mission, concurrent)
+  assert.equal(await count(), 1)
+  assert.equal(mission.state, 'issued')
+  assert.equal(mission.attempts, 1)
+  assert.equal(mission.issued, now)
+  assert.equal(mission.expires, now + 300000)
+  assert(Number.isInteger(mission.gesture) && mission.gesture >= 0 && mission.gesture < 5)
+  assert.equal(await queued(mission.id), undefined)
+  const [photo, different] = await Promise.all([makePhoto(), makePhoto()])
+  const hash = '123456789abcdef0', similarHash = '123456789abcdeef' // five differing bits
+  await submit('before', mission, photo, hash, 400, { consent: false })
+  await submit('before', mission, photo, hash, 409, { configRev: config.rev - 1 })
+  await submit('before', mission, photo, 'invalid', 400)
+  await submit('before', mission, Buffer.from('not a jpeg'), hash, 400)
+  await submit('before', mission, photo, hash, 409, { rev: mission.rev + 1 })
+  await submit('after', mission, photo, hash, 409)
+  assert.equal(await missionFiles(), 0)
+  now = at
+  await submit('before', mission, tagged(photo), hash)
+  await submit('before', mission, different, similarHash, 409)
+  await issue('before', 409)
+  assert.equal(await missionFiles(), 1)
+  const pending = await queued(mission.id)
+  assert.equal(pending.gesture, mission.gesture)
+  assert.equal(pending.submitted, at)
+  assert.equal(pending.similar, 0)
+  const self = await api('before')
+  assert.equal(self.ktxMission.state, 'pending')
+  assert.equal(self.ktxCheckinAt, undefined)
+  assert.equal(self.ktxQueue, undefined)
+  assert.doesNotMatch(JSON.stringify([pending, self.ktxMission]), /"image"|"digest"|"hash"|"student"|"photo"/)
+  assert.equal((await api('after')).ktxMission, undefined)
+  assert.equal((await api('after')).ktxQueue, undefined)
+  for (const actor of ['before', 'after', 'donor', undefined]) await inspect(actor, pending, 403)
+  await inspect('owner', mission, 404)
+  await checkPhoto(pending, photo)
+  await api('before', 'ktxReview', { id: pending.id, rev: pending.rev, approved: true, confirmed: true, similar: 0 }, 403)
+  await review(pending, 409, { confirmed: false })
+  assert.equal((await api('before')).ktxCheckinAt, undefined)
+
+  // Preserve the submission instant for ticket comparisons even if review is delayed.
   now += 60000
-  assert.equal((await checkin('before')).at, at)
-  assert.deepEqual(await db.prepare('SELECT * FROM ktx_checkins').first(), { event: day, student: 'student:before', at })
+  await review(pending)
+  await review(pending, 409)
+  await issue('before', 409)
+  assert.equal(await queued(mission.id), undefined)
+  assert.equal(await stored(mission.id), null)
+  assert.equal(await missionFiles(), 0)
+  await inspect('owner', pending, 404)
+  assert.equal((await api('before')).ktxCheckinAt, at)
   assert.equal((await api('after')).ktxCheckinAt, undefined)
   assert.deepEqual((await api()).config, config)
 
@@ -132,32 +225,90 @@ async function test() {
 
   const second = (await apply('after', { ...inbound, date: day, time: '13:20' })).id
   assert.equal((await row(second)).ktx.at, null)
-  assert.match((await approve(second, { ktxAt: now }, 409)).error, /현장 인증/)
+  assert.match((await approve(second, { ktxAt: now }, 409)).error, /현장|미션/)
   assert.equal((await api('after')).mine[0].ktx.at, null)
-  assert.equal((await checkin('after')).at, now)
-  assert.deepEqual((await api('after')).mine[0].ktx, { at: now, hold: '' })
-  await approve(second, { ktxAt: now })
+  const after = await issue('after')
+  // Changing metadata and the submitted perceptual hash cannot bypass duplicate detection.
+  await submit('after', after, photo, similarHash, 409)
+  assert.equal(await missionFiles(), 0)
+  assert.equal((await api('after')).ktxMission.state, 'issued')
+  await submit('after', after, different, similarHash)
+  const afterAt = now
+  const flagged = await queued(after.id)
+  assert.equal(flagged.similar, 1)
+  await review(flagged, 409, { similar: 0 })
+  await approve(second, { ktxAt: now }, 409)
+  assert.equal((await api('after')).mine[0].ktx.at, null)
+  now += 60000
+  await review(flagged)
+  assert.equal(await missionFiles(), 0)
+  assert.deepEqual((await api('after')).mine[0].ktx, { at: afterAt, hold: '' })
+  await approve(second, { ktxAt: afterAt })
   const early = (await apply('after', { ...outbound, date: day, time: '14:03' })).id
-  assert.match((await approve(early, { ktxAt: now }, 409)).error, /출발 시각/)
+  assert.match((await approve(early, { ktxAt: afterAt }, 409)).error, /출발 시각/)
   const general = (await apply('general', { kind: 'other' })).id
   assert.match((await approve(general, {}, 409)).error, /일반 교통/)
   await approve(general, { generalConfirmed: true })
   assert.equal(await count(), 2)
 
-  // Simulate an existing donor's view without opening matching, even in this test.
+  // Expiry and rejection permit a new challenge, but a page refresh does not reset the cap.
+  const expired = await issue('retry')
+  const retake = await makePhoto()
+  now = expired.expires
+  await submit('retry', expired, retake, hash, 409)
+  const fresh = await issue('retry')
+  assert.equal(fresh.attempts, 2)
+  await submit('retry', expired, retake, hash, 409)
+  await save(0, '')
+  await submit('retry', fresh, retake, hash, 409)
   await save(0)
+  assert.equal(await missionFiles(), 0)
+  const d1Chunks = () => db.prepare("SELECT COUNT(*) n FROM proof_chunks WHERE path LIKE 'd1/mission/%'").first('n')
+  actors.retry['x-local-d1'] = '1'
+  await submit('retry', fresh, retake, 'f0f0f0f0f0f0f0f0')
+  const reshoot = await queued(fresh.id)
+  assert.equal(reshoot.similar, 0)
+  assert.match(await stored(fresh.id), /^d1\/mission\//)
+  assert(await d1Chunks() > 0)
+  await checkPhoto(reshoot, retake)
+  const reject = { id: reshoot.id, rev: reshoot.rev, approved: false }
+  await api('owner', 'ktxReview', { ...reject, note: '' }, 400)
+  await api('owner', 'ktxReview', { ...reject, note: '가'.repeat(101) }, 400)
+  const note = '손동작과 총회 배경을 함께 보여 주세요.'
+  await api('owner', 'ktxReview', { ...reject, note })
+  assert.equal(await d1Chunks(), 0)
+  assert.equal(await stored(fresh.id), null)
+  await inspect('owner', reshoot, 404)
+  const rejected = await api('retry')
+  assert.equal(rejected.ktxMission.state, 'rejected')
+  assert.equal(rejected.ktxMission.note, note)
+  assert.equal(rejected.ktxCheckinAt, undefined)
+  const last = await issue('retry')
+  assert.equal(last.attempts, 3)
+  assert.deepEqual(await issue('retry'), last)
+  now = last.expires
+  await issue('retry', 409)
+  assert.equal(await count(), 3)
+
+  // Simulate an existing donor's view without opening matching, even in this test.
   await api('donor', 'match', { consent: true, max: 50000, sender: '테스트' }, 400)
   await db.prepare("INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev,expiresAt) VALUES('P11223344556',?,?,35000,'offered',?,?,1,?)")
     .bind(first, 'guest:' + digest('ride:v1:' + key), now, now, now + 1800000).run()
   const donor = await api('donor')
   assert.equal(donor.giving[0].parent, first)
   for (const view of [donor, await api()]) {
-    const { ktxPolicy, ...publicConfig } = view.config
-    assert.equal(ktxPolicy, policy)
-    assert.doesNotMatch(JSON.stringify({ ...view, config: publicConfig }), /"ktx|"receipts"|"station"|"latitude"|"longitude"|"accuracy"/)
+    const { ktxMode, ...publicConfig } = view.config
+    assert.equal(ktxMode, policy)
+    assert.doesNotMatch(JSON.stringify({ ...view, config: publicConfig }), /"ktx|"receipts"|"station"|"gesture"|mission\//)
   }
+  // A late challenge cannot extend the event. Submitting on time allows review after the event.
+  now = Date.parse(day + 'T19:59:45+09:00')
+  const closing = await issue('general')
+  assert.equal(closing.expires, Date.parse(day + 'T20:00:00+09:00'))
+  await submit('general', closing, await makePhoto(), '3333333333333333')
+  const finalReview = await queued(closing.id)
   now = Date.parse('2026-12-29T08:21:00+09:00')
-  await checkin('general', {}, 400)
+  await issue('retry', 400)
   assert.equal((await row(back)).ktx.hold, '')
   await approve(back, { ktxAt: at })
   assert.equal((await row(back)).state, 'ready')
@@ -166,12 +317,17 @@ async function test() {
   }
   assert.equal((await bucket.list({ prefix: 'proof/' })).objects.length, 0)
   await api('owner', 'mailToggle', { open: false, rev: 1 })
+  await api('owner', 'archive', { confirm: '마감 후 삭제' }, 400)
+  assert.equal(await missionFiles(), 1)
+  await review(finalReview)
+  assert.equal((await api('general')).ktxCheckinAt, finalReview.submitted)
+  assert.equal(await missionFiles(), 0)
   await api('owner', 'archive', { confirm: '마감 후 삭제' })
   assert.equal(await count(), 0)
   assert.equal(await db.prepare('SELECT COUNT(*) n FROM requests WHERE scan IS NOT NULL').first('n'), 0)
   assert.deepEqual((await api()).config, config)
   assert.equal(external, 0)
-  console.log('KTX 통과 · 신청 전후 현장 인증, 동시 요청, 왕복 승인, 후원자 정보 분리, 마감 삭제')
+  console.log('KTX 통과 · 신청 전후 사진 미션, 중복·유사 사진, 재발급 제한, 검토, 왕복 승인, 접근 제한, R2·D1 정리')
 }
 
 test().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => mf.dispose())
