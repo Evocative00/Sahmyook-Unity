@@ -8,6 +8,29 @@ export function phase(t:TripSlot,now:number){
 }
 
 export type RoomChoice={trip:string}&({mode:'create'}|{mode:'join';team:number})
+export const bookingLead=10*60_000
+const seoulDate=(at:number)=>new Date(at+9*3600_000).toISOString().slice(0,10)
+export const hhmm=(at:number)=>new Date(at+9*3600_000).toISOString().slice(11,16)
+export const studentTime=(t:TripSlot)=>t.id.length===25&&t.id[12]==='_'
+export function flexible(t:TripSlot){
+ return t.selfService&&(t.id.length===12||studentTime(t))&&!!t.opensAt&&
+  t.closesAt===t.departure-bookingLead&&seoulDate(t.opensAt)===seoulDate(t.departure)
+}
+
+// A station can have several published times. Only use open departures with
+// the same route, opening time and Korean date as the student's selection.
+export function timeChoices(slots:TripSlot[],base:TripSlot,now:number,value:string){
+ const day=seoulDate(base.departure)
+ const matches=slots.filter(s=>s.direction===base.direction&&s.destination===base.destination&&
+  s.opensAt===base.opensAt&&flexible(s)&&seoulDate(s.departure)===day&&phase(s,now)==='모집 중')
+ const presets=matches.filter(s=>!studentTime(s)).sort((a,b)=>a.departure-b.departure)
+ const earliest=(Math.floor((now+bookingLead)/60000)+1)*60000
+ const latest=presets.at(-1)?.departure
+ const departure=/^([01]\d|2[0-3]):[0-5]\d$/.test(value)?Date.parse(day+'T'+value+':00+09:00'):NaN
+ const existing=matches.find(s=>s.departure===departure)
+ const source=departure>=earliest?presets.find(s=>existing?s.id===existing.id.slice(0,12):s.departure>=departure):undefined
+ return {presets,earliest,latest,departure,existing,source}
+}
 const roomRank=(room?:TaxiRoom)=>room?(room.size===1?0:4-room.size):4
 
 // A suggestion is display-only. Keep the API snapshot intact and never default

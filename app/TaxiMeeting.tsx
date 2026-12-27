@@ -7,6 +7,7 @@ import {showCode,type Dashboard,type MyTrip,type TaxiSettlement,type TaxiSignal}
 import {TaxiBadge,Portrait} from './TaxiBadge'
 import {taxiStatus} from './taxi-status'
 import {phase,routeName,when} from './taxi-time'
+import {ktxWindow} from './ktx-checkin'
 
 type Props={trip:MyTrip;data:Dashboard;run:Run;now:number}
 const signals:Record<TaxiSignal,string>={ready:'꼭 갈게요',walking:'가는 중이에요',here:'도착했어요',late:'조금 늦어요',looking:'못 찾겠어요',calling:'호출 맡을게요',cancel:'참여가 어려워요'}
@@ -14,10 +15,10 @@ const reasons={unsafe:'안전 문제',missing:'일행 미도착',other:'그 밖�
 const refFor=(t:MyTrip)=>({trip:t.id,stamp:t.stamp})
 
 export function LastTrain({departure}:{departure?:number}){
- const early=departure===Date.parse('2026-12-28T22:00:00+09:00')
+ const early=departure!==undefined&&departure>=ktxWindow.start&&departure<ktxWindow.end
  return <aside className="trip-last-train">
   <strong><TrainFront size={18} aria-hidden="true"/>귀가 전 막차를 확인해 주세요</strong>
-  <p>{early?'22시 회차는 총회가 끝나기 전에 출발해요.':'총회가 끝난 뒤 출발하면 일부 노선은 막차를 놓칠 수 있어요.'} 택시 대기 시간과 역까지 가는 시간을 감안해 목적지까지의 마지막 환승 시각을 확인하세요.</p>
+  <p>{early?'선택한 시각은 총회가 끝나기 전이에요.':'총회가 끝난 뒤 출발하면 일부 노선은 막차를 놓칠 수 있어요.'} 택시 대기 시간과 역까지 가는 시간을 감안해 목적지까지의 마지막 환승 시각을 확인하세요.</p>
  </aside>
 }
 
@@ -139,7 +140,10 @@ export function Meeting({trip:t,data,run,now}:Props){
  return <section className="box stack ticket taxi-meeting" tabIndex={-1}>
   <div className="row"><h2>내 택시 동행</h2><span className="tag" role="status">{mins>0?'출발 '+timeLeft+' 전':mins===0?'출발 시간':'출발 '+(-mins)+'분 경과'}</span></div>
   <TaxiBadge trip={t}/>
-  {!all||!t.hasLeader?<div className="tx-next" role="status">
+  {t.size===1&&t.state==='paused'?<div className="tx-next" role="status">
+   <b>이 시간에는 새 일행을 받지 않아요.</b>
+   <p>다른 방을 찾으려면 동행에서 나와 주세요.</p>
+  </div>:!all||!t.hasLeader?<div className="tx-next" role="status">
    <b>{!active?'출발 15분 전에 이 화면을 다시 열어 주세요.':!t.arrived&&mins<=5&&mins>0?'곧 출발해요. 모일 곳에서 일행을 찾아 주세요.':status.title}</b>
    <p>{!active?(ready?'참여를 확인했어요. ':'')+'출발 5분 전까지 모여 주세요.':status.help}</p>
   </div>:null}

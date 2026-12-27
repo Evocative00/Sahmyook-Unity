@@ -1,0 +1,210 @@
+// Exercise the compiled Worker with a fixed Seoul clock and disposable D1.
+// Use a future year because SQLite's unixepoch() still uses the real clock.
+const assert = require('node:assert/strict')
+const { createHash, randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { Miniflare, Response } = require('miniflare')
+const root = path.resolve(__dirname, '..')
+const dist = path.join(root, 'dist/server')
+const cfg = require(path.join(dist, 'wrangler.json'))
+const files = fs.readdirSync(dist, { recursive: true }).filter(f => f.endsWith('.js'))
+const day = '2090-12-28'
+const wall = time => day + 'T' + time
+const at = time => Date.parse(wall(time) + ':00+09:00')
+const hex = () => randomBytes(32).toString('hex')
+let now = at('08:00'), external = 0
+const clock = {
+  type: 'ESModule', path: path.join(dist, 'local-taxi-clock.js'),
+  contents: `import worker from './index.js'
+    let time
+    Date.now = () => time
+    export default { fetch(req, env, ctx) {
+      time = Number(req.headers.get('x-local-clock'))
+      return worker.fetch(req, env, ctx)
+    } }`,
+}
+const mf = new Miniflare({
+  cf: false, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
+  modulesRoot: dist, modules: [clock, ...files.map(file => ({ type: 'ESModule', path: path.join(dist, file) }))],
+  d1Databases: ['DB'], r2Buckets: ['BUCKET'], d1Persist: false, r2Persist: false,
+  bindings: { TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'operator@example.test', MAIL_KEY: hex(), PAYMENT_KEY: hex() },
+  outboundService: () => { external++; return new Response('External traffic disabled', { status: 503 }) },
+})
+const headers = {
+  owner: { 'x-ride-console': '1', 'oai-authenticated-user-id': 'operator', 'oai-authenticated-user-email': 'operator@example.test' },
+}
+async function api(actor, action, data = {}, status = 200) {
+  const res = await mf.dispatchFetch('http://taxi.test/api', {
+    headers: { ...headers[actor], 'content-type': 'application/json', 'x-ride': '1', 'x-local-clock': String(now) },
+    ...(action ? { method: 'POST', body: JSON.stringify({ ...data, action }) } : {}),
+  })
+  const body = await res.json()
+  if (Array.isArray(status)) {
+    assert(status.includes(res.status), actor + ' ' + action + ' ' + res.status + ' ' + body.error)
+    return res.status
+  }
+  assert.equal(res.status, status, [actor, action || 'GET', data.trip, data.departure, res.status, body.error].join(' '))
+  return body
+}
+
+async function test() {
+  const db = await mf.getD1Database('DB')
+  const folder = path.join(root, 'drizzle')
+  for (const file of fs.readdirSync(folder).filter(f => f.endsWith('.sql')).sort()) {
+    const ddl = fs.readFileSync(path.join(folder, file), 'utf8').split('--> statement-breakpoint')
+    await db.batch(ddl.map(q => q.trim()).filter(Boolean).map(q => db.prepare(q)))
+  }
+  for (const name of ['a', 'b', 'c', 'd', 'unverified']) {
+    const student = 'student:' + name, token = hex()
+    const digest = createHash('sha256').update('student-session:' + token).digest('base64')
+    headers[name] = { 'x-ride-session': token }
+    await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
+      .bind(student, name + '@example.test', 'mail:' + name, name).run()
+    await db.prepare('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)')
+      .bind(digest, student, now + 86400000).run()
+    if (name !== 'unverified') await db.prepare("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) VALUES(?,?,?,'approved',NULL,'','suwings-auto',?)")
+      .bind(hex(), student, 'number:' + name, now).run()
+  }
+
+  const taxi = async actor => (await api(actor)).taxi
+  const slot = async (actor, id) => (await taxi(actor)).slots.find(t => t.id === id)
+  const ticket = async (actor, direction = 'inbound') => (await taxi(actor)).currents.find(t => t.direction === direction)
+  const count = () => db.prepare('SELECT COUNT(*) n FROM trips').first('n')
+  const state = (trip, previous, state) => api('owner', 'taxiState', { trip, previous, state, checked: true })
+  const create = (trip, departure) => ({ trip, mode: 'create', departure, consent: true, sharing: true })
+  const join = ({ id, team }) => ({ trip: id, mode: 'join', team, consent: true, sharing: true })
+  const enter = (actor, data, status) => api(actor, 'taxiJoin', data, status)
+
+  await api('owner', 'save', { name: '모의 총회', date: day, place: '대강당', contact: '모의 문의처',
+    cap: 100000, accepting: 0, funding: 0, stage: 'event', rev: 0 })
+  const source = { direction: 'inbound', destination: '동행역', meeting: '안쪽 집결 표지', region: '동부',
+    opensAt: wall('08:30'), closesAt: wall('12:50'), departure: wall('13:00') }
+  const trips = [
+    source,
+    { ...source, direction: 'outbound', meeting: '학교 집결 표지', closesAt: wall('21:50'), departure: wall('22:00') },
+    { ...source, closesAt: wall('12:35'), departure: wall('12:45') },
+    { ...source, destination: '상시역', opensAt: null },
+    { ...source, destination: '별도마감역', closesAt: wall('12:40') },
+    { ...source, destination: '전날역', opensAt: '2090-12-27T23:00' },
+    { ...source, destination: '기존역' },
+  ]
+  await api('owner', 'taxiBatch', { trips, checked: true })
+  const slots = (await taxi('owner')).slots
+  assert.equal(slots.length, trips.length)
+  const school = slots.find(t => t.direction === 'inbound' && t.destination === source.destination && t.departure === at('13:00'))
+  const home = slots.find(t => t.direction === 'outbound')
+  const wanted = at('08:41')
+  const choice = create(school.id, wanted)
+  await db.prepare("UPDATE trips SET selfService=0 WHERE destination='기존역'").run()
+  for (const row of slots) await state(row.id, 'paused', 'open')
+  now = at('08:30') - 1
+  await enter('a', choice, 409)
+  now++
+  assert.equal((await api('owner')).serverNow, at('08:30'))
+  await enter('unverified', choice, 403)
+  await enter('a', { ...choice, consent: false }, 400)
+  await enter('a', { ...choice, sharing: false }, 409)
+  for (const value of [String(wanted), null, wanted + 1, wanted + 30000]) {
+    await enter('a', create(school.id, value), 400)
+  }
+  // Too soon, already scheduled at the same station, or later than the source.
+  for (const time of ['08:29', '08:40', '12:45', '13:01']) await enter('a', create(school.id, at(time)), 409)
+  for (const row of slots.filter(t => t.destination !== source.destination)) await enter('a', create(row.id, wanted), 409)
+  assert.equal(await count(), trips.length)
+  assert.equal(await ticket('a'), undefined)
+
+  // The chosen time is on the same Korean day even though it falls on the previous UTC date.
+  await Promise.all(['a', 'b'].map(actor => enter(actor, choice)))
+  const first = await ticket('a'), second = await ticket('b')
+  assert.equal(await count(), trips.length + 1)
+  assert.match(first.id, new RegExp('^' + school.id + '_[a-zA-Z0-9]{12}$'))
+  assert.equal(second.id, first.id)
+  assert.notEqual(second.team, first.team)
+  assert(first.selfService && first.sign)
+  assert.equal(first.departure, wanted)
+  assert.equal(first.closesAt, at('08:31'))
+  for (const field of ['direction', 'destination', 'meeting', 'region']) assert.equal(first[field], source[field])
+  const publicSlot = await slot('c', first.id)
+  assert.deepEqual(publicSlot.rooms, [first.team, second.team].sort((a, b) => a - b).map(team => ({ team, size: 1 })))
+  for (const actor of ['guest', 'unverified', 'c']) {
+    const view = await slot(actor, first.id)
+    assert(view && !view.meeting && !view.sign && !view.roster)
+    if (actor !== 'c') assert.equal(view.rooms, undefined)
+    assert.doesNotMatch(JSON.stringify(view), /student:|@example|mail:|phone|stamp|account|pin|신청|집결 표지/i)
+  }
+  await enter('c', { ...join(first), departure: wanted }, 400)
+  await enter('c', create(first.id, at('08:42')), 409)
+  await enter('a', create(school.id, at('11:17')), 409)
+  assert.equal(await count(), trips.length + 1)
+  const move = { trip: first.id, stamp: second.stamp, team: first.team, consent: true }
+  assert.equal((await ticket('b')).waitingTeam, first.team)
+  await state(school.id, 'open', 'paused')
+  assert.equal((await ticket('b')).state, 'paused')
+  assert.equal((await ticket('b')).waitingTeam, undefined)
+  await api('b', 'taxiMove', move, 409)
+  await state(school.id, 'paused', 'open')
+  await enter('c', join(first))
+  const peer = await ticket('c')
+  assert.equal(peer.meeting, first.meeting)
+  assert.equal(peer.team, first.team)
+  assert.equal(peer.roster.length, 2)
+  assert.doesNotMatch(JSON.stringify(peer.roster), /student|@example|phone|stamp|code|account|pin/i)
+  assert.equal((await ticket('b')).size, 1)
+  await state(school.id, 'open', 'paused')
+  assert.equal(await slot('d', first.id), undefined)
+  await enter('d', join(first), 409)
+  await enter('d', create(school.id, at('10:00')), 409)
+  assert.equal((await ticket('a')).id, first.id)
+  await state(school.id, 'paused', 'open')
+  now = at('08:31')
+  await enter('d', join(first), 409)
+  await enter('d', choice, 409)
+  assert.equal(await count(), trips.length + 1)
+
+  // Two simultaneous choices by a single account can only create one trip.
+  const race = await Promise.all(['18:03', '18:04'].map(t => enter('a', create(home.id, at(t)), [200, 409])))
+  assert.deepEqual(race.sort(), [200, 409])
+  assert.equal(await count(), trips.length + 2)
+  assert.equal((await ticket('a')).id, first.id)
+  const returning = await ticket('a', 'outbound')
+  assert([at('18:03'), at('18:04')].includes(returning.departure))
+  assert.equal((await slot('d', returning.id)).rooms.length, 1)
+  await enter('d', create(returning.id, at('11:30')), 409)
+  await state(home.id, 'open', 'ended')
+  assert.equal(await slot('d', returning.id), undefined)
+  await enter('d', join(returning), 409)
+  assert.equal((await ticket('a', 'outbound')).id, returning.id)
+
+  // Selecting the exact preset departure must reuse its existing trip.
+  await enter('d', create(school.id, school.departure))
+  assert.equal((await ticket('d')).id, school.id)
+  assert.equal(await count(), trips.length + 2)
+  // Empty departures stay hidden. Reusing the same minute must not revive a stale room.
+  await api('d', 'taxiLeave', { trip: school.id, stamp: (await ticket('d')).stamp })
+  const extra = create(school.id, at('12:17'))
+  await enter('d', extra)
+  const old = await ticket('d')
+  await api('d', 'taxiLeave', { trip: old.id, stamp: old.stamp })
+  assert.equal(await slot('d', old.id), undefined)
+  await enter('d', extra)
+  const fresh = await ticket('d')
+  assert.equal(fresh.id, old.id)
+  assert(fresh.team > old.team)
+  await state(old.id, 'open', 'ended')
+  await enter('d', extra, 409)
+  assert.equal(await count(), trips.length + 3)
+  await enter('d', create(school.id, at('12:18')))
+  const empty = await ticket('d')
+  await api('d', 'taxiLeave', { trip: empty.id, stamp: empty.stamp })
+  await state(school.id, 'open', 'ended')
+  assert.equal(await slot('owner', empty.id), undefined)
+  assert.equal((await ticket('b')).state, 'paused')
+  assert.equal((await ticket('a')).id, first.id)
+  for (const row of (await taxi('owner')).slots) await state(row.id, row.state, 'ended')
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM members WHERE trip IS NOT NULL').first('n'), 0)
+  assert.equal(external, 0)
+  console.log('학생 출발 시각 선택 통과 · 한국 날짜·모집 경계, 동시 개설, 방향별 중복 차단, 개인정보, 원본 중지·종료')
+}
+
+test().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => mf.dispose())

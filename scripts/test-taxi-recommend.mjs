@@ -1,11 +1,33 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {availableChoice,phase,rankDepartures} from '../app/taxi-rooms.ts'
+import {availableChoice,phase,rankDepartures,flexible,hhmm,timeChoices} from '../app/taxi-rooms.ts'
 import {changeDirection,ms as kst,nextDraft,recommended} from '../app/taxi-schedule.ts'
 
 const when=3000
 const trip=(id,departure,sizes,other={})=>({id,destination:'태릉입구역',direction:'inbound',state:'open',departure,
  rooms:sizes.map((size,i)=>({size,team:i+1})),...other})
+
+test('방을 만들 때 한국 시간으로 같은 역과 방향의 열린 일정 안에서만 분 단위로 고른다',()=>{
+ const at=t=>kst('2026-12-28T'+t)
+ const slot=(id,end,extra={})=>trip(id,at(end),[],{direction:'outbound',opensAt:at('18:00'),selfService:true,closesAt:at(end)-600000,...extra})
+ const early=slot('ABCDEF123456','22:00'),late=slot('123456ABCDEF','23:15')
+ const occupied=slot(late.id+'_111111111111','22:32',{rooms:[{team:1,size:2}]})
+ const all=[late,occupied,early,slot('123456123456','23:30',{direction:'inbound'}),
+  slot('000000000000','23:59',{destination:'석계역'}),slot('111111111111','23:55',{state:'paused'})]
+ const choose=(v,now='18:00')=>timeChoices(all,early,at(now),v)
+ const selected=choose('22:32')
+ assert.equal(selected.existing,occupied)
+ assert.equal(selected.source,late)
+ assert.deepEqual(selected.presets,[early,late])
+ assert.equal(hhmm(selected.earliest),'18:11')
+ assert.equal(hhmm(selected.latest),'23:15')
+ for(const v of ['18:11','21:48','22:00'])assert.equal(choose(v).source,early)
+ for(const v of ['22:01','23:15'])assert.equal(choose(v).source,late)
+ for(const v of ['','23:16','1:23','24:00','22:60','18:10'])assert.equal(choose(v).source,undefined)
+ assert.equal(choose('22:32','22:22').source,undefined)
+ assert.equal(flexible({...late,opensAt:null}),false)
+ assert.equal(flexible({...late,closesAt:late.departure}),false)
+})
 
 test('총회 추천 9회차는 한국 시각 09시·18시에 열리고 각 출발 10분 전부터 참여를 막는다',()=>{
  const drafts=recommended('2026-12-28')

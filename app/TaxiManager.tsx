@@ -6,6 +6,7 @@ import {Field,Note,type Run} from './Ride'
 import {directions} from './taxi-areas'
 import {changeDirection,departures,ms,nextDraft,recommended,starts,stations,tenBefore,type Draft} from './taxi-schedule'
 import {when,routeName,phase,useTripTime} from './taxi-time'
+import {studentTime,flexible} from './taxi-rooms'
 import './taxi-manager.css'
 
 type Props={data:Dashboard;run:Run}
@@ -161,7 +162,10 @@ function ManageTrip({data,run,t}:{t:TripSlot}&Props){
  const {date,contact}=data.config
  const now=data.serverNow,list=data.taxi.groups.filter(g=>g.trip===t.id)
  const cutoff=t.closesAt||t.departure,expired=cutoff<=now,open=t.state==='open',future=t.opensAt&&t.opensAt>now
- const status=t.departure<=now?'출발 시각 지남':phase(t,now)
+ const custom=studentTime(t)
+ const parent=custom?data.taxi.slots.find(s=>s.id===t.id.slice(0,12)):undefined
+ const suspended=custom&&parent?.state!=='open'
+ const status=t.departure<=now?'출발 시각 지남':suspended?'기준 회차 닫힘':custom&&open&&!list.length?'참여자 없음 · 미노출':phase(t,now)
  function change(state:'open'|'paused'|'ended'){
   if(state==='ended'&&!confirm('이 회차를 종료할까요? 출발 미확정 '+list.filter(g=>!g.confirmed).length+'개 조가 해제돼요. 출발 확정 기록은 유지됩니다.'))return
   if(state==='open'&&!confirm(route(t)+' · '+when(t.departure)+' 출발\n집결 장소 '+t.meeting+'\n\n동행 운영에 적용되는 법령과 안전 기준, 집결지 및 문의 대응 준비를 확인하셨나요? 공개 즉시 학생에게 보이고 '+(future?when(t.opensAt!)+'부터':'바로')+' 참여할 수 있어요.'))return
@@ -169,7 +173,9 @@ function ManageTrip({data,run,t}:{t:TripSlot}&Props){
  }
  return <article className="box stack">
   <div className="row"><h3>{route(t)}</h3><span className={'tag '+(!open||expired?'off':future?'pending':'')}>{status}</span></div>
-  <div><b>{when(t.departure)} 출발</b><p>{t.region?t.region+' · ':''}{t.meeting} 집결</p>
+  <div><b>{when(t.departure)} 출발{custom?' · 학생 지정':''}</b><p>{t.region?t.region+' · ':''}{t.meeting} 집결</p>
+   {custom&&<p className="small">{parent?'기준 회차 '+when(parent.departure):'기준 회차 종료'} · 참여 중인 방은 별도로 종료하세요.</p>}
+   {!custom&&flexible(t)&&<p className="small">이 회차를 닫으면 연결된 학생 지정 시간에도 새 참여가 중단돼요. 기존 모임은 유지돼요. 회차 종료 시 참여자가 없는 학생 지정 시간도 함께 종료해요.</p>}
    <p className="small">모집 {t.opensAt?when(t.opensAt):'공개 즉시'} ~ {when(cutoff)}</p></div>
   {list.length?list.map(g=><div className="row team-line" key={g.team}>
    <div><b>{!t.selfService&&t.sign?t.sign+' · ':''}{g.team}조</b><p className="small">{g.size===1?'1명 대기':'일행 '+g.size+'명'} · 도착 {g.present}명</p></div>
@@ -181,7 +187,7 @@ function ManageTrip({data,run,t}:{t:TripSlot}&Props){
     }}>{g.team}조 출발 확정</button>}
    </>}
   </div>):<p className="small">참여한 학생이 없어요.</p>}
-  <div className="pair">{!expired&&<button type="button" disabled={!open&&(!date||!contact)} className={'btn '+(open?'soft':'main')} onClick={()=>change(open?'paused':'open')}>{open?'모집 닫기':'모집 열기'}</button>}
+  <div className="pair">{!expired&&<button type="button" disabled={!open&&(!date||!contact||suspended)} className={'btn '+(open?'soft':'main')} onClick={()=>change(open?'paused':'open')}>{open?'모집 닫기':'모집 열기'}</button>}
    <button type="button" className="btn soft danger" onClick={()=>change('ended')}>회차 종료</button></div>
  </article>
 }
