@@ -1,6 +1,6 @@
 import {env} from 'cloudflare:workers'
 import {eligibleAccounts,eligibleStudent} from './eligibility-server'
-import type {TaxiState,TripSlot,MyTrip,TeamInfo,TaxiAlert,TaxiSettlement} from './data'
+import type {TaxiState,TripSlot,MyTrip,TeamInfo,TaxiAlert,TaxiSettlement,TaxiRoom} from './data'
 import {meetingAction,meetingDetails} from './taxi-meeting-server'
 
 const q=(statement:string,...args:unknown[])=>env.DB!.prepare(statement).bind(...args)
@@ -19,24 +19,28 @@ const admitting="state='open' AND COALESCE(opensAt,0)<=? AND MIN(departure,COALE
 const verifiedStudent=async(user:string)=>!!await q('SELECT 1 WHERE '+eligibleStudent('?'),user).first()
 export async function taxiState(user:string|null,operator:boolean):Promise<TaxiState>{
  const now=Date.now()
- // Show the first non-full, unconfirmed group in exactly the order used by joinSql.
- // Only aggregate seat counts leave this query. Location and signage stay private.
- const slots=(await q(`WITH seats AS (
+ const verified=user?await verifiedStudent(user):false
+ // Guests retain the aggregate counts. Only verified students can browse
+ // room numbers and sizes, in the same snapshot and window as the totals.
+ const slots:TripSlot[]=(await q(`WITH seats AS (
     SELECT m.trip,m.team,COUNT(*) occupied,COALESCE(s.confirmed,0) departed
     FROM members m LEFT JOIN taxi_settlements s ON s.trip=m.trip AND s.team=m.team
     WHERE m.trip IS NOT NULL GROUP BY m.trip,m.team
   )
   SELECT t.id,t.direction,t.selfService,t.destination,t.region,t.departure,t.opensAt,t.closesAt,t.state,
+    CASE WHEN ?=1 AND ${admitting} THEN (
+      SELECT json_group_array(json_object('team',team,'size',occupied)) FROM (
+        SELECT team,occupied FROM seats WHERE trip=t.id AND departed=0 AND occupied<4 ORDER BY team
+      )
+    ) END roomList,
     COALESCE((SELECT occupied FROM seats WHERE trip=t.id AND departed=0 AND occupied<4 ORDER BY team LIMIT 1),0) occupancy,
     (SELECT COUNT(*) FROM seats WHERE trip=t.id AND departed=0 AND occupied=4) fullTeams,
     (SELECT COUNT(*) FROM seats WHERE trip=t.id AND departed=1) confirmedTeams
   FROM trips t WHERE t.state!='ended' AND (?=1 OR (t.departure>? AND t.state='open'))
-  ORDER BY t.departure,t.destination`,+operator,now).all<TripSlot>()).results
- for(const t of slots)t.selfService=!!t.selfService
- let verified=false
+  ORDER BY t.departure,t.destination`,+verified,now,now,+operator,now).all<TripSlot&{roomList:string|null}>()).results
+  .map(({roomList,...t})=>({...t,selfService:!!t.selfService,...(roomList?{rooms:JSON.parse(roomList) as TaxiRoom[]}:{})}))
  let currents:MyTrip[]=[],settlements:TaxiSettlement[]=[]
  if(user){
-  verified=await verifiedStudent(user)
   // Ending a trip clears live assignments. Count only the passengers recorded at departure.
   const frozen=await q("SELECT s.id,s.leader=p.student leader,t.destination,t.direction,t.departure,s.team,"+
    "(SELECT COUNT(*) FROM taxi_passengers n WHERE n.settlement=s.id) size "+
@@ -53,8 +57,8 @@ export async function taxiState(user:string|null,operator:boolean):Promise<TaxiS
    current.confirmed=!!current.confirmed
    if(verified&&!current.confirmed&&current.selfService)await meetingDetails(current,user,now)
    const regroup=current.selfService&&now>=current.departure&&now<current.departure+900000
-   if(!current.confirmed&&current.size!==2&&current.state==='open'&&(current.opensAt??0)<=now&&(regroup||(current.closesAt??current.departure)>now)){
-    current.waitingTeam=await q("SELECT team FROM members WHERE trip=? AND team<>? GROUP BY team HAVING COUNT(*)=1 ORDER BY team LIMIT 1",current.id,current.team).first<number>('team')
+   if(verified&&!current.confirmed&&current.size!==2&&current.state==='open'&&(current.opensAt??0)<=now&&(regroup||(current.closesAt??current.departure)>now)){
+    current.waitingTeam=await q("SELECT team FROM members WHERE trip=? AND team<>?"+unlocked+" GROUP BY team HAVING COUNT(*)=1 ORDER BY team LIMIT 1",current.id,current.team).first<number>('team')
    }
   }
  }
@@ -70,10 +74,14 @@ export async function taxiState(user:string|null,operator:boolean):Promise<TaxiS
  return{slots,verified,current:currents[0]??null,currents,groups,settlements,settlement:settlements.find(x=>x.leader)??settlements[0]??null,alerts}
 }
 
-// Assign the first team with space and reserve its seat in one D1 statement.
+// NULL target is an explicit create, never a fallback. Triggers advance the
+// trip's high-water mark on insert and rejoin, so a stale link cannot point
+// to a new room after everyone leaves. Capacity is checked in the same write.
 const joinSql="INSERT INTO members(student,code,trip,team,arrived,stamp,direction,marker) "+
- "SELECT ?,k.code,t.id,COALESCE((SELECT n.team FROM members n WHERE n.trip=t.id AND NOT EXISTS(SELECT 1 FROM taxi_settlements s WHERE s.trip=n.trip AND s.team=n.team AND s.confirmed=1) GROUP BY n.team HAVING COUNT(*)<4 ORDER BY n.team LIMIT 1),(SELECT COALESCE(MAX(n.team),0)+1 FROM members n WHERE n.trip=t.id)),0,?,t.direction,lower(hex(randomblob(8))) "+
- "FROM trips t JOIN ("+eligibleAccounts+") k ON k.student=? WHERE t.id=? AND "+admitting+" "+
+ "SELECT ?,k.code,t.id,COALESCE(choice.target,t.lastTeam+1),0,?,t.direction,lower(hex(randomblob(8))) "+
+ "FROM trips t JOIN ("+eligibleAccounts+") k ON k.student=? CROSS JOIN (SELECT ? AS target) choice WHERE t.id=? AND "+admitting+" "+
+ "AND (choice.target IS NULL OR ((SELECT COUNT(*) FROM members n WHERE n.trip=t.id AND n.team=choice.target) BETWEEN 1 AND 3 "+
+ "AND NOT EXISTS (SELECT 1 FROM taxi_settlements s WHERE s.trip=t.id AND s.team=choice.target AND s.confirmed=1))) "+
  "AND (t.selfService=0 OR ?=1) "+
  "AND NOT EXISTS (SELECT 1 FROM taxi_passengers WHERE student=? AND direction=t.direction) "+
  "AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=k.code AND r.student<>?) "+
@@ -172,9 +180,15 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
  }
  if(action==='taxiJoin'){
   if(b.consent!==true)return result('동행 안내를 확인해 주세요.',400)
+  let target:number|null
+  if(b.mode==='create'&&b.team===undefined)target=null
+  else if(b.mode==='join'&&typeof b.team==='number'&&Number.isSafeInteger(b.team)&&b.team>0)target=b.team
+  else return result('새로고침 후 참여할 방을 선택하거나 새 방을 만들어 주세요.')
   const at=Date.now()
-  const r=await q(joinSql,user,id(),user,trip,at,at,+(b.sharing===true),user,user,user).run()
-  return r.meta.changes?ok():result(b.sharing===true?'학생 확인 상태, 중복 참여 또는 회차 마감 여부를 확인해 주세요.':'동행 정보 공유에 동의하려면 새로고침 후 다시 신청해 주세요.')
+  const r=await q(joinSql,user,id(),user,target,trip,at,at,+(b.sharing===true),user,user,user).run()
+  if(r.meta.changes)return ok()
+  if(b.sharing!==true)return result('동행 정보 공유에 동의하려면 새로고침 후 다시 신청해 주세요.')
+  return result(target===null?'방을 만들지 못했어요. 같은 방향에 이미 참여했거나 모집이 끝났는지 확인해 주세요.':'선택한 방에 참여할 수 없어요. 새로고침 후 빈자리와 내 참여 상태를 확인해 주세요.')
  }
  if(action==='taxiLead'){
   if(typeof b.leader!=='boolean')return result('대표 신청 여부를 선택하세요.',400)
@@ -193,13 +207,13 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   return r.meta.changes?ok():result('대표자 또는 조 구성이 변경되었습니다. 새로고침 후 확인하세요.')
  }
  if(action==='taxiMove'){
-  const team=Number(b.team)
-  if(!Number.isSafeInteger(team)||team<1||b.consent!==true)return result('조 이동을 다시 확인하세요.',400)
+  const team=b.team
+  if(typeof team!=='number'||!Number.isSafeInteger(team)||team<1||b.consent!==true)return result('조 이동을 다시 확인하세요.',400)
   // Commit a voluntary move only while the other student is still alone.
-  const [r]=await env.DB!.batch([q("UPDATE members SET team=?,stamp=?,approved=NULL,attempts=0,arrived=0,signal=NULL WHERE student=? AND trip=? AND stamp=? AND team<>? "+
+  const [r]=await env.DB!.batch([q("UPDATE members SET team=?,stamp=?,approved=NULL,attempts=0,arrived=0,ready=0,signal=NULL,marker=lower(hex(randomblob(8))) WHERE student=? AND trip=? AND stamp=? AND team<>? "+
    "AND EXISTS(SELECT 1 FROM trips WHERE id=? AND (("+admitting+") OR (selfService=1 AND state='open' AND departure<=unixepoch()*1000 AND departure+900000>unixepoch()*1000))) "+
    "AND (SELECT COUNT(*) FROM members n WHERE n.trip=members.trip AND n.team=members.team)<>2 "+
-   "AND (SELECT COUNT(*) FROM members n WHERE n.trip=members.trip AND n.team=?)=1"+unlocked,
+   "AND (SELECT COUNT(*) FROM members n WHERE n.trip=members.trip AND n.team=? AND NOT EXISTS(SELECT 1 FROM taxi_settlements s WHERE s.trip=n.trip AND s.team=n.team AND s.confirmed=1))=1"+unlocked,
    team,id(),user,trip,text(b.stamp),team,trip,now,now,team),releaseIfLeft(user,trip)])
   return r.meta.changes?ok():result('인원이 바뀌어 이동하지 않았습니다. 현재 조를 확인해 주세요.')
  }

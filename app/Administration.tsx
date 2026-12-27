@@ -217,7 +217,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {!!remaining.length&&<section className="op-blockers"><h3>삭제 전 남은 일</h3>{remaining.map(t=><button key={t.label} type="button" className="link" onClick={()=>go(t.tab,t.filter)}>{t.label} ›</button>)}</section>}
  <p>삭제하면 신고·답변·처리 이력과 신청별 정산 및 대조 이력도 지워집니다. 필요한 자료는 미리 내려받고 저장한 파일은 목적이 끝나면 직접 삭제하세요.</p>
  {checks.unconfirmed>0&&<Note>입금 미확인액 {won(checks.unconfirmed)}이 있습니다. 삭제하면 뒤늦은 입금 제보를 재검토할 수 없습니다. 제보와 정정이 끝났는지 확인하세요.</Note>}
- <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, 총회 현장 인증 기록, 동행 배정, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
+ <Note>개인 조회키 연결, 메일 및 재학·졸업 인증 기록, 총회 현장 인증 기록, 동행 참여 내역, 응원 글, 증빙과 메모가 삭제되어 개인별 내역을 복구할 수 없습니다. 금액 집계는 남습니다. Firebase 계정은 Firebase 콘솔에서 별도로 삭제하세요.</Note>
  <form className="stack" onSubmit={e=>{e.preventDefault();const word=new FormData(e.currentTarget).get('confirm');if(confirm('개인별 기록과 대조 이력을 영구 삭제할까요?'))run('archive',{confirm:word},'개인별 정보를 삭제했습니다.')}}>
  <Field label="확인 문구"><input required name="confirm" placeholder="마감 후 삭제" pattern="마감 후 삭제"/></Field>
  <button className="btn danger soft" disabled={remaining.length>0}>개인별 정보 삭제</button></form></section>}

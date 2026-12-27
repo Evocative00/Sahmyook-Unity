@@ -1,6 +1,6 @@
 // In-memory D1 only. Move the local departures through the assembly window.
 const assert = require('node:assert/strict')
-module.exports = async ({db,send,org,admin}) => {
+module.exports = async ({db,send,dispatch,org,admin}) => {
  const a='seat3', b='seat4', c='seat5'
  const inbound={direction:'inbound',destination:'동행역',meeting:'모임 전용 표지',departure:'2090-03-13T14:00'}
  const outbound={...inbound,direction:'outbound',meeting:'학교 집결 표지'}
@@ -16,20 +16,73 @@ module.exports = async ({db,send,org,admin}) => {
  assert(trips.every(t=>t.selfService&&t.state==='paused'))
  assert(!(await send(a)).taxi.slots.some(t=>t.destination===inbound.destination))
  const ticket=async(w,id)=>(await send(w)).taxi.currents.find(t=>t.id===id)
- // Concurrent reservations must never overfill the first team. The other
- // student's alias survives a departure, and regrouping is voluntary.
+ const slot=async(w,id)=>(await send(w)).taxi.slots.find(t=>t.id===id)
+ const create=trip=>({trip,mode:'create',consent:true,sharing:true})
+ const join=(trip,team)=>({trip,mode:'join',team,consent:true,sharing:true})
+ // Two students can create separate rooms in the very same departure.
+ // Neither a stale selection nor a race for the last seat may pick another room.
  await batch([{...inbound,destination:'재편역'}])
  {
   const trip=(await org()).taxi.slots.find(t=>t.destination==='재편역').id
-  await send(admin,'taxiState',{trip,previous:'paused',state:'open',checked:true})
-  const students=['seat0','seat1','seat2',a,b]
-  await Promise.all(students.map(w=>send(w,'taxiJoin',{trip,consent:true,sharing:true})))
-  const all=await Promise.all(students.map(async w=>({w,...await ticket(w,trip)})))
-  const full=all.filter(t=>t.size===4),alone=all.find(t=>t.size===1)
-  assert(full.length===4&&alone)
+  const reopen=()=>send(admin,'taxiState',{trip,previous:'paused',state:'open',checked:true})
+  await send(a,'taxiJoin',create(trip),409)
+  await reopen()
+  await send(a,'taxiJoin',{...create(trip),consent:false},400)
+  await send(a,'taxiJoin',{...create(trip),sharing:false},409)
+  await send(a,'taxiJoin',{trip,consent:true,sharing:true},409)
+  const starters=['seat0','seat1']
+  await Promise.all(starters.map(w=>send(w,'taxiJoin',create(trip))))
+  const created=await Promise.all(starters.map(async w=>({w,...await ticket(w,trip)})))
+  const [alone,old]=created.sort((x,y)=>x.team-y.team)
+  assert(alone.team>0&&old.team>alone.team)
+  const rooms=async()=> (await slot(c,trip)).rooms
+  assert.deepEqual(await rooms(),[{team:alone.team,size:1},{team:old.team,size:1}])
+  await send(old.w,'taxiLeave',{trip,stamp:old.stamp})
+  assert.deepEqual(await rooms(),[{team:alone.team,size:1}])
+  await send(c,'taxiJoin',join(trip,old.team),409)
+  await send(old.w,'taxiJoin',create(trip))
+  const target=(await ticket(old.w,trip)).team
+  assert(target>old.team)
+  for(const invalid of [
+   join(trip,old.team),join(trip,0),join(trip,undefined),join(trip,String(target)),
+   {...create(trip),team:target},{...join(trip,target),mode:'automatic'}
+  ])await send(c,'taxiJoin',invalid,409)
+  assert.equal(await ticket(c,trip),undefined)
+  await send(admin,'taxiState',{trip,previous:'open',state:'paused'})
+  assert.equal(await slot(c,trip),undefined)
+  await send(c,'taxiJoin',join(trip,target),409)
+  await send(c,'taxiJoin',create(trip),409)
+  await reopen()
+  await send('seat2','taxiJoin',join(trip,target))
+  await send(a,'taxiJoin',join(trip,target))
+  await send(a,'taxiJoin',join(trip,alone.team),409)
+  await send(a,'taxiJoin',create(trip),409)
+  const view=await slot(c,trip)
+  assert.deepEqual(view.rooms,[{team:alone.team,size:1},{team:target,size:3}])
+  assert(!view.meeting&&!view.sign)
+  for(const who of ['','grad','alt']){
+   const publicView=await slot(who,trip)
+   assert.equal(publicView.rooms,undefined)
+   assert.equal(publicView.roomList,undefined)
+  }
+  const racers=[b,c]
+  const statuses=await Promise.all(racers.map(async w=>{
+   const res=await dispatch(w,'taxiJoin',join(trip,target))
+   await res.json()
+   return res.status
+  }))
+  assert.deepEqual([...statuses].sort(),[200,409])
+  const rejected=racers[statuses.indexOf(409)]
+  assert.equal(await ticket(rejected,trip),undefined)
+  await send(rejected,'taxiJoin',join(trip,target),409)
+  assert.deepEqual((await slot(rejected,trip)).rooms,[{team:alone.team,size:1}])
+  const members=[old.w,'seat2',a,racers[statuses.indexOf(200)]]
+  const full=await Promise.all(members.map(async w=>({w,...await ticket(w,trip)})))
+  assert(full.every(t=>t.size===4&&t.team===target))
   assert.equal(new Set(full[0].roster.map(m=>m.alias)).size,4)
   const [first,second,third,fourth]=full.sort((a,b)=>a.roster.findIndex(m=>m.me)-b.roster.findIndex(m=>m.me))
   await send(first.w,'taxiLeave',{trip,stamp:first.stamp})
+  assert.deepEqual((await slot(rejected,trip)).rooms,[{team:alone.team,size:1},{team:target,size:3}])
   assert.equal((await ticket(second.w,trip)).roster.find(m=>m.me).alias,second.roster.find(m=>m.me).alias)
   await db.prepare('UPDATE trips SET departure=? WHERE id=?').bind(Date.now()-6*60000,trip).run()
   const move=t=>({trip,team:alone.team,stamp:t.stamp,consent:true})
@@ -38,17 +91,19 @@ module.exports = async ({db,send,org,admin}) => {
   assert.equal((await ticket(alone.w,trip)).size,2)
   assert.equal((await ticket(fourth.w,trip)).size,2)
   await send(admin,'taxiState',{trip,previous:'open',state:'ended'})
+  console.log('Voluntary rooms, stale choices, privacy, concurrent creation, last-seat race and manual regrouping passed')
  }
- for(const {id:trip,direction} of trips.sort((x,y)=>x.direction.localeCompare(y.direction))){
+ for(const {id:trip} of trips.sort((x,y)=>x.direction.localeCompare(y.direction))){
   const open={trip,previous:'paused',state:'open'}
   await send(admin,'taxiState',open,409)
   await send(admin,'taxiState',{...open,checked:true})
-  const join=(w,status)=>send(w,'taxiJoin',{trip,consent:true,sharing:true},status)
-  await send(a,'taxiJoin',{trip,consent:true},409)
-  await join('grad',403)
-  await join(a)
-  await join(b)
-  await join(a,409)
+  await send('grad','taxiJoin',create(trip),403)
+  await send(a,'taxiJoin',create(trip))
+  const {team}=await ticket(a,trip)
+  await send(b,'taxiJoin',{...join(trip,team),sharing:false},409)
+  await send(b,'taxiJoin',join(trip,team))
+  await send(a,'taxiJoin',join(trip,team),409)
+  assert.deepEqual((await slot(c,trip)).rooms,[{team,size:2}])
   const stranger=(await send('')).taxi.slots.find(t=>t.id===trip)
   assert(stranger&&!stranger.meeting&&!stranger.sign&&stranger.occupancy===2)
  }
@@ -102,7 +157,7 @@ module.exports = async ({db,send,org,admin}) => {
   await db.prepare('UPDATE taxi_settlements SET pinUntil=1 WHERE trip=?').bind(trip).run()
   await confirm(a,409)
   if(direction==='inbound'){
-   await send(c,'taxiJoin',{trip,consent:true,sharing:true})
+   await send(c,'taxiJoin',join(trip,t.team))
    assert(!(await get()).roster.some(p=>p.approved))
    await signal(c,'late')
    await when(-6)
@@ -129,6 +184,11 @@ module.exports = async ({db,send,org,admin}) => {
   await confirm(a)
   assert((await get()).confirmed)
   await seat(b,'taxiLeave',{},409)
+  if(direction==='outbound'){
+   assert.deepEqual((await slot(c,trip)).rooms,[])
+   await send(c,'taxiJoin',join(trip,(await get()).team),409)
+   assert.equal(await get(c),undefined)
+  }
   await send(admin,'taxiState',{trip,previous:'open',state:'ended'})
  }
  for(const who of [a,b]){

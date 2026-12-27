@@ -46,6 +46,7 @@ export const requests=sqliteTable("requests",{
 ]);
 export const trips=sqliteTable("trips",{
  direction:text().notNull().default('outbound'), selfService:integer().notNull().default(0),
+ lastTeam:integer().notNull().default(0),
  id:text().primaryKey().notNull(), destination:text().notNull(), meeting:text().notNull(),
  region:text().notNull().default(''), opensAt:integer(), closesAt:integer(),
  departure:integer().notNull(), state:text().notNull(), sign:text().notNull()

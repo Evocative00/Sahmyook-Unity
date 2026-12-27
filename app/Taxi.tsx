@@ -1,78 +1,150 @@
 'use client'
-import {useEffect,useState, type FormEvent} from 'react'
-import {ArrowRight,Check,Clock3,House,Search,School,ShieldCheck,UsersRound,UserRound} from 'lucide-react'
+import {useEffect,useRef,useState,type FormEvent} from 'react'
+import {ArrowRight,ChevronLeft,Clock3,House,Plus,Search,School,ShieldCheck,UsersRound,UserRound} from 'lucide-react'
 import {MailLink} from './Mail'
 import {Support} from './Support'
 import {Agree,type Run} from './Ride'
-import {type Dashboard,type TaxiDirection,type TripSlot} from './data'
+import type {Dashboard,TaxiDirection,TaxiRoom,TripSlot} from './data'
 import {areasIn,directionOf,directions,otherDirection} from './taxi-areas'
 import {Meeting,Settlement} from './TaxiMeeting'
-import {cutoff,phase,useTripTime,when} from './taxi-time'
+import {cutoff,routeName,useTripTime,when} from './taxi-time'
+import {availableChoice,rankDepartures,type RoomChoice} from './taxi-rooms'
 import './taxi-search.css'
 import './taxi-meeting.css'
 export {TaxiManager} from './TaxiManager'
 
 type Props={data:Dashboard;run:Run}
 type ChoiceProps=Props&{leg:TaxiDirection;now:number}
+type Departure=ReturnType<typeof rankDepartures>[number]
+type PickRoom=(choice:RoomChoice)=>void
 const searchKey=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/(\d)(?:시|분|:)/g,'$1')
+const actionId=(choice:RoomChoice)=>choice.trip+'-'+(choice.mode==='create'?'new':choice.team)
 
-function DepartureOption({slot:t,now,checked,select}:{slot:TripSlot;now:number;checked:boolean;select:()=>void}){
- const status=phase(t,now),open=status==='모집 중'
- const seats=t.occupancy||0,full=t.fullTeams||0,departed=t.confirmedTeams||0
- const inbound=t.direction==='inbound'
- return <label className="trip-option">
-  <input type="radio" name="trip" value={t.id} disabled={!open} checked={checked} onChange={select} required/>
-  <span className="trip-card">
-   <span className="row">
-    <span className="trip-place">{open&&<span className="trip-check" aria-hidden="true">{checked&&<Check size={14}/>}</span>}
-     <b>{inbound?t.destination:'삼육대'} <ArrowRight aria-label="에서" size={16}/> {inbound?'삼육대':t.destination}</b>
-    </span>
-    <span className={'tag '+(open?'':status==='모집 예정'?'pending':'off')}>{status}</span>
-   </span>
-   <span className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{when(t.departure)} 출발{t.region?' · '+t.region:''}</span>
-   {open&&<span className="trip-seats">
-    <span className="seats" aria-hidden="true">{[1,2,3,4].map(i=><span className={i<=seats?'taken':''} key={i}><UserRound size={15}/></span>)}</span>
-    <span><b>{seats?'기다리는 일행':full||departed?'다음 조':'첫 조'} {seats}/4명</b> · {4-seats}자리</span>
-   </span>}
-   {(full>0||departed>0)&&<span className="small">{[full?'4명 모집 완료 '+full+'개 조':'',departed?'출발 확정 '+departed+'개 조':''].filter(Boolean).join(' · ')}</span>}
-   <span className="small">{status==='모집 예정'&&t.opensAt?when(t.opensAt)+' 모집 시작 · ':''}{when(cutoff(t))} 마감</span>
-  </span>
- </label>
+function RoomRow({slot,room,recommended,choose}:{slot:TripSlot;room:TaxiRoom;recommended:boolean;choose:PickRoom}){
+ const {team,size}=room
+ const target:RoomChoice={trip:slot.id,mode:'join',team}
+ return <div className={'room-row'+(recommended?' suggested':'')}>
+  <div>
+   <div className="room-name"><b>{team}조</b>{recommended&&<span>추천</span>}</div>
+   <div className="room-count">
+    <span className="seats" aria-hidden="true">{[1,2,3,4].map(i=><span className={i<=size?'taken':''} key={i}><UserRound/></span>)}</span>
+    <span>{size}/4명</span>
+   </div>
+  </div>
+  <button type="button" className={'btn '+(recommended?'main':'soft')} id={actionId(target)}
+   aria-label={routeName(slot)+' '+when(slot.departure)+' '+team+'조 참여하기'} onClick={()=>choose(target)}>참여하기</button>
+ </div>
 }
 
-// Prioritize open trips with other students; never move an active choice on refresh.
-function priority(slot:TripSlot,now:number){
- const status=phase(slot,now)
- return status==='모집 중'?(slot.occupancy?0:1):status==='모집 예정'?2:3
+function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boolean;first:boolean;choose:PickRoom}){
+ const {slot:t,status,rooms}=row
+ const open=status==='모집 중',inbound=t.direction==='inbound'
+ const target:RoomChoice={trip:t.id,mode:'create'}
+ const full=t.fullTeams||0,departed=t.confirmedTeams||0
+ const roomRow=(room:TaxiRoom,i:number)=><RoomRow key={room.team} slot={t} room={room} recommended={first&&i===0} choose={choose}/>
+ return <article className={'trip-card'+(open?'':' inactive')}>
+  <div className="row">
+   <h3>{inbound?t.destination:'삼육대'} <ArrowRight aria-label="에서" size={16}/> {inbound?'삼육대':t.destination}</h3>
+   <span className={'tag '+(open?'':status==='모집 예정'?'pending':'off')}>{status}</span>
+  </div>
+  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{when(t.departure)} 출발</div>
+  <span className="small">{t.region&&t.region+' · '}{status==='모집 예정'&&t.opensAt?when(t.opensAt)+' 모집 시작':when(cutoff(t))+' 마감'}</span>
+  {open&&verified&&<>
+   {rooms.length?<div className="room-list">
+    {rooms.slice(0,3).map(roomRow)}
+    {rooms.length>3&&<details><summary>다른 방 {rooms.length-3}개 더 보기</summary>
+     {rooms.slice(3).map(room=>roomRow(room,3))}
+    </details>}
+   </div>:<p className="room-first">{full||departed?'빈자리가 있는 방이 없어요.':'첫 동행방을 만들어 보세요.'}</p>}
+   <button className="room-create" type="button" id={actionId(target)} onClick={()=>choose(target)}
+    aria-label={routeName(t)+' '+when(t.departure)+' 새 방 만들기'}><Plus size={18} aria-hidden="true"/>새 방 만들기</button>
+  </>}
+  {open&&!verified&&<p className="room-first">재학 인증 후 방을 보거나 만들 수 있어요.</p>}
+  {(full>0||departed>0)&&<span className="small">{[full?'모집 완료 '+full+'개 방':'',departed?'출발 확정 '+departed+'개 방':''].filter(Boolean).join(' · ')}</span>}
+ </article>
 }
+
+function RoomReview({choice,slots,now,run,back}:{choice:RoomChoice;slots:TripSlot[];now:number;run:Run;back:()=>void}){
+ const review=useRef<HTMLElement>(null)
+ const target=availableChoice(slots,choice,now)
+ const creating=choice.mode==='create'
+ useEffect(()=>{
+  review.current?.focus({preventScroll:true})
+  review.current?.scrollIntoView({block:'start'})
+ },[])
+ const submit=async(e:FormEvent<HTMLFormElement>)=>{
+  e.preventDefault()
+  const f=new FormData(e.currentTarget)
+  if(!target||!f.has('consent')||!f.has('sharing'))return
+  const message=creating?'새 방을 만들었어요. 다른 학생이 참여하면 여기서 확인할 수 있어요.':choice.team+'조에 참여했어요. 모일 곳을 확인해 주세요.'
+  if(await run('taxiJoin',{...choice,consent:true,sharing:true},message)){
+   requestAnimationFrame(()=>{
+    const panel=document.querySelector<HTMLElement>('.taxi-meeting')
+    panel?.focus({preventScroll:true})
+    panel?.scrollIntoView({block:'start'})
+   })
+  }
+ }
+ return <section className="box stack room-review" tabIndex={-1} ref={review}>
+  <button type="button" className="room-back" onClick={back}><ChevronLeft size={18} aria-hidden="true"/>동행방 목록</button>
+  {!target?<div className="stack" role="status">
+   <h2>{creating?'지금은 이 시간에 방을 만들 수 없어요.':'선택한 방에 빈자리가 없거나 모집이 끝났어요.'}</h2>
+   <p>목록으로 돌아가 다른 방이나 시간을 직접 골라 주세요.</p>
+   <button type="button" className="btn main" onClick={back}>다시 고르기</button>
+  </div>:<form className="stack trip-choice" onSubmit={submit}>
+   <h2>{creating?'새 동행방을 만들까요?':choice.team+'조에 참여할까요?'}</h2>
+   <div className="room-summary">
+    <strong>{routeName(target.slot)}</strong>
+    <div><Clock3 size={17} aria-hidden="true"/>{when(target.slot.departure)} 출발</div>
+    <div><UsersRound size={17} aria-hidden="true"/>{creating?'나부터 시작해 최대 4명까지':choice.team+'조 · 지금 '+target.size+'명, 나까지 '+(target.size+1)+'명'}</div>
+   </div>
+   <p>{creating?'한 명 이상 더 참여해야 함께 출발할 수 있어요. 방을 만든 사람이 대표를 맡을 필요는 없어요.':'모일 곳은 참여 후 확인할 수 있어요. 출발을 확정하기 전에는 방을 나갈 수 있어요.'}</p>
+   <p>현장에서 모두 동의한 뒤 대표 한 명이 카카오 T로 직접 호출하고 결제해요. 교통비 지원은 별도 신청이 필요해요.</p>
+   <details><summary>어떤 정보를 왜 수집하나요?</summary>
+    <p>삼육동행 운영진은 학교 메일, 재학 인증 기록과 계정을 구분하는 변환값으로 재학생 여부와 방향별 중복 참여를 확인해요.</p>
+    <p>방 개설과 참여, 출발 확인, 중복 지원 방지를 위해 회차, 조 번호, 임시 별명, 참여·도착 상태, 빠른 메시지, 대표 여부, 탑승 확인번호와 동의 여부, 정산 번호를 처리해요. 회차별 모집 현황은 공개해요.</p>
+    <p>신고하면 운영진이 회차, 조 번호, 사유와 신고 시각을 받아 확인해요. 동행·정산·신고 기록은 이의 처리가 끝난 뒤 행사 마감 정리 때 삭제해요.</p>
+   </details>
+   <Agree>동행을 위한 개인정보 수집·이용에 동의합니다. (필수)</Agree>
+   <details><summary>다른 학생에게 무엇이 보이나요?</summary>
+    <p>모집 중인 방의 조 번호와 인원은 인증된 재학생에게 보여 줘요. 혼자 기다리는 동안에는 다른 조 학생이 옮겨올 수 있도록 같은 회차에 조 번호와 대기 사실을 알려요.</p>
+    <p>만남과 탑승 확인을 위해 같은 조 학생에게만 임시 별명, 참여·도착 상태, 빠른 메시지, 대표 여부와 탑승 동의 여부를 보여 줘요. 조에서 나가거나 출발이 확정되거나 회차가 끝나면 더 이상 보이지 않아요.</p>
+    <p>출발을 확정하면 정산을 위해 같은 조 동승자에게 회차, 조 번호, 인원과 정산 번호를 행사 마감 정리 때까지 보여 줘요. 학교 메일과 학번은 일행에게 보이지 않아요.</p>
+   </details>
+   <label className="agree"><input type="checkbox" name="sharing" required/><span>위 정보를 안내된 범위에서 다른 학생에게 제공하는 데 동의합니다. (필수)</span></label>
+   <p className="small">각 동의를 거부할 수 있어요. 두 항목에 모두 동의해야 방을 만들거나 참여할 수 있어요.</p>
+   <button className="btn main" type="submit">{creating?'방 만들고 기다리기':choice.team+'조 참여 확정'}</button>
+  </form>}
+ </section>
+}
+
 function TripSearch({data,run,leg,now}:ChoiceProps){
  const {slots}=data.taxi
  const inbound=leg==='inbound'
  const verified=data.taxi.verified&&data.mail.verified&&data.mail.school===true&&data.enrollment.state==='approved'
- const [selected,select]=useState('')
- const [query,search]=useState(''),[direction,setDirection]=useState(''),[area,setArea]=useState('')
- const head=(name:string)=>{setDirection(name);setArea('');select('')}
+ const [choice,choose]=useState<RoomChoice|null>(null)
+ const [query,search]=useState(''),[region,setRegion]=useState(''),[time,setTime]=useState('')
  const visible=slots.filter(t=>t.departure>now&&t.state==='open'&&t.direction===leg)
  const used=visible.map(t=>t.region||'')
- const names=[...directions.map(d=>d.name),...(direction===otherDirection||used.some(r=>directionOf(r)===otherDirection)?[otherDirection]:[])]
- const areas=areasIn(direction,used).sort((a,b)=>Number(used.includes(b))-Number(used.includes(a)))
+ const names=[...directions.map(d=>d.name),otherDirection].filter(name=>used.some(r=>directionOf(r)===name))
+ const times=[...new Set(visible.map(t=>t.departure))].sort((a,b)=>a-b)
+ const sameDay=times.length<2||when(times[0]).slice(0,-5)===when(times[times.length-1]).slice(0,-5)
  const keyword=searchKey(query)
- const matches=visible.filter(t=>(!direction||directionOf(t.region||'')===direction)&&searchKey(t.destination+' '+when(t.departure)+' '+(t.region||'')).includes(keyword))
- const results=matches.filter(t=>!area||t.region===area)
- const available=results.filter(t=>phase(t,now)==='모집 중')
- const choice=available.find(x=>x.id===selected)
- const [order,setOrder]=useState<string[]>([])
- if(!choice)results.sort((a,b)=>priority(a,now)-priority(b,now)||a.departure-b.departure)
- else results.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id))
- useEffect(()=>{if(!choice&&selected)select('')},[choice,selected])
- const submit=async(e:FormEvent<HTMLFormElement>)=>{
-  e.preventDefault()
-  const f=new FormData(e.currentTarget)
-  if(!verified||!choice||choice.id!==f.get('trip')||!f.has('consent')||!f.has('sharing'))return
-  if(await run('taxiJoin',{trip:choice.id,consent:true,sharing:true},'동행에 참여했어요. 모일 곳과 조 번호를 확인해 주세요.')){
-   requestAnimationFrame(()=>document.querySelector<HTMLElement>('.taxi-meeting')?.focus())
-  }
+ const filtered=visible.filter(t=>(!region||t.region===region||directionOf(t.region||'')===region)&&(!time||t.departure===Number(time))&&
+  searchKey(t.destination+' '+when(t.departure)+' '+(t.region||'')).includes(keyword))
+ const results=rankDepartures(filtered,now)
+ const count=results.reduce((total,row)=>total+row.rooms.length,0)
+ const clear=()=>{search('');setRegion('');setTime('')}
+ const back=()=>{
+  if(!choice)return
+  choose(null)
+  requestAnimationFrame(()=>{
+   const focus=document.getElementById(actionId(choice))??document.querySelector<HTMLInputElement>('.trip-search input')
+   focus?.focus({preventScroll:true})
+   focus?.scrollIntoView({block:'center'})
+  })
  }
+ if(choice&&verified)return <RoomReview choice={choice} slots={visible} now={now} run={run} back={back}/>
  return <>
   <section className="box stack trip-list">
    <div className="trip-intro">
@@ -81,48 +153,35 @@ function TripSearch({data,run,leg,now}:ChoiceProps){
     <img src="/taxi-station.webp" alt="" width={800} height={724}/>
    </div>
    {!verified&&<div className="trip-auth">
-    <span>참여하려면 재학 인증이 필요해요.</span>
+    <span>동행방은 인증된 재학생만 이용할 수 있어요.</span>
     <a href={data.mail.verified?'#verify':'#login'}>{data.mail.verified?'인증 확인':'로그인'}</a>
    </div>}
    {visible.length?<><label className="trip-search"><Search size={19} aria-hidden="true"/>
-    <input aria-label="역 이름, 지역 또는 시간 검색" type="search" maxLength={60} placeholder="역 이름, 지역 또는 시간 검색" value={query} onChange={e=>{search(e.target.value);select('')}}/>
+    <input aria-label="역 이름, 지역 또는 시간 검색" type="search" maxLength={60} placeholder="역 이름, 지역 또는 시간 검색" value={query} onChange={e=>search(e.target.value)}/>
    </label>
    <div className="trip-areas">
-    <select aria-label="시·도" value={direction} onChange={e=>head(e.target.value)}>
-     <option value="">전체 지역</option>{names.map(name=><option key={name}>{name}</option>)}
+    <select aria-label="지역" value={region} onChange={e=>setRegion(e.target.value)}>
+     <option value="">전체 지역</option>
+     {names.map(name=><optgroup key={name} label={name}>
+      <option value={name}>{name} 전체</option>
+      {areasIn(name,used).filter(a=>used.includes(a)&&a!==name).map(a=><option key={a}>{a}</option>)}
+     </optgroup>)}
+     {region&&!used.includes(region)&&!names.includes(region)&&<option value={region}>{region}</option>}
     </select>
-    <select aria-label="세부 지역" disabled={!direction} value={area} onChange={e=>{setArea(e.target.value);select('')}}>
-     <option value="">세부 지역</option>{areas.map(a=><option key={a} value={a} disabled={!used.includes(a)}>{a}</option>)}
+    <select aria-label="출발 시각" value={time} onChange={e=>setTime(e.target.value)}>
+     <option value="">모든 출발 시간</option>
+     {times.map(t=><option key={t} value={t}>{sameDay?when(t).slice(-5):when(t)} 출발</option>)}
+     {time&&!times.includes(Number(time))&&<option value={time}>{when(Number(time))} 마감</option>}
     </select>
    </div>
    <div className="row trip-summary">
-    <span className="small" role="status">모집 중 {available.length}개 · 한국 시간</span>
-    {(query||direction)?<button type="button" className="link" onClick={()=>{search('');head('')}}>전체 보기</button>:available.length>0&&<span className="small">일행이 있는 회차 우선</span>}
+    <span role="status">{verified?'참여 가능한 방 '+count+'개':'출발 일정 '+results.length+'개'}</span>
+    {query||region||time?<button type="button" className="link" onClick={clear}>전체 보기</button>:<span className="small">한국 시간 기준</span>}
    </div>
-   {results.length?<form onSubmit={submit}>
-    <fieldset className="trip-options" aria-label="역과 출발 시각 선택">
-     {results.map(t=><div key={t.id}>
-      <DepartureOption slot={t} now={now} checked={choice?.id===t.id} select={()=>{setOrder(results.map(r=>r.id));select(t.id)}}/>
-      {choice?.id===t.id&&<div className="stack trip-choice">
-       <p>빈자리가 있는 조에 먼저 배정돼요. 현장에서 만나 모두 동의하면 대표 한 명이 카카오 T로 직접 호출하고 결제해요. 교통비 지원은 보장되지 않아요.</p>
-       <details><summary>어떤 정보를 왜 수집하나요?</summary>
-        <p>삼육동행 운영진은 학교 메일, 재학 인증 기록과 계정을 구분하는 변환값으로 재학생 여부와 방향별 중복 참여를 확인해요.</p>
-        <p>조 배정과 출발 확인, 중복 지원 방지를 위해 회차, 조 번호, 임시 별명, 참여·도착 상태, 빠른 메시지, 대표 여부, 탑승 확인번호와 동의 여부, 정산 번호를 처리해요. 모집 현황은 회차별 빈자리와 조 수로 공개해요.</p>
-        <p>신고하면 운영진이 회차, 조 번호, 사유와 신고 시각을 받아 확인해요. 동행·정산·신고 기록은 이의 처리가 끝난 뒤 행사 마감 정리 때 삭제해요.</p>
-       </details>
-       {verified&&<Agree>동행을 위한 개인정보 수집·이용에 동의합니다. (필수)</Agree>}
-       <details><summary>다른 학생에게 무엇이 보이나요?</summary>
-        <p>서로 만나 탑승 의사를 확인할 수 있도록 같은 조 학생에게 임시 별명, 참여·도착 상태, 빠른 메시지, 대표 여부와 탑승 동의 여부를 보여 줘요. 조에서 나가거나 출발이 확정되거나 회차가 끝나면 이 정보는 더 이상 보이지 않아요.</p>
-        <p>혼자 기다리는 동안에는 다른 학생이 조를 옮겨 합류할 수 있도록 같은 회차의 다른 조에 조 번호와 대기 사실이 보일 수 있어요.</p>
-        <p>출발을 확정하면 택시비 정산을 위해 같은 조 동승자에게 회차, 조 번호, 인원과 정산 번호를 행사 마감 정리 때까지 보여 줘요. 학교 메일과 학번은 일행에게 보이지 않아요.</p>
-       </details>
-       {verified?<><label className="agree"><input type="checkbox" name="sharing" required/><span>동행 참여 학생에게 위 정보를 제공하는 데 동의합니다. (필수)</span></label>
-        <p className="small">각 동의를 거부할 수 있어요. 두 항목에 모두 동의해야 택시 동행을 신청할 수 있어요.</p>
-        <button className="btn main" type="submit"><UsersRound aria-hidden="true"/>동행 신청하기</button></>:<a className="btn soft" href="#verify">동행 신청 전 재학 인증하기</a>}
-      </div>}
-     </div>)}
-    </fieldset>
-   </form>:<p className="trip-empty">조건에 맞는 회차가 없어요. 지역이나 검색어를 바꿔 보세요.</p>}
+   {results.length?<>
+    {verified&&count>0&&<p className="trip-hint">출발이 빠른 방부터, 같은 시간이면 혼자 기다리는 방을 먼저 추천해요.</p>}
+    {results.map((row,i)=><DepartureCard key={row.slot.id} row={row} verified={verified} first={i===0} choose={choose}/>)}
+   </>:<p className="trip-empty">조건에 맞는 일정이 없어요. 검색어나 시간을 바꿔 보세요.</p>}
    </>:<p className="trip-empty">아직 공개된 {inbound?'학교행':'귀가행'} 회차가 없어요. 모집 일정이 정해지면 여기에서 확인할 수 있어요.</p>}
    {verified&&<span className="success small"><ShieldCheck aria-hidden="true"/> 재학 인증 완료</span>}
   </section>

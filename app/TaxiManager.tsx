@@ -150,7 +150,7 @@ function CreateTrips({data,run}:Props){
    <button className="tm-preset" type="button" onClick={loadPreset} disabled={!date}>
     <CalendarPlus aria-hidden="true"/><span><b>추천 10회 불러오기</b><small>학교행 14:00 · 귀가행 21:00 / 23:15</small></span>
    </button>
-   <p className="small">모든 시각은 한국 시간이에요. 역마다 일행을 찾기 쉬운 밝은 공공장소를 정하세요. 집결 장소는 참여자에게만 보여요. 심야 회차는 막차와 환승 시간을 확인하세요.</p>
+   <p className="small">모집 중인 회차에서 재학생이 직접 방을 만들거나 골라 참여해요. 시간은 한국 기준이에요. 집결지는 밝은 공공장소로 정하세요. 참여자에게만 보여요. 심야에는 막차와 환승 시간을 확인하세요.</p>
   </>}
   <datalist id="tm-stations">{stations.map(([s])=><option value={s} key={s}/>)}</datalist>
   <datalist id="tm-regions">{directions.flatMap(d=>d.areas.map(a=><option value={a} label={d.name+' · '+a} key={a}/>))}</datalist>

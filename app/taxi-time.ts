@@ -1,14 +1,10 @@
 import {useEffect,useMemo,useReducer} from 'react'
 import type {Dashboard,TripSlot} from './data'
+import {cutoff} from './taxi-rooms'
+export {cutoff,phase} from './taxi-rooms'
 
 const localTime=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'})
 export const when=(v:number)=>localTime.format(v)
-export const cutoff=(t:TripSlot)=>t.closesAt||t.departure
-export function phase(t:TripSlot,now:number){
- if(cutoff(t)<=now)return '모집 마감'
- if(t.state==='paused')return '모집 닫힘'
- return t.opensAt&&now<t.opensAt?'모집 예정':'모집 중'
-}
 export function routeName(t:Pick<TripSlot,'direction'|'destination'>){
  return t.direction==='inbound'?t.destination+' → 삼육대':'삼육대 → '+t.destination
 }
