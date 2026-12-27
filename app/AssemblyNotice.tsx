@@ -5,12 +5,8 @@ import {ktxWindow} from './ktx-checkin'
 import {assemblyHours,assemblyPhase,assemblyStart} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
-const key='samyook.assembly.'+ktxEvent
-const untilKey=key+'.until'
-let seen=false
+const untilKey='samyook.assembly.'+ktxEvent+'.until'
 function hidden(now:number){
- if(seen)return true
- try{if(sessionStorage.getItem(key))return true}catch{}
  try{return Number(localStorage.getItem(untilKey))>now}catch{return false}
 }
 
@@ -40,10 +36,12 @@ export function AssemblyNotice({offset}:{offset:number}){
   }
  },[offset])
 
- // Only on home entry. A later polling response must never take focus.
+ // Each visit mounts a fresh notice. Only the explicit 24-hour opt-out persists.
  useEffect(()=>{
   const modal=ref.current
   if(!modal||hidden(Date.now()+offset))return
+  // Hash navigation can leave focus on the link used to return home.
+  const entryLink=document.activeElement?.closest('a')
   let interrupted=false
   const stop=()=>{interrupted=true}
   window.addEventListener('pointerdown',stop,{once:true})
@@ -53,10 +51,9 @@ export function AssemblyNotice({offset}:{offset:number}){
   Promise.allSettled(motion.map(a=>a.finished)).then(()=>{
    const now=Date.now()+offset
    if(interrupted||!modal.isConnected||document.hidden||!assemblyPhase(now)||hidden(now))return
-   if(document.querySelector('dialog[open]')||document.activeElement!==document.body)return
+   if(document.querySelector('dialog[open]'))return
+   if(document.activeElement!==document.body&&document.activeElement!==entryLink)return
    modal.showModal()
-   seen=true
-   try{sessionStorage.setItem(key,'1')}catch{}
   })
   return ()=>{
    stop()
