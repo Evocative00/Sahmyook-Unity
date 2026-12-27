@@ -68,11 +68,14 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  const unconfirmed=r.parts?.length?ledger(r).unconfirmed:0
  const proof=(i:number)=>(practice?'/api/practice?role=admin&':'/api?')+'proof='+encodeURIComponent(r.id)+'&n='+i
  const kakao=r.receipts?.some(item=>item.kind==='kakao')
+ const general=r.receipts?.some(item=>item.kind==='other')
+ const rail=r.receipts?.some(item=>item.kind==='ktx')
+ const held=rail&&(!r.ktx||!!r.ktx.hold)
  const warnings=(r.risk||[]).filter(t=>!kakao||t!==kakaoCheck&&!(t==='직접 판독 필요'&&r.receipts?.every(item=>item.kind==='kakao'&&item.reasons.length)))
- const confirmRequired=kakao||!!r.risk?.length
+ const confirmRequired=rail||general||kakao||!!r.risk?.length
  const original=(i:number)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>
  const action=(action:string,label:string,extra={},danger=false)=><button type="button"
-  disabled={action==='approve'&&confirmRequired&&!riskConfirmed||action==='reject'&&!note.trim()}
+  disabled={action==='approve'&&(held||confirmRequired&&!riskConfirmed)||action==='reject'&&!note.trim()}
   className={'btn '+(danger?'soft':'main')} onClick={()=>{
    const amounts=action==='closePartial'&&unconfirmed?'\n수령 '+won(r.received||0)+'만 집계하고 미확인액 '+won(unconfirmed)+'은 다시 배정하지 않습니다.':''
    if(confirm(won(r.amount)+' · '+r.id+amounts+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
@@ -96,6 +99,10 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
   action('closePartial',unconfirmed?'추가 후원 없이 미확인 종료':'추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
+ {rail&&<div className={'proof-check'+(held?' flagged':'')}>
+  <strong>{r.ktx?.at?'KTX 현장 인증 완료 · '+mark(r.ktx.at):'KTX 현장 인증 대기'}</strong>
+  {held&&<p>{r.ktx?.hold||'최신 인증 상태를 확인해 주세요.'} 승인 전까지 후원 연결이 보류됩니다.</p>}
+ </div>}
  {r.receipts?.length&&r.receipts.length===r.proof?r.receipts.map((item,i)=><section key={i} className="stack">
   {item.kind==='kakao'?<div className={'proof-check'+(item.reasons.length?' flagged':'')}>
    <h3>증빙 {i+1} · 카카오 T 택시 이용 상세</h3>
@@ -103,17 +110,27 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    <b>{item.reasons.length?'수동 검토 필요':'판독 정보 일치 · 원본 확인 필요'}</b>
    {!!item.reasons.length&&<ul>{item.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul>}
    <p className="small">다른 영수증이거나 운행·결제가 확인되지 않으면 반려해 주세요.</p>
+  </div>:item.kind==='ktx'?<div className="proof-check">
+   <h3>증빙 {i+1} · KTX {item.direction==='inbound'?'상경편':'귀가편'}</h3>
+   <p>{item.date} {item.time} · {item.station}역 {item.direction==='inbound'?'도착':'출발'} · {won(item.amount)}</p>
+   <p className="small">학생이 입력한 내용입니다. 코레일 이용 증빙의 열차 종류, 구간, 일시와 실결제액을 대조하세요. 예매만 한 표와 취소·환불 건은 반려해 주세요.</p>
   </div>:<div className="proof-check">
    <h3>증빙 {i+1} · 일반 교통</h3>
-   <p className="small">택시비가 포함됐다면 반려하고 카카오 T ‘택시 이용 상세’로 다시 신청하도록 안내해 주세요.</p>
+   <p className="small">KTX나 택시가 포함됐다면 반려하고 각각 KTX 또는 카카오 T로 다시 신청하도록 안내해 주세요.</p>
   </div>}
   <div className="proofs">{original(i)}</div>
  </section>):<div className="proofs">{Array.from({length:r.proof||0},(_,i)=>original(i))}</div>}
  <p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
-  {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/><span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':kakao?'카카오 T ‘택시 이용 상세’ 원본에서 행사일, 학교 위치와 이동 방향, 결제 완료 여부와 실부담액을 대조했고 중복 지원이 아님을 확인했습니다.':'실제 결제 내역과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.'}</span></label>}
- {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap})}{action('reject','반려',{},true)}</div>}
+ {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
+  <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':<>
+   {rail&&'KTX 이용 일시·역과 현장 인증 시각을 대조했습니다. '}
+   {general&&'일반 교통 증빙에 KTX나 택시가 없음을 확인했습니다. '}
+   {kakao&&'카카오 T 이용 상세에서 행사일, 학교 위치와 이동 방향을 대조했습니다. '}
+   원본의 결제 내역·실부담액과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.
+  </>}</span></label>}
+ {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:general&&riskConfirmed})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
  {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"
@@ -164,7 +181,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
    <p>{filter||query?'조건에 맞는 신청이 없습니다.':d.config.accepting?'아직 신청이 없습니다. 학생이 영수증을 제출하면 여기에 표시됩니다.':'교통비 신청 접수가 닫혀 있습니다.'}</p>
    {filter||query?<button type="button" className="btn soft" onClick={()=>go('review')}>전체 신청 보기</button>:!d.config.accepting&&<button type="button" className="btn soft" onClick={()=>go('settings')}>행사 설정으로 이동</button>}
  </div>}
- {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev+JSON.stringify(r.risk)} r={r} run={run} now={d.serverNow} desk={id=>go('disputes','ref:'+id)}/>)}
+ {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev+JSON.stringify(r.risk)+(r.ktx?.at||'')} r={r} run={run} now={d.serverNow} desk={id=>go('disputes','ref:'+id)}/>)}
  {pages>1&&<div className="row"><button className="btn soft" type="button" disabled={current===1} onClick={()=>paginate(current-1)}>이전</button><span>{current} / {pages} 페이지</span><button className="btn soft" type="button" disabled={current===pages} onClick={()=>paginate(current+1)}>다음</button></div>}</section>}
  {tab==='end'&&<section className="box stack"><h2>마감 후 개인정보 삭제</h2><p>누적 수령 확인 {d.stats.done}건 · 총 {won(d.stats.total)}</p>
  <div className="total"><span>미대조 {checks.unchecked}건 · {won(checks.uncheckedAmount)}{checks.mismatch>0?' · 금액 불일치 '+checks.mismatch+'건':''}</span>

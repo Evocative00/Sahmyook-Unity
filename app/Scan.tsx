@@ -5,12 +5,13 @@ import {CheckCircle2,ClipboardCheck,ScanLine} from 'lucide-react'
 import {suggestedFare} from './application-flow'
 import {interpretReceipt,readText,receiptHash,reportsFor,type Reading} from './receipt-reader'
 
-import type {ReceiptPic} from './receipt-files'
+import {ktxFare,type ReceiptPic} from './receipt-files'
+import {ktxEvent} from './ktx'
 import type {KakaoTrip} from './kakao-rules'
-import {assessKakaoTrip,type ClaimReceipt} from './kakao-claim'
+import {assessKakaoTrip,checkClaimReceipts} from './kakao-claim'
 import {won} from './data'
 
-type Result=Reading & {trip?:KakaoTrip;wrongMode?:boolean}
+type Result=Reading & {trip?:KakaoTrip;wrongMode?:boolean;railDetected?:boolean}
 type Source={src:string;file?:File}
 const messages:Record<string,string>={
   unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인하세요.',
@@ -34,10 +35,12 @@ async function scanPhoto({src,file}:Source,signal:AbortSignal):Promise<Result>{
   }catch{return {hash,flags:['unreadable'],amounts:[]}}
  }
  const text=signal.aborted?'':await readText(src,signal).catch(()=>'')
- return {...interpretReceipt(text,hash),wrongMode:/택시(?:이용상세|운임|요금|정보|영수증)|taxiusagedetails|카카오T택시/i.test(text.replace(/\s/g,''))}
+ const compact=text.normalize('NFKC').replace(/\s/g,'')
+ return {...interpretReceipt(text,hash),wrongMode:/택시(?:이용상세|운임|요금|정보|영수증)|taxiusagedetails|카카오T택시/i.test(compact),
+  railDetected:/KTX/i.test(compact)}
 }
 
-export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string){
+export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string,ktxEnabled:boolean){
  const first=pics[0]?.src,second=pics[1]?.src,a=pics[0]?.taxi?.file,b=pics[1]?.taxi?.file
  const images=useMemo(()=>[...(first?[{src:first,file:a}]:[]),...(second?[{src:second,file:b}]:[])],[first,second,a,b])
  const [result,setResult]=useState<{images:Source[];readings:Result[]}>()
@@ -69,16 +72,22 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
  const busy=readings.length!==images.length
  const scan=reportsFor(readings,inbound+outbound)
  const taxi=pics.some(p=>p.taxi)
- const receipts=pics.map((p,i):ClaimReceipt=>{
+ const ktx=pics.some(p=>p.ktx)
+ const railPaid={inbound:ktxFare(pics,'inbound',inbound),outbound:ktxFare(pics,'outbound',outbound)}
+ const receipts=pics.map((p,i)=>{
+  if(p.ktx){
+   const {direction,station,date,time}=p.ktx
+   return {kind:'ktx' as const,direction,station,date,time,amount:railPaid[direction]}
+  }
   if(!p.taxi)return {kind:'other' as const}
   const trip=readings[i]?.trip
-  return {kind:'kakao' as const,direction:p.taxi.direction,...(trip?{trip}:{manual:true})}
+  return {kind:'kakao' as const,direction:p.taxi.direction,...(trip?{trip}:{manual:true as const})}
  })
  const issues=pics.map((p,i)=>{
   if(!p.taxi||busy)return []
   const trip=readings[i]?.trip,direction=p.taxi.direction
   if(!trip)return ['카카오 T의 ‘택시 이용 상세’ 화면이라면 그대로 제출해 주세요. 운영진이 직접 확인해요.']
-  const amount=(direction==='inbound'?inbound:outbound)||trip.amount
+  const amount=Math.max(0,(direction==='inbound'?inbound:outbound)-railPaid[direction])||trip.amount
   const reasons=assessKakaoTrip(trip,direction,date,amount).reasons
   if(pics.length===2&&pics.every(photo=>photo.taxi?.direction===direction))reasons.push('같은 방향의 택시 두 건을 운영진이 함께 확인해요.')
   return reasons
@@ -87,18 +96,26 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
  const missingDirection=taxi&&pics.every(p=>p.taxi)&&(
   inbound>0&&!pics.some(p=>p.taxi?.direction==='inbound')?'오는 길':
   outbound>0&&!pics.some(p=>p.taxi?.direction==='outbound')?'귀갓길':'')
- const wrongMode=readings.some(r=>r.wrongMode)
- const problem=wrongMode?'택시 영수증이 보입니다. 해당 사진을 삭제하고 ‘카카오 T 택시’를 선택해 다시 첨부해 주세요.':
+ const wrongTaxi=readings.some(r=>r.wrongMode)
+ const wrongRail=date===ktxEvent&&readings.some((r,i)=>r.railDetected&&!pics[i]?.ktx)
+ const unavailable=!ktxEnabled&&(ktx||wrongRail)
+ const wrongMode=wrongTaxi||wrongRail||unavailable
+ const checked=ktx?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null
+ const tickets=checked&&'items' in checked?checked.items.map(item=>item.receipt).filter(r=>r.kind==='ktx'):[]
+ const problem=unavailable?'지금은 KTX를 신청할 수 없어요. KTX 영수증과 해당 운임을 빼고 신청해 주세요.':
+  wrongTaxi?'택시 영수증이 보입니다. 해당 사진을 삭제하고 ‘카카오 T 택시’를 선택해 다시 첨부해 주세요.':
+  wrongMode?'KTX 영수증이 보여요. 해당 사진을 삭제하고 ‘KTX’를 선택해 다시 첨부해 주세요.':
+  checked&&'error' in checked?checked.error:
   pics.some(p=>p.taxi?.direction==='inbound'&&!inbound)?'오는 길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   pics.some(p=>p.taxi?.direction==='outbound'&&!outbound)?'귀갓길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   missingDirection?missingDirection+' 영수증을 추가하거나 신청 금액을 확인해 주세요.':''
- return {scan,receipts,readings,busy,taxi,manual,issues,problem,progress,wrongMode,
-  stop:()=>interrupt.current?.abort(),suggestion:taxi||wrongMode?0:suggestedFare(readings)}
+ return {scan,receipts,readings,busy,taxi,ktx,tickets,railPaid,manual,issues,problem,progress,wrongMode,
+  stop:()=>interrupt.current?.abort(),suggestion:taxi||ktx||wrongMode?0:suggestedFare(readings)}
 }
 
 type Report=ReturnType<typeof useReceiptScan>
 
-export function TaxiResult({report,index,amount,apply}:{report:Report;index:number;amount:number;apply:(value:number)=>void}){
+export function TaxiResult({report,index,amount,rail,apply}:{report:Report;index:number;amount:number;rail:number;apply:(value:number)=>void}){
  const result=report.readings[index],issues=report.issues[index]
  if(!result)return null
  const t=result.trip
@@ -111,7 +128,8 @@ export function TaxiResult({report,index,amount,apply}:{report:Report;index:numb
    <div><dt>결제 금액</dt><dd>{t.amount?won(t.amount):'확인 필요'}</dd></div>
   </dl>}
   {issues.map(text=><p key={text}>{text}</p>)}
-  {t&&t.confirmed&&t.amount>0&&t.amount<=1000000&&!amount&&<button type="button" className="link" onClick={()=>apply(t.amount)}>{won(t.amount)} 입력하기</button>}
+  {t&&t.confirmed&&t.amount>0&&t.amount+rail<=1000000&&(!amount||rail>0&&amount!==t.amount)&&<button type="button" className="link"
+   onClick={()=>apply(t.amount+rail)}>{rail>0&&'KTX 포함 합계 '}{won(t.amount+rail)} 입력하기</button>}
  </div>
 }
 
@@ -119,7 +137,7 @@ export function Scan({report}:{report:Report}){
  const {busy,scan,receipts,progress,stop}=report
  if(!receipts.length)return null
  if(report.wrongMode)return <p className="error" role="alert">{report.problem}</p>
- const notes=[...new Set(scan.flatMap((r,i)=>receipts[i].kind==='other'?r.flags:r.flags.filter(f=>f==='duplicate')))]
+ const notes=[...new Set(scan.flatMap((r,i)=>receipts[i].kind!=='kakao'?r.flags:r.flags.filter(f=>f==='duplicate')))]
  if(!busy&&!notes.length&&report.taxi)return null
  return <div className="note" role="status" aria-live="polite">
   <ScanLine size={19}/>

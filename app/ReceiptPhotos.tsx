@@ -3,9 +3,11 @@
 import {useEffect,useId,useRef,useState,type ReactNode,type ChangeEvent} from 'react'
 import {Camera,Check,Images,RefreshCw,Trash2,X,ZoomIn} from 'lucide-react'
 import type {Direction} from './kakao-rules'
+import {ktxEvent} from './ktx'
+import {KtxTicket} from './KtxTicket'
 import {photo} from './Ride'
 import {ReceiptGuide} from './ReceiptGuide'
-import {type ReceiptPic,readReceipts,fileSize,maxPhotoMB,receiptLimit,receiptTypeNames,receiptTypes} from './receipt-files'
+import {type ReceiptPic,readReceipts,fileSize,maxPhotoMB,receiptLimit,receiptTypeNames,receiptTypes,splitKtxFare} from './receipt-files'
 import './receipt-photos.css'
 
 type Props={
@@ -14,8 +16,10 @@ type Props={
   onChange:(next:ReceiptPic[])=>void
   busy:boolean
   onBusy:(processing:boolean)=>void
-  taxiDirection:Direction
+  direction:Direction
+  totals:Record<Direction,number>
   eventDate:string
+  ktxEnabled:boolean
   both:boolean
   result:(direction:Direction,index:number)=>ReactNode
   practiceReceipt?:()=>Promise<File>
@@ -52,9 +56,14 @@ function Attached({pic,number,busy,remove,replace,children}:{children:ReactNode;
   </li>
 }
 
-export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt,taxiDirection,eventDate,both,result}:Props){
-  const [mode,pick]=useState<'other'|'kakao'>(group?'kakao':'other')
+export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt,direction,totals,eventDate,ktxEnabled,both,result}:Props){
+  const [selected,pick]=useState<'other'|'kakao'|'ktx'>(group?'kakao':'other')
+  const ticket=photos.find(p=>p.ktx)?.ktx
+  const showKtx=eventDate===ktxEvent&&!group&&!practiceReceipt&&(both||!ticket)
+  const canAddKtx=showKtx&&ktxEnabled
+  const mode=selected==='ktx'&&!canAddKtx?'other':selected
   const taxi=mode==='kakao'&&!practiceReceipt
+  const ktx=mode==='ktx'
   const [errors,setErrors]=useState<string[]>([])
   const hint=useId()
   const area=useRef<HTMLDivElement>(null)
@@ -72,7 +81,7 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
     // Clearing the field lets the same file be picked again after it was removed.
     if(e)e.currentTarget.value=''
     if((!files.length&&!practiceReceipt)||busy)return
-    const room=at<0&&!taxi?remaining:1
+    const room=at<0&&!taxi&&!ktx?remaining:1
     if(files.length>room){
       setErrors(['영수증은 최대 '+limit+'장까지 첨부할 수 있어요. '+room+'장만 선택해 주세요.'])
       return
@@ -82,7 +91,8 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
     onBusy(true)
     try{
       if(practiceReceipt)files.push(await practiceReceipt())
-      const {next,problems}=await readReceipts(photos,files,at,photo,taxi?taxiDirection:undefined)
+      const railDirection=ticket?(ticket.direction==='inbound'?'outbound':'inbound'):direction
+      const {next,problems}=await readReceipts(photos,files,at,photo,taxi?direction:ktx?{ktx:railDirection}:undefined)
       if(current!==version.current)return
       setErrors(problems)
       if(next!==photos)onChange(next)
@@ -103,10 +113,14 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
       <h3>{title}<span className="fare-required">필수</span></h3>
       <span role="status">{busy?'사진 처리 중…':photos.length+' / '+limit+'장'}</span>
     </div>
-    {!practiceReceipt&&!group&&!photos.length&&<p className="receipt-policy">택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받습니다.</p>}
+    {!practiceReceipt&&!group&&!photos.length&&<p className="receipt-policy">택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받습니다.{canAddKtx&&' KTX는 ‘KTX’를 선택해 방향별로 한 장씩 첨부하세요.'}</p>}
+    {ktxEnabled&&(ktx||ticket)&&<p className="receipt-policy">오는 길은 12월 27~28일 서울역·용산역 도착, 귀갓길은 28~29일 두 역 중 한 곳에서 출발하는 KTX를 지원해요. 신청 전후에 관계없이 총회 당일 현장 위치 확인이 한 번 필요해요.</p>}
     {photos.length>0&&<ul className="receipt-files">
       {photos.map((pic,i)=><Attached key={i} pic={pic} number={i+1} busy={busy} remove={()=>remove(i)}
-        replace={practiceReceipt?undefined:e=>void select(e,i)}>
+        replace={practiceReceipt||pic.ktx&&!ktxEnabled?undefined:e=>void select(e,i)}>
+        {pic.ktx&&<KtxTicket ticket={pic.ktx} number={i+1} both={both} busy={busy||!ktxEnabled}
+         total={totals[pic.ktx.direction]} split={splitKtxFare(photos,pic.ktx.direction)}
+         update={next=>onChange(photos.map((p,j)=>i===j?{...p,ktx:next}:p))}/>}
         {pic.taxi&&<div className="taxi-evidence">
           {both?<div className="receipt-types" role="group" aria-label={'카카오 T 영수증 '+(i+1)+' 이동 방향'}>
             {(['inbound','outbound'] as const).map(dir=><button key={dir} type="button" disabled={busy}
@@ -121,25 +135,29 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
     {remaining>0&&(practiceReceipt?<button type="button" className="btn practice-sample" disabled={busy} onClick={()=>void select()}><Images size={20} aria-hidden="true"/>예시 영수증 첨부 · 12,300원</button>
     :<>
       {photos.length>0&&<b className="small">영수증 한 장 더 추가하기 (선택)</b>}
-      {!group&&<div className="receipt-types" role="group" aria-label={photos.length?'추가할 영수증 종류':'영수증 종류'}>
-        {(['other','kakao'] as const).map(k=><button type="button" key={k} disabled={busy} aria-pressed={k===mode}
-         onClick={()=>{pick(k);setErrors([])}}>{k==='other'?'버스·지하철·철도':'카카오 T 택시'}</button>)}
+      {!group&&<div className={'receipt-types'+(showKtx?' with-ktx':'')} role="group" aria-label={photos.length?'추가할 영수증 종류':'영수증 종류'}>
+        {(['other','ktx','kakao'] as const).map(k=>(k!=='ktx'||showKtx)&&<button type="button" key={k} disabled={busy||k==='ktx'&&!canAddKtx} aria-pressed={k===mode}
+         style={k==='ktx'&&!canAddKtx?{opacity:.55,cursor:'not-allowed'}:undefined}
+         aria-describedby={k==='ktx'&&!canAddKtx?hint+'-paused':undefined}
+         onClick={()=>{pick(k);setErrors([])}}>{k==='other'?'버스·지하철 등':k==='ktx'?'KTX':'카카오 T 택시'}</button>)}
       </div>}
+      {showKtx&&!ktxEnabled&&<p id={hint+'-paused'} className="small">현재 KTX 현장 인증이 중지되어 KTX 신청을 받지 않아요. 다른 교통비는 신청할 수 있어요.</p>}
       <p id={hint}>{taxi?<>{group&&<b>카카오 T ‘택시 이용 상세’ 캡처만 받습니다.<br/></b>}
-       {group?'출발지의 학교명':both?'학교명':taxiDirection==='inbound'?'도착지의 학교명':'출발지의 학교명'}과 이용 일시, 결제 금액을 남겨 주세요.<br/>집 주소, 기사명, 차량·카드번호는 가려 주세요.</>
-       :<>날짜·시간·교통수단·결제액이 보이게 해 주세요.<br/>이름, 상세 주소, 카드번호는 가려 주세요.</>}</p>
+       {group?'출발지의 학교명':both?'학교명':direction==='inbound'?'도착지의 학교명':'출발지의 학교명'}과 이용 일시, 결제 금액을 남겨 주세요.<br/>집 주소, 기사명, 차량·카드번호는 가려 주세요.</>
+       :ktx?<>KTX 이용 일시, 출발·도착역, 실결제액이 보이는 운임 영수증을 올려 주세요.<br/>이름, 예약·좌석·카드번호, QR·바코드는 가려 주세요.</>
+       :<>{eventDate===ktxEvent&&'KTX와 택시를 제외한 교통수단만 선택해 주세요. '}날짜·시간·교통수단·결제액이 보이게 해 주세요.<br/>이름, 상세 주소, 카드번호는 가려 주세요.</>}</p>
       <div className={'receipt-choices'+(taxi?' taxi-picker':'')}>
        {!taxi&&<label><Camera size={20} aria-hidden="true"/>직접 촬영
         <input type="file" capture="environment" accept="image/*" disabled={busy} aria-describedby={hint} onChange={e=>void select(e)}/>
        </label>}
-       <label><Images size={20} aria-hidden="true"/>{taxi?photos.length?'카카오 T 캡처 추가':'카카오 T 캡처 선택':photos.length?'사진 추가':'사진 선택'}
-        <input type="file" accept={accept} multiple={!taxi&&remaining>1} disabled={busy} aria-describedby={hint} onChange={e=>void select(e)}/>
+       <label><Images size={20} aria-hidden="true"/>{taxi?photos.length?'카카오 T 캡처 추가':'카카오 T 캡처 선택':<>{ktx&&'KTX '}{photos.length?'사진 추가':'사진 선택'}</>}
+        <input type="file" accept={accept} multiple={!taxi&&!ktx&&remaining>1} disabled={busy} aria-describedby={hint} onChange={e=>void select(e)}/>
        </label>
       </div>
     </>)}
     {errors.length>0&&<div role="alert">{errors.map((text,i)=><p key={i} className="error">{text}</p>)}</div>}
     {!practiceReceipt&&<>
-      <ReceiptGuide group={group} eventDate={eventDate}/>
+      <ReceiptGuide group={group} eventDate={eventDate} ktxEnabled={ktxEnabled}/>
       <p className="receipt-limits">{receiptTypeNames} · 장당 {maxPhotoMB}MB 이하 · 최대 {limit}장</p>
     </>}
   </div>

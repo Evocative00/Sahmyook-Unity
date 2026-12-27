@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {assessKakaoTrip,checkClaimReceipts} from '../app/kakao-claim.ts'
+import {ktxAt} from '../app/ktx.ts'
 
 const day='2026-12-28'
 const campus={state:'campus',label:'삼육대학교'}
@@ -9,11 +10,69 @@ const trip={date:day,start:'17:01',end:'17:26',amount:12000,confirmed:true,origi
 const inbound={kind:'kakao',direction:'inbound',trip}
 const outbound={kind:'kakao',direction:'outbound',trip:{...trip,start:'20:03',end:'20:13',origin:campus,destination:outside}}
 const other={kind:'other'}
+const toSeoul={kind:'ktx',direction:'inbound',station:'서울',date:'2026-12-27',time:'23:59',amount:12000}
+const fromSeoul={kind:'ktx',direction:'outbound',station:'용산',date:'2026-12-29',time:'00:00',amount:12000}
 const fare={inbound:12000,outbound:0,group:false,photoCount:1,eventDate:day}
 const round={photoCount:2,outbound:12000}
 const joint={inbound:0,outbound:12000,group:true}
 const check=(raw,changes)=>checkClaimReceipts(raw,{...fare,...changes})
 const reviews=(raw,changes)=>check(raw,changes).items.map(item=>item.receipt)
+
+test('KTX는 서울·용산 도착일 27~28일, 출발일 28~29일을 한국 시간으로 대조한다',()=>{
+ for(const station of ['서울','용산']){
+  for(const date of ['2026-12-27',day]){
+   const ticket={...toSeoul,date,station}
+   assert.deepEqual(reviews([ticket]),[ticket])
+  }
+  for(const date of [day,'2026-12-29']){
+   const ticket={...fromSeoul,date,station}
+   assert.deepEqual(reviews([ticket],{inbound:0,outbound:12000}),[ticket])
+  }
+ }
+ assert.equal(ktxAt(toSeoul),Date.UTC(2026,11,27,14,59))
+ assert.equal(ktxAt(fromSeoul),Date.UTC(2026,11,28,15,0))
+ for(const date of ['2026-12-26','2026-12-29','2027-12-27','2026-12-28T00:00'])assert(check([{...toSeoul,date}]).error)
+ for(const date of ['2026-12-27','2026-12-30','2027-12-29'])assert(check([{...fromSeoul,date}],{inbound:0,outbound:12000}).error)
+ assert(check([toSeoul],{eventDate:'2026-12-29'}).error)
+})
+
+test('KTX 필수 항목과 실부담액은 직접 검증하며 위치 인증값 등 추가 필드는 받지 않는다',()=>{
+ for(const patch of [{direction:'return'},{station:'수서'},{station:'광명'},{station:''},{date:null},{time:'24:00'},
+  {time:'10:60'},{time:'4:00'},{time:'12:34:56'},{time:1234},{amount:0},{amount:-1},{amount:12.5},{amount:'12000'},
+  {amount:1000001},{amount:11999},{amount:12001},{checkinAt:1},{manual:true},{raw:'private'}]){
+  assert(check([{...toSeoul,...patch}]).error,JSON.stringify(patch))
+ }
+ assert(check([fromSeoul],joint).error)
+ assert(check([fromSeoul]).error)
+ assert(check([toSeoul],{outbound:12000}).error)
+ assert(check([toSeoul,toSeoul],{photoCount:2,inbound:24000}).error)
+ assert(check([toSeoul,{...other,ktx:toSeoul}],round).error)
+})
+
+test('왕복 KTX의 사진 순서와 무관하게 상경편 도착 후에만 귀가편이 출발할 수 있다',()=>{
+ const arrive={...toSeoul,date:day,time:'14:10'}
+ const depart={...fromSeoul,date:day,time:'18:30'}
+ for(const pair of [[toSeoul,fromSeoul],[depart,arrive],[arrive,outbound],[inbound,depart]]){
+  assert.deepEqual(reviews(pair,round).map(r=>r.kind),pair.map(r=>r.kind))
+ }
+ for(const time of ['14:10','06:59'])assert(check([{...depart,time},arrive],round).error)
+ assert(check([{...arrive,amount:10000},depart],round).error)
+})
+
+test('KTX와 같은 방향의 교통비는 열차 운임을 빼고 택시 판독액을 대조한다',()=>{
+ const shared={photoCount:2,inbound:24000}
+ for(const pair of [[toSeoul,inbound],[inbound,toSeoul]]){
+  const result=reviews(pair,shared)
+  assert.deepEqual(result.find(r=>r.kind==='kakao').reasons,[])
+  assert.deepEqual(result.find(r=>r.kind==='ktx'),toSeoul)
+  assert(check(pair,{photoCount:2}).error)
+  assert(check(pair,{...shared,outbound:12000}).error)
+ }
+ assert.deepEqual(reviews([fromSeoul,outbound],{...shared,inbound:0,outbound:24000})[1].reasons,[])
+ assert.match(reviews([inbound,toSeoul],{...shared,inbound:25000})[0].reasons.join(' '),/신청 금액/)
+ assert.deepEqual(reviews([other,toSeoul],shared),[other,toSeoul])
+ assert.deepEqual(reviews([toSeoul,other],round),[toSeoul,other])
+})
 
 test('사진 수만큼 영수증 종류를 명시해야 하며 다른 이름과 임의 필드는 받지 않는다',()=>{
  for(const raw of [undefined,{},[],[null],[{kind:'taxi'}],[{kind:'Kakao'}],[{...other,direction:'inbound'}],

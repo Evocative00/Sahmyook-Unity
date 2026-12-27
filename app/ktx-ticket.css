@@ -1,0 +1,7 @@
+.receipt-types.with-ktx{grid-template-columns:minmax(0,1.3fr) minmax(0,.7fr) minmax(0,1.2fr)}
+.ktx-ticket{display:grid;grid-column:1/-1;gap:9px}
+.ktx-fields{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr))}
+.ktx-ticket .field{font-size:.875rem;gap:5px}
+.ktx-ticket :is(select,input[type=time]){min-height:46px;padding:9px 7px;font-size:1rem}
+.ktx-ticket strong{color:var(--green);font-size:.9375rem}
+.ktx-ticket p{font-size:.875rem}

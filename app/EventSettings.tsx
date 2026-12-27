@@ -4,7 +4,9 @@ import {useState, type FormEvent} from 'react'
 import {CheckCircle2, CircleAlert} from 'lucide-react'
 import {Field, type Run} from './Ride'
 import {UrgentField} from './UrgentNotice'
-import {phases, won, type Dashboard} from './data'
+import {ktxConsent, phases, won, type Dashboard} from './data'
+import {ktxEvent} from './ktx'
+import {ktxHours} from './ktx-checkin'
 import {intakeChanges, missingDetails} from './operations'
 import {siteUrl} from './site.mjs'
 import {supportContact} from './support-contact'
@@ -13,14 +15,25 @@ import './event-support.css'
 export function EventSettings({data,run}:{data:Dashboard;run:Run}){
  const {config:c,paymentReady}=data
  const [draft,setDraft]=useState(c)
+ const currentPolicy=c.ktxPolicy?.trim()||''
+ const [ktxOn,setKtxOn]=useState(c.date===ktxEvent&&!!currentPolicy)
+ const [reviewed,setReviewed]=useState(false)
+ const ktxEnabled=draft.date===ktxEvent&&ktxOn
+ const ktxPolicy=ktxEnabled?draft.ktxPolicy?.trim()||'':''
+ const policyChanged=ktxPolicy!==currentPolicy
+ const reviewRequired=ktxEnabled&&policyChanged
+ const invalidPolicy=ktxEnabled&&(!ktxPolicy||ktxPolicy.length>1800||/[\u0000-\u0009\u000b-\u001f]/.test(ktxPolicy))
  const change=(key:keyof typeof c,value:string|number)=>setDraft(prev=>({...prev,[key]:value}))
  const changes=intakeChanges(c,draft)
+ if(policyChanged)changes.push(!ktxEnabled?'KTX 신청 및 현장 인증 중지':!currentPolicy?'KTX 신청 및 현장 인증 허용':'KTX 위치정보 약관 변경')
  const missing=missingDetails(draft)
  const contact=supportContact(draft.contact)
  const invalidContact=contact.kind==='invalid'
+ const missingKtxContact=ktxEnabled&&contact.kind==='empty'
  if(invalidContact)missing.push('공개 문의처 형식')
  const opening=!!(draft.accepting||draft.funding)
- const blocked=!!(invalidContact||opening&&missing.length||draft.funding&&!c.funding&&paymentReady===false)
+ const blocked=!!(invalidContact||opening&&missing.length||draft.funding&&!c.funding&&paymentReady===false||
+  missingKtxContact||invalidPolicy||reviewRequired&&!reviewed)
 
  function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -28,11 +41,13 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
   const form=new FormData(e.currentTarget)
   if(changes.length&&!confirm([
    changes.join(' · '),
-   opening?draft.date+' · '+draft.place.trim()+' · 1인 최대 '+won(draft.cap):'새 신청과 후원 연결을 모두 닫습니다.',
+   opening?draft.date+' · '+draft.place.trim()+' · 1인 최대 '+won(draft.cap):'교통비 신청과 후원 연결은 모두 닫힌 상태가 됩니다.',
+   ...(ktxEnabled?['KTX 위치정보 약관을 공개하고, 교통비 접수와 별도로 지정 시간에 위치 인증을 허용합니다.']:[]),
    '저장하면 참여자 화면에 바로 적용됩니다. 기존 연결과 수령 확인은 유지됩니다.',
    '변경 사항을 저장할까요?'
   ].join('\n')))return
   void run('save',{...Object.fromEntries(form),rev:c.rev,cap:draft.cap,contact:contact.value,
+   ktxPolicy,...(reviewRequired&&reviewed?{ktxReviewed:true}:{}),
    accepting:draft.accepting,funding:draft.funding,responseMinutes:Number(form.get('responseMinutes'))},
    changes.length?'접수 상태를 변경했습니다.':'행사 정보를 저장했습니다.')
  }
@@ -52,7 +67,10 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     {missing.length?<><CircleAlert size={18} aria-hidden="true"/>접수 전 입력할 항목　{missing.join(' · ')}</>:<><CheckCircle2 size={18} aria-hidden="true"/>필수 행사 정보를 모두 입력했습니다.</>}
    </div>
    <div className="pair">
-    <Field label="총회 날짜"><input name="date" type="date" required={opening} value={draft.date} onChange={e=>change('date',e.target.value)}/></Field>
+    <Field label="총회 날짜"><input name="date" type="date" required={opening} value={draft.date} onChange={e=>{
+     change('date',e.target.value)
+     if(e.target.value!==ktxEvent){setKtxOn(false);setReviewed(false)}
+    }}/></Field>
     <Field label="장소"><input name="place" required={opening} maxLength={100} placeholder="행사 장소" value={draft.place} onChange={e=>change('place',e.target.value)}/></Field>
     <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/>
      <span className="muted">오는 길·귀갓길·대표 택시비를 합산합니다. 이미 배정한 개인별 금액보다 낮게 설정할 수 없습니다.</span>
@@ -64,7 +82,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    </div>
    <div className="op-contact">
     <Field label="공개 문의처">
-     <input name="contact" maxLength={100} required={opening} placeholder="카카오톡 1:1 오픈채팅 링크 또는 운영용 연락처"
+     <input name="contact" maxLength={100} required={opening||ktxEnabled} placeholder="카카오톡 1:1 오픈채팅 링크 또는 운영용 연락처"
       autoComplete="off" autoCapitalize="none" spellCheck={false} aria-invalid={invalidContact}
       aria-describedby={invalidContact?'contact-hint contact-error':'contact-hint'}
       value={draft.contact} onChange={e=>change('contact',e.target.value)}/>
@@ -79,6 +97,29 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     <p className="small">저장하면 누구나 볼 수 있어요. 개인 연락처나 인증 정보는 입력하지 마세요.{contact.kind==='chat'&&' 미리보기에서 운영진의 1:1 채팅방이 맞는지 확인하세요.'}</p>
    </div>
   </section>
+  {draft.date===ktxEvent&&<section className="box stack">
+   <h2>KTX 지원 설정</h2>
+   <label className="switch">
+    <span>KTX 신청 및 현장 인증 <b>{ktxEnabled?'허용':'중지'}</b></span>
+    <input type="checkbox" aria-label="KTX 신청 및 현장 인증 허용" checked={ktxEnabled}
+     onChange={e=>{setKtxOn(e.target.checked);setReviewed(false)}}/>
+   </label>
+   <p className="small">KTX 신청은 교통비 접수 중에만 가능해요. 위치 인증은 접수 상태와 별도로 {ktxHours}에 허용돼요. 이 설정을 꺼도 다른 교통비와 후원 연결 설정은 유지돼요.</p>
+   {ktxEnabled?<div className="urgent-editor">
+    <label htmlFor="ktx-policy">공개 위치정보 이용약관 (필수)</label>
+    <p className="small" id="ktx-policy-help">운영자 명칭·주소·연락처, 이용 목적과 보유 기간, 이용자 권리와 동의 철회 방법을 명시하세요. 신고 대상 여부, 이용 기록 보존 의무와 국외 처리 사항도 확인하세요. 저장한 약관은 이용 안내와 위치 동의 화면에 공개됩니다.</p>
+    <textarea id="ktx-policy" required rows={7} minLength={1} maxLength={1800} value={draft.ktxPolicy??''}
+     aria-describedby="ktx-policy-help" aria-invalid={invalidPolicy}
+     onChange={e=>{change('ktxPolicy',e.target.value);setReviewed(false)}}/>
+    <p className="small">{ktxPolicy.length.toLocaleString('ko-KR')} / 1,800자 · 탭과 제어 문자는 사용할 수 없습니다.</p>
+    {missingKtxContact&&<p role="alert" className="error">KTX 지원에 필요한 공개 문의처를 위에 입력하세요.</p>}
+    <details><summary>약관과 함께 표시되는 위치정보 안내</summary><p className="small">{ktxConsent}</p></details>
+    {(reviewRequired||invalidPolicy)&&<label className="agree">
+     <input type="checkbox" required disabled={invalidPolicy} checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
+     <span>공개할 약관과 위치정보 안내를 검토했고, 신고·기록 보존·국외 처리 관련 사항을 확인했습니다.</span>
+    </label>}
+   </div>:currentPolicy&&<p className="small" role="alert">저장하면 공개 약관이 내려가고 새 KTX 신청과 위치 인증이 중지돼요. 인증을 기다리는 기존 신청이 있는지 먼저 확인하세요.</p>}
+  </section>}
   <details className="box op-publish">
    <summary>행사명 · 홈 화면 단계 · 공지 및 공유 설정{c.urgent?' (긴급 공지 게시 중)':''}</summary>
    <div className="stack">
@@ -100,7 +141,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    </div>
   </details>
   <div className="op-save">
-   <span>{changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
+   <span>{invalidPolicy?'공개 위치정보 이용약관을 1~1,800자로 입력하세요.':reviewRequired&&!reviewed?'위치정보 약관 검토를 확인하세요.':changes.join(' · ')||'행사 정보와 접수 상태를 함께 저장합니다.'}</span>
    <button type="submit" disabled={blocked} className="btn main">{changes.length?'접수 변경 확인':'설정 저장'}</button>
   </div>
  </form>

@@ -6,6 +6,8 @@ import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enr
 import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
+import {ktxEvent,type KtxReceipt} from '../ktx'
+import {ktxHold,positionError} from '../ktx-checkin'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
 import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
@@ -25,7 +27,7 @@ import {practiceAction,practiceIdentity,type PracticeRole} from './practice-serv
 import {failureLabels} from '../enrollment-feedback'
 import {checkIncidents,noticeAddress,readHealth} from '../health-server'
 import {feedbackToday,recordFeedback} from '../enrollment-feedback-server'
-type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number}
+type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number;ktxAt?:number|null}
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
 class Alert extends Error {constructor(message:string,readonly status=400){super(message)}}
@@ -44,7 +46,7 @@ function integer(v:unknown,min=0,max=1000000){check(typeof v==='number'&&Number.
 const sql=(q:string,...values:unknown[])=>{const db=env.DB!;return values.length?db.prepare(q).bind(...values):db.prepare(q)};
 // Keep the old field for older clients. Neither a stored 0 nor a ticket can
 // disable the recipient check.
-const settings=async()=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,1 AS requireCode,kakao,stage,responseMinutes,urgent,urgentId FROM settings WHERE id=1").first<Config>()||defaults;
+const settings=async(practice?:PracticeRole)=>await sql("SELECT name,date,place,contact,cap,accepting,funding,rev,notice,1 AS requireCode,kakao,stage,responseMinutes,urgent,urgentId,"+(practice?"'' AS ktxPolicy":"ktxPolicy")+" FROM settings WHERE id=1").first<Config>()||defaults;
 async function identity(req:Request){
  // An owner using a participant tab should still act as a participant.
  // An inline evidence image cannot attach the console header.
@@ -104,6 +106,8 @@ async function cleanup(r:Entry){
  await clearReceipt({id:r.id,proof:r.proof})
 }
 
+const railReceipts=(items:ReturnType<typeof parseScan>)=>items.map(m=>m.receipt).filter((t):t is KtxReceipt=>t?.kind==='ktx')
+const checkinTime=(student:string)=>sql('SELECT at FROM ktx_checkins WHERE event=? AND student=?',ktxEvent,student).first<number>('at')
 const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold') AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
@@ -149,7 +153,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   return json({accessOnly:true,serverNow:Date.now(),config,mail})
  }
  if(await settleDeadlines()&&!practice)publicFunding.clear()
- const serverNow=Date.now(),config=await settings()
+ const serverNow=Date.now(),config=await settings(practice)
  const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
  const loadFunding=()=>fundingSummary(env.DB!)
  const {stats,fundingBoard,fundingImpact:impact}=await (reusable?publicFunding.read(loadFunding):loadFunding())
@@ -157,13 +161,16 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  // and the authenticated console can preview the event while funding is closed.
  const fundingImpact=practice||operator||config.funding===1?impact:undefined
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
+ let ktxCheckinAt:number|undefined
  let myImpact:{confirmed:number;students:number}|undefined
  let disputes:Record<string,unknown>[]|undefined,matchVersion=0
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
+  const checkins=!practice&&config.date===ktxEvent
+  const operatorTime=checkins?"CASE WHEN state='pending' THEN (SELECT at FROM ktx_checkins WHERE event=? AND student=r.student) END AS ktxAt,":""
   const queries=operator?[
-   sql("SELECT id,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id"),
+   sql("SELECT "+operatorTime+"id,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
    sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
    disputeQuery(true,user),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
@@ -173,7 +180,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    disputeQuery(false,user),
    sql(donorSummaryQuery,user,user,user)
   ]
-  const [claims,shares,cases,changes]=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(checkins&&user&&!operator&&req.headers.has('x-ride-session'))
+   queries.push(sql('SELECT at FROM ktx_checkins WHERE event=? AND student=?',ktxEvent,user))
+  const [claims,shares,cases,changes,checkin]=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(checkin?.results[0])ktxCheckinAt=Number(checkin.results[0].at)
   if(!operator){
    const {version,confirmed,students}=changes.results[0]
    matchVersion=Number(version)
@@ -203,12 +213,19 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    // same in-review parent and zero available funds as any other paused claim.
    const state=r.state==='unconfirmed'&&children.some(p=>p.state==='hold')?'ready':r.state
    const info:RecordView={...review(r),state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
+   if(!practice&&r.state==='pending'&&(operator||r.student===user)){
+    const marks=parseScan(r.scan),rail=railReceipts(marks)
+    if(operator){
+     const receipts=marks.map(m=>m.receipt)
+     if(receipts.length&&receipts.every(item=>item!==undefined))info.receipts=receipts
+    }
+    if(rail.length){
+     const at=(operator?r.ktxAt:ktxCheckinAt)??null
+     info.ktx={at,hold:ktxHold(rail,at,serverNow)}
+    }
+   }
    if(operator){
     const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
-    if(!practice&&r.state==='pending'){
-     const receipts=parseScan(r.scan).map(m=>m.receipt)
-     if(receipts.length&&receipts.every(r=>r!==undefined))info.receipts=receipts
-    }
     queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,taxiOverlap:!!r.overlap,riskCheckedAt:r.riskCheckedAt||undefined})
    }
    else if(r.student===user){
@@ -238,7 +255,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion})
+ return json({config:displayConfig,ktxCheckinAt,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion})
  }catch(e){return error(e)}
 }
 
@@ -281,6 +298,22 @@ export async function performAction(req:Request,practice?:PracticeRole){
   return json({ok:true,cleanupPending})
  }
  if(a.startsWith('mail'))return await mailAction(b,admin)
+ if(a==='ktxCheckin'){
+  check(user&&!practice&&req.headers.has('x-ride-session'),'재학생 계정으로 로그인해 주세요.',403)
+  check(b.consent===true,'위치정보 수집·이용에 먼저 동의해 주세요.')
+  const cfg=await settings()
+  check(cfg.date===ktxEvent&&cfg.ktxPolicy,'KTX 현장 인증이 닫혀 있습니다.',409)
+  check(b.configRev===cfg.rev,'안내가 변경됐어요. 다시 확인한 뒤 인증해 주세요.',409)
+  const problem=positionError(b.position,now)
+  check(!problem,problem)
+  // The GPS check is independent of accepting/funding. Concurrent retries cannot move the timestamp.
+  await sql(`INSERT INTO ktx_checkins(event,student,at)
+   SELECT date,?,? FROM settings WHERE id=1 AND date=? AND rev=? AND ktxPolicy<>'' AND ${eligibleStudent('?')}
+   ON CONFLICT(event,student) DO NOTHING`,user,now,ktxEvent,cfg.rev,user).run()
+  const at=await checkinTime(user)
+  check(at,'행사 날짜와 학교 이메일·수윙스 재학 인증을 확인해 주세요.',403)
+  return json({ok:true,at})
+ }
  if(a==='enrollmentFeedback'){
   check(user&&!practice&&req.headers.has('x-ride-session'),'학교 이메일로 먼저 로그인해 주세요.',403)
   check(b.action===a&&Object.keys(b).length===3&&typeof b.report==='boolean'&&
@@ -330,7 +363,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(Array.isArray(b.ids)&&b.ids.length>0&&b.ids.length<=40&&b.ids.every((id:unknown)=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)),'알림을 다시 선택해 주세요.')
   await markRead(user,b.ids);return json({ok:true})
  }
- const cfg=await settings()
+ const cfg=await settings(practice)
  const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
  if(a==='apply'||a==='taxiJoin')
   check(!await sql("SELECT 1 FROM student_mail m WHERE m.student=? AND (m.school=0 OR EXISTS(SELECT 1 FROM enrollments e WHERE e.student=m.student AND e.state='alumni'))",user).first(),'교통비 신청과 택시 동행은 재학생만 이용할 수 있습니다. 재학생이라면 학교 이메일 계정으로 로그인해 주세요.',403)
@@ -351,12 +384,20 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(urgent.length<=240&&!/[\u0000-\u0009\u000b-\u001f]/.test(urgent),'긴급 공지는 240자 이내로 입력하세요.')
   const urgentId=urgent===cfg.urgent?cfg.urgentId:urgent?rng():''
   const responseMinutes=integer(b.responseMinutes??cfg.responseMinutes,5,180)
+  const previousPolicy=cfg.ktxPolicy||''
+  const rawPolicy=b.ktxPolicy??previousPolicy
+  check(typeof rawPolicy==='string'&&rawPolicy.length<=3600,'공개 위치정보 안내를 확인해 주세요.')
+  const ktxPolicy=date===ktxEvent?rawPolicy.replace(/\r\n?/g,'\n').trim():''
+  check(ktxPolicy.length<=1800&&!/[\u0000-\u0009\u000b-\u001f]/.test(ktxPolicy),'공개 위치정보 안내는 1,800자 이내로 입력하세요.')
+  if(ktxPolicy&&ktxPolicy!==previousPolicy)
+   check(b.ktxReviewed===true&&contact,'KTX 위치정보 처리 기준과 운영 문의처를 확인해 주세요.')
+  check(!ktxPolicy||contact,'KTX 위치정보 문의처를 유지해 주세요.')
   const requireCode=1
   const stage=str(b.stage??cfg.stage,12);check(Object.hasOwn(phases,stage),'행사 단계를 선택하세요.')
   const kakao=str(b.kakao??cfg.kakao,32,false)
   check(!kakao||/^[a-f0-9]{32}$/i.test(kakao),'카카오 JavaScript 키 32자를 확인해 주세요.')
   if(!date||!contact)check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'택시 동행 회차가 남아 있습니다. 행사 날짜와 문의처를 유지해 주세요.')
-  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,urgent=excluded.urgent,urgentId=excluded.urgentId,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,rev).run()
+  const res=await sql("INSERT INTO settings(id,name,date,place,cap,contact,accepting,funding,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,ktxPolicy,rev) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name,date=excluded.date,place=excluded.place,cap=excluded.cap,contact=excluded.contact,accepting=excluded.accepting,funding=excluded.funding,notice=excluded.notice,requireCode=excluded.requireCode,kakao=excluded.kakao,stage=excluded.stage,responseMinutes=excluded.responseMinutes,urgent=excluded.urgent,urgentId=excluded.urgentId,ktxPolicy=excluded.ktxPolicy,rev=settings.rev+1 WHERE settings.rev=?",name,date,place,cap,contact,open,fund,notice,requireCode,kakao,stage,responseMinutes,urgent,urgentId,ktxPolicy,rev).run()
   check(res.meta.changes,cap<cfg.cap?'이미 접수된 개인별 합산 금액보다 한도를 낮출 수 없습니다. 최신 설정과 신청 내역을 확인해 주세요.':stale,409)
  }else if(a==='issue'){
   throw new Alert('현장 코드 발급이 종료되었습니다. 학교 이메일과 수윙스로 재학 인증을 진행하세요.',403)
@@ -394,6 +435,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
   const claim=practice?{items:[]}:checkClaimReceipts(b.receipts,{photoCount:b.photos.length,group:!!settlement,eventDate:cfg.date,inbound,outbound})
   if('error' in claim)throw new Alert(claim.error)
+  if(claim.items.some(item=>item.receipt.kind==='ktx'))check(cfg.ktxPolicy,'KTX 지원 접수가 닫혀 있습니다.',409)
   const expected=b.expectedUsed===undefined?null:integer(b.expectedUsed)
   const used=Number(await sql(usedSql,user).first<number>('used'))
   const changedLimit='다른 신청으로 남은 지원 한도가 바뀌었어요. 최신 금액을 확인하고 다시 제출해 주세요.'
@@ -505,7 +547,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'회원 인증 검토를 먼저 완료해 주세요.')
   check(!await retryReviewed(),'삭제 대기 중인 증빙이 남았습니다. 사진 정리 후 마감해 주세요.',409)
   const safe=" NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','enrollments','suwings_review_counts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
+  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','ktx_checkins','enrollments','suwings_review_counts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
@@ -519,7 +561,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(await sql('SELECT 1 FROM requests r WHERE r.id=? AND '+eligibleClaim('r'),part?r.parent:id).first(),'수령인의 수윙스 재학 인증이 필요합니다.',403)
   }
   const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
-  let riskAt:number|null=null,overlap=0
+  let riskAt:number|null=null,overlap=0,ktxAt:number|null=null
   let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
   switch(a){
    case 'closePartial':
@@ -532,6 +574,16 @@ export async function performAction(req:Request,practice?:PracticeRole){
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
     if(a==='reject')note=str(b.note,160)
     else {
+     const marks=parseScan(r.scan),tickets=railReceipts(marks)
+     if(tickets.length){
+      check(!practice&&cfg.date===ktxEvent,'KTX 행사 날짜를 확인해 주세요.',409)
+      ktxAt=await checkinTime(r.student)
+      const hold=ktxHold(tickets,ktxAt,now)
+      check(!hold,hold,409)
+      check(b.ktxAt===ktxAt&&b.riskConfirmed===true,'현장 인증 시각과 KTX 영수증을 대조해 주세요.',409)
+     }
+     if(!practice&&cfg.date===ktxEvent&&marks.some(m=>m.receipt?.kind==='other'))
+      check(b.generalConfirmed===true,'일반 교통 증빙에 KTX나 택시가 포함되지 않았는지 확인해 주세요.',409)
      const {warnings,overlapsTaxi}=await approvalRisk(id)
      overlap=Number(overlapsTaxi)
      // A previous admin tab can confirm other warnings without having seen
@@ -591,6 +643,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
    check(result[0].meta.changes,stale,409)
   }else{
+   const guardKtx=ktxAt===null?'':" AND EXISTS(SELECT 1 FROM ktx_checkins k JOIN settings s ON s.id=1 AND s.date=k.event WHERE k.event=? AND k.student=requests.student AND k.at=?)"
    const guardApproval=(a==='approve'||a==='accept'?' AND '+eligibleClaim('requests'):'')+(a==='approve'?`
    AND (SELECT ${taxiOverlap} FROM requests r WHERE r.id=requests.id)=${overlap} AND NOT EXISTS (
     SELECT 1 FROM requests old JOIN json_each(old.scan) f JOIN json_each(requests.scan) n
@@ -600,7 +653,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const terminal=a==='closePartial'&&next==='unconfirmed'?"('done','unconfirmed')":"('done')"
    const change=sql(`UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),
     accountOpenedAt=CASE WHEN state='offered' AND ?='authorized' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1
-    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed)
+    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval+guardKtx,next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed,...(ktxAt===null?[]:[ktxEvent,ktxAt]))
    const [result]=await env.DB!.batch([change,...notices])
    check(result.meta.changes,stale,409)
    if(r.proof){

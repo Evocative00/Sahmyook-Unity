@@ -17,6 +17,8 @@ export const settings = sqliteTable("settings", {
   cap: integer().notNull(), contact: text().notNull(), accepting: integer().notNull(),
   funding: integer().notNull(), rev: integer().notNull(), notice:text().notNull().default(''),
   urgent:text().notNull().default(''),urgentId:text().notNull().default(''),
+  // No location check or KTX intake until the operator explicitly publishes a reviewed policy.
+  ktxPolicy:text().notNull().default(''),
   responseMinutes:integer().notNull().default(30),
   requireCode:integer().notNull().default(0), kakao:text().notNull().default(''),stage:text().notNull().default('pre')
 });
@@ -61,6 +63,10 @@ export const studentMail=sqliteTable("student_mail",{
 export const studentSessions=sqliteTable("student_sessions",{
  digest:text().primaryKey().notNull(), student:text().notNull(), expires:integer().notNull()
 },t=>[index("session_expiry").on(t.expires),index("session_student").on(t.student)]);
+// Insert only after a successful, consented check. Never store raw coordinates or accuracy.
+export const ktxCheckins=sqliteTable('ktx_checkins',{
+ event:text().notNull(),student:text().notNull(),at:integer().notNull()
+},t=>[primaryKey({columns:[t.event,t.student]})])
 export const challenges=sqliteTable("mail_challenges",{
  id:text().primaryKey().notNull(), student:text().notNull(), address:text().notNull(), digest:text().notNull(),
  created:integer().notNull(), attempts:integer().notNull(), sent:integer().notNull()
