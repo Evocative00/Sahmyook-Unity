@@ -1,10 +1,49 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {availableChoice,rankDepartures} from '../app/taxi-rooms.ts'
+import {availableChoice,phase,rankDepartures} from '../app/taxi-rooms.ts'
+import {changeDirection,ms as kst,nextDraft,recommended} from '../app/taxi-schedule.ts'
 
 const when=3000
 const trip=(id,departure,sizes,other={})=>({id,destination:'태릉입구역',direction:'inbound',state:'open',departure,
  rooms:sizes.map((size,i)=>({size,team:i+1})),...other})
+
+test('총회 추천 9회차는 한국 시각 09시·18시에 열리고 각 출발 10분 전부터 참여를 막는다',()=>{
+ const drafts=recommended('2026-12-28')
+ assert.equal(drafts.length,9)
+ for(const [direction,time,start,end] of [
+  ['inbound','14:00','00:00','04:50'],
+  ['outbound','22:00','09:00','12:50'],
+  ['outbound','23:15','09:00','14:05']
+ ]){
+  const wave=drafts.filter(t=>t.direction===direction&&t.departure==='2026-12-28T'+time)
+  assert.deepEqual(wave.map(t=>t.destination).sort(),['별내역','석계역','태릉입구역'])
+  for(const draft of wave){
+   assert.equal(draft.meeting,'')
+   const opensAt=kst(draft.opensAt),closesAt=kst(draft.closesAt)
+   assert.equal(opensAt,Date.parse('2026-12-28T'+start+':00Z'))
+   assert.equal(closesAt,Date.parse('2026-12-28T'+end+':00Z'))
+   const slot={...draft,id:'test',state:'open',departure:kst(draft.departure),opensAt,closesAt,rooms:[{team:1,size:1}]}
+   for(const [now,status] of [[opensAt-1,'모집 예정'],[opensAt,'모집 중'],[closesAt-1,'모집 중'],[closesAt,'모집 마감']]){
+    assert.equal(phase(slot,now),status)
+    for(const choice of [{mode:'create'},{mode:'join',team:1}])
+     assert.equal(!!availableChoice([slot],{trip:slot.id,...choice},now),status==='모집 중')
+   }
+  }
+ }
+})
+
+test('관리자 입력 시 마감된 회차를 건너뛰고 방향 변경은 직접 정한 시각을 보존한다',()=>{
+ const date='2026-12-28'
+ const school=nextDraft(date,kst(date+'T09:00'))
+ const early=nextDraft(date,kst(date+'T13:50'))
+ const late=nextDraft(date,kst(date+'T21:50'))
+ assert.equal(early.departure,date+'T22:00')
+ assert.equal(late.departure,date+'T23:15')
+ assert.deepEqual(changeDirection({...school,meeting:'학교행 집결지'},'outbound'),late)
+ assert.deepEqual(changeDirection(early,'inbound'),school)
+ const custom={...school,departure:date+'T20:00',opensAt:date+'T15:00',closesAt:date+'T19:30'}
+ assert.deepEqual(changeDirection(custom,'outbound'),{...custom,direction:'outbound'})
+})
 
 test('여석 있는 방의 출발 순서, 같은 시간의 1인 대기 우선, 원본 보존',()=>{
  const slots=[trip('empty',3500,[]),trip('later',5000,[1]),trip('near',4000,[2,3,4]),trip('solo',4000,[2,1,1,3])]

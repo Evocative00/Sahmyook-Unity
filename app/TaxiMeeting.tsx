@@ -1,5 +1,5 @@
 import {useState,type FormEvent} from 'react'
-import {CarTaxiFront,Check,Clock3,MapPin,ShieldAlert,UsersRound} from 'lucide-react'
+import {CarTaxiFront,Check,Clock3,MapPin,ShieldAlert,TrainFront,UsersRound} from 'lucide-react'
 import {MailLink} from './Mail'
 import {Support} from './Support'
 import {Note,type Run} from './Ride'
@@ -12,6 +12,14 @@ type Props={trip:MyTrip;data:Dashboard;run:Run;now:number}
 const signals:Record<TaxiSignal,string>={ready:'꼭 갈게요',walking:'가는 중이에요',here:'도착했어요',late:'조금 늦어요',looking:'못 찾겠어요',calling:'호출 맡을게요',cancel:'참여가 어려워요'}
 const reasons={unsafe:'안전 문제',missing:'일행 미도착',other:'그 밖의 문제'}
 const refFor=(t:MyTrip)=>({trip:t.id,stamp:t.stamp})
+
+export function LastTrain({departure}:{departure?:number}){
+ const early=departure===Date.parse('2026-12-28T22:00:00+09:00')
+ return <aside className="trip-last-train">
+  <strong><TrainFront size={18} aria-hidden="true"/>귀가 전 막차를 확인해 주세요</strong>
+  <p>{early?'22시 회차는 총회가 끝나기 전에 출발해요.':'총회가 끝난 뒤 출발하면 일부 노선은 막차를 놓칠 수 있어요.'} 택시 대기 시간과 역까지 가는 시간을 감안해 목적지까지의 마지막 환승 시각을 확인하세요.</p>
+ </aside>
+}
 
 function Help({trip:t,data,run}:Pick<Props,'data'|'run'>&{trip?:MyTrip}){
  return <details className="tx-help">
@@ -157,7 +165,8 @@ export function Meeting({trip:t,data,run,now}:Props){
    <button type="button" className="link" onClick={()=>{
     if(confirm((t.leader?'대표 역할을 내려놓고 ':'')+t.team+'조를 나와 '+t.waitingTeam+'조로 옮길까요?'))run('taxiMove',{...ref,team:t.waitingTeam,consent:true},'바뀐 조 번호를 확인해 주세요.')
    }}>{t.waitingTeam}조로 옮기기</button></div>}
-  <p className="small">확인번호만으로 상대의 신원을 보장할 수 없어요. 연락처나 집 주소를 공유하지 말고, 불편하면 탑승하지 마세요.</p>
+  {t.direction==='outbound'&&<LastTrain departure={t.departure}/>}
+  <p className="small">모일 곳에서 일행을 확인한 뒤 택시를 탈 수 있는 안전한 곳으로 함께 이동하세요. 확인번호만으로 상대의 신원을 보장할 수 없어요. 연락처나 집 주소를 공유하지 말고, 불편하면 탑승하지 마세요.</p>
   <div className="row tx-actions">
    {!!t.arrived&&<button type="button" className="link" onClick={()=>run('taxiArrive',{...ref,arrived:false},'도착 표시를 취소했어요.')}>도착 표시 취소</button>}
    {t.leader&&release}{leave}
