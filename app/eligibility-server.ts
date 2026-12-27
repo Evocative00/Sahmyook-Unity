@@ -12,10 +12,11 @@ export const eligibleStudent=(field:'?'|'r.student'|'requests.student'|'m.studen
  `EXISTS(SELECT 1 FROM (${eligibleAccounts}) eligible WHERE eligible.student=${field})`
 
 // A legacy departure may still include students who have yet to reverify.
-export const eligibleSettlement=(settlement:'?'|'r.settlement'|'requests.settlement',leader:'?'|'r.student'|'requests.student')=>
+export const eligibleSettlement=(settlement:'?'|'r.settlement'|'requests.settlement',leader:'?'|'r.student'|'requests.student',direction?:'?')=>
  `EXISTS(SELECT 1 FROM taxi_settlements s JOIN taxi_passengers leader
    ON leader.settlement=s.id AND leader.student=s.leader
    WHERE s.id=${settlement} AND s.leader=${leader} AND s.confirmed=1
+    ${direction?'AND EXISTS(SELECT 1 FROM trips t WHERE t.id=s.trip AND t.direction=? AND t.direction=leader.direction)':''}
     AND NOT EXISTS(SELECT 1 FROM taxi_passengers tp WHERE tp.settlement=s.id AND NOT ${eligibleStudent('tp.student')}))`
 
 export const eligibleClaim=(table:'requests'|'r')=>

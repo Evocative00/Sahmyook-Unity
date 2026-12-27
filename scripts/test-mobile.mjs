@@ -92,6 +92,23 @@ const inbound = {state: 'pending', amount: 3500, inbound: 3500, outbound: 0}
 const outbound = {state: 'pending', amount: 6500, inbound: 0, outbound: 6500}
 const taxi = {...outbound, settlement: 'group'}
 
+test('조 대표는 양방향을 따로 정산하고 반려·취소된 방향만 다시 신청한다', () => {
+  const school = {id:'school', direction:'inbound', leader:true}
+  const home = {...leader.settlement, direction:'outbound'}
+  const ride = {...inbound, settlement:school.id}
+  const read = (mine, settlements=[school,home])=>eligibility(dashboard({taxi:{...leader,settlements},mine}))
+  assert.deepEqual(read([]).pendingBills,[school,home])
+  assert.deepEqual(read([taxi]).pendingBills,[school])
+  assert.deepEqual(read([ride]).pendingBills,[home])
+  assert.deepEqual(read([],[{...school,leader:false},home]).pendingBills,[home])
+  assert.deepEqual(read([],[]).pendingBills,[])
+  for(const state of ['rejected','cancelled'])assert.deepEqual(read([{...ride,state},taxi]).pendingBills,[school])
+  const both = read([taxi,ride])
+  assert(!both.canGroup && both.canInbound && both.canOutbound)
+  assert.equal(both.left,20000-taxi.amount-ride.amount)
+  assert(!read([taxi,{...inbound,amount:13500}]).canGroup)
+})
+
 test('개인 교통비는 신청 순서와 진행 상태에 관계없이 남은 방향만 허용한다', () => {
   for (const state of ['pending', 'ready', 'offered', 'authorized', 'sent', 'hold', 'done', 'partial', 'unconfirmed']) {
     for (const first of [inbound, outbound]) {

@@ -45,14 +45,16 @@ export const requests=sqliteTable("requests",{
   index("requests_donor").on(t.donor)
 ]);
 export const trips=sqliteTable("trips",{
+ direction:text().notNull().default('outbound'), selfService:integer().notNull().default(0),
  id:text().primaryKey().notNull(), destination:text().notNull(), meeting:text().notNull(),
  region:text().notNull().default(''), opensAt:integer(), closesAt:integer(),
  departure:integer().notNull(), state:text().notNull(), sign:text().notNull()
-},t=>[uniqueIndex('one_departure').on(t.destination,t.departure).where(sql`state<>'ended'`)]);
+},t=>[uniqueIndex('one_departure').on(t.direction,t.destination,t.departure).where(sql`state<>'ended'`)]);
 export const members=sqliteTable("members",{
- student:text().primaryKey().notNull(), code:text().notNull().unique(),
+ student:text().notNull(), code:text().notNull(), direction:text().notNull().default('outbound'),
+ signal:text(), ready:integer().notNull().default(0), approved:text(), attempts:integer().notNull().default(0), marker:text(), seat:integer(),
  trip:text(), team:integer().notNull(), arrived:integer().notNull(), stamp:text().notNull()
-},t=>[index('team_members').on(t.trip,t.team)]);
+},t=>[primaryKey({columns:[t.student,t.direction]}),uniqueIndex('members_code_unique').on(t.code,t.direction),index('team_members').on(t.trip,t.team)]);
 export const mailService=sqliteTable("mail_service",{
  id:integer().primaryKey(), secret:text().notNull(), enabled:integer().notNull(), rev:integer().notNull()
 });
@@ -83,9 +85,11 @@ export const challenges=sqliteTable("mail_challenges",{
  created:integer().notNull(), attempts:integer().notNull(), sent:integer().notNull()
 },t=>[index('mail_time').on(t.created),index('mail_recipient').on(t.address,t.created),index('mail_owner').on(t.student,t.created)]);
 export const taxiSettlements=sqliteTable("taxi_settlements",{
+ round:text(), pin:text(), pinUntil:integer(),
  id:text().primaryKey().notNull(),trip:text().notNull(),team:integer().notNull(),leader:text().notNull(),confirmed:integer().notNull().default(0)
 },t=>[uniqueIndex('trip_team').on(t.trip,t.team)])
-export const taxiPassengers=sqliteTable("taxi_passengers",{student:text().primaryKey().notNull(),settlement:text().notNull()})
+export const taxiPassengers=sqliteTable("taxi_passengers",{student:text().notNull(),settlement:text().notNull(),direction:text().notNull().default('outbound')},t=>[primaryKey({columns:[t.student,t.direction]}),index('taxi_party').on(t.settlement)])
+export const taxiAlerts=sqliteTable("taxi_alerts",{id:text().primaryKey().notNull(),trip:text().notNull(),team:integer().notNull(),reason:text().notNull(),at:integer().notNull(),seen:integer().notNull().default(0)},t=>[uniqueIndex('taxi_alert_once').on(t.trip,t.team,t.reason).where(sql`seen=0`)])
 export const enrollments=sqliteTable("enrollments",{
  id:text().primaryKey().notNull(),student:text().notNull().unique(),numberKey:text().notNull(),state:text().notNull(),image:text(),note:text().notNull(),hint:text().notNull(),updated:integer().notNull(),kind:text().notNull().default('student')
 },t=>[uniqueIndex("one_enrollment").on(t.numberKey).where(sql`state='approved'`),

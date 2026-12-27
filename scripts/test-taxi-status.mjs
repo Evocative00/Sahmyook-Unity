@@ -11,7 +11,7 @@ test('혼자일 때는 모집 상태에 따라 일행 대기와 대체 귀가 �
 test('본인 도착 표시와 취소에 맞춰 집결 안내가 바뀐다',()=>{
  const before=taxiStatus(party,false)
  assert.equal(before.label,'집결 대기')
- assert.match(before.title,/확인 코드와 조 번호/)
+ assert.match(before.title,/조 표식과 조 번호/)
  assert.equal(taxiStatus({...party,present:2,arrived:1},false).label,'일행 도착 대기')
  assert.equal(taxiStatus({...party,leader:true},false).label,'집결 대기')
 })

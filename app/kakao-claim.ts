@@ -43,8 +43,8 @@ export function assessKakaoTrip(value:unknown,direction:Direction,eventDate:stri
 export function checkClaimReceipts(raw:unknown,c:Claim):Validation{
  if(!Array.isArray(raw)||!Number.isInteger(c.photoCount)||c.photoCount<1||c.photoCount>2||raw.length!==c.photoCount)
   return {error:'사진마다 영수증 종류를 선택하세요. 이전 화면이라면 새로고침 후 다시 신청해 주세요.'}
- if(c.group&&(raw.length!==1||c.inbound!==0||raw[0]?.kind!=='kakao'||raw[0].direction!=='outbound'))
-  return {error:'공동 택시비는 귀갓길 카카오 T 택시 이용 상세 한 장으로 신청해 주세요.'}
+ if(c.group&&(raw.length!==1||(c.inbound>0)===(c.outbound>0)||raw[0]?.kind!=='kakao'||raw[0].direction!==(c.inbound?'inbound':'outbound')))
+  return {error:'공동 택시비는 출발을 확정한 방향의 카카오 T 택시 이용 상세 한 장으로 신청해 주세요.'}
  // Deduct train fares before checking taxi amounts, regardless of attachment order.
  const tickets:(KtxReceipt|undefined)[]=[]
  const fares={inbound:c.inbound,outbound:c.outbound}

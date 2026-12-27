@@ -407,6 +407,12 @@ const admin = 'organizer';
     assert.equal((await publicSummary('')).verifiedMembers, (await org()).mail.manager.total);
     for (const who of ['', 'stranger', 'fresh', 'grad', 'alt']) checkMemberPrivacy((await send(who)).enrollment);
     const tripForm = { departure: '2090-03-13T21:00', destination: '화랑대역', meeting: '안내소', checked: true };
+    // Preserve pre-upgrade groups in these legacy settlement regression cases.
+    // New slots always require the individual confirmation flow tested below.
+    async function legacyTrip(form) {
+        await send(admin,'taxiCreate',form);
+        await db.prepare("UPDATE trips SET selfService=0 WHERE destination=? AND state='paused'").bind(form.destination).run();
+    }
     async function checkTaxiSchedule() {
         const scheduled = { ...tripForm, destination: '태릉입구역', region: '서울 동북권',
             opensAt: '2090-03-13T20:00', closesAt: '2090-03-13T20:45' };
@@ -416,7 +422,7 @@ const admin = 'organizer';
             { opensAt: scheduled.closesAt }, { closesAt: '2090-03-13T19:59' },
             { closesAt: '2090-03-13T21:01' }
         ]) await send(admin, 'taxiCreate', { ...scheduled, ...bad }, 400);
-        await send(admin, 'taxiCreate', scheduled);
+        await legacyTrip(scheduled);
         const slot = (await org()).taxi.slots[0], trip = slot.id;
         const publicSlot = async () => (await send('')).taxi.slots.find(s => s.id === trip);
         assert.equal(slot.state, 'paused');
@@ -468,10 +474,12 @@ const admin = 'organizer';
         console.log('Regional schedules, admission windows, next team seats, privacy and departure after intake closed passed');
     }
     await checkTaxiSchedule();
+    await require('./test-taxi-fares.cjs')({ db, send, org, jpeg });
+    await require('./test-taxi-meet.cjs')({ db, send, org, verifyStudent, admin });
     async function checkAlumniLeader(destination, payout, offset) {
         const current = async who => (await send(who)).taxi.current;
         const lead = 'lead' + offset, mate = 'mate' + offset;
-        await send(admin, 'taxiCreate', { ...tripForm, destination });
+        await legacyTrip({ ...tripForm, destination });
         const trip = (await org()).taxi.slots.find(t => t.destination === destination).id;
         await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
         const crew = {};
@@ -548,7 +556,7 @@ const admin = 'organizer';
         await send(lead, 'apply', { ...bill, photos: [jpeg(76)] }, 403);
         console.log('Taxi cancellation, retry and alumni approval after final settlement passed:', (await claim()).state);
     }
-    await send(admin, 'taxiCreate', tripForm);
+    await legacyTrip(tripForm);
     const trip = (await org()).taxi.slots[0].id;
     await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
     const join = { trip, consent: true };
@@ -1698,7 +1706,7 @@ const admin = 'organizer';
         // Give the same recipient a second, independently eligible claim.
         async function taxiClaim(lead, mate, photo, amount) {
             const current = async who => (await send(who)).taxi.current;
-            await send(admin, 'taxiCreate', tripForm);
+            await legacyTrip(tripForm);
             const trip = (await org()).taxi.slots[0].id;
             await send(admin, 'taxiState', { trip, previous: 'paused', state: 'open' });
             for (const who of [lead, mate]) await send(who, 'taxiJoin', { trip, consent: true });

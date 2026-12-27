@@ -1,20 +1,74 @@
-/* Only the current trip, including when it is opened from My Page. */
-.ticket.taxi-meeting{gap:13px}
-.taxi-meeting .ride-facts{display:grid;gap:10px;margin:14px 0 0}
-.taxi-meeting .ride-facts>div{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
-.taxi-meeting .ride-facts dt{display:flex;align-items:center;gap:5px;color:#e4efff;font-size:.875rem}
-.taxi-meeting .ride-facts dt svg{width:16px;height:16px}
-.taxi-meeting .ride-facts dd{margin:0 0 0 auto;text-align:right;font-size:1.125rem;font-weight:700;line-height:1.4}
-.taxi-meeting .team strong{white-space:nowrap}
-.taxi-meeting .taxi-next p{font-size:.9375rem}
-.taxi-meeting .taxi-next b{color:var(--ink)}
-.taxi-meeting .taxi-next p+p{margin-top:3px}
-.taxi-meeting .taxi-arrive.main{background:var(--green)}
-.taxi-meeting .note{padding:12px 15px}
+.ticket.taxi-meeting{gap:14px;scroll-margin-block:12px}
+.taxi-meeting:focus{outline:none}
+.tx-pass{display:grid;gap:11px;background:linear-gradient(125deg,#1755bf,#2171e4);border-radius:18px;color:white;padding:20px}
+.tx-mark{display:flex;align-items:center;gap:14px}
+.tx-mark .tx-portrait{width:68px;height:68px}
+.tx-mark h2{font-size:1.375rem}
+.tx-mark p{margin-top:1px;color:#e7f1ff;font-size:.9375rem}
+.tx-mark b{margin-left:4px;letter-spacing:.09em;color:white;font-size:1.0625rem}
+.tx-route,.tx-meeting{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.tx-route{border-top:1px dashed #ffffff70;padding-top:12px;font-weight:650;font-size:1.0625rem}
+.tx-route span,.tx-meeting span{color:#f0f6ff;font-weight:500;font-size:.9375rem}
+.tx-meeting strong{flex:1;text-align:right;text-wrap:pretty}
+.tx-pass .btn{margin-top:4px;background:white;color:#135ac4;min-height:45px;padding:10px}
+.tx-next{display:grid;gap:4px}
+.tx-next p,.tx-board p,.tx-late p,.tx-help p{font-size:.9375rem}
+.tx-group{border-block:1px solid var(--line);padding:18px 0}
+.tx-roster{list-style:none;margin:12px 0 18px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.tx-roster li{display:flex;align-items:center;gap:10px;background:#f7f9fb;border-radius:14px;padding:12px}
+.tx-roster .tx-portrait{width:43px;height:43px}
+.tx-roster b{font-size:.9375rem}
+.tx-roster p{font-size:.875rem}
+.tx-roster div span{font-size:.8125rem;color:var(--green);font-weight:650;margin-left:6px}
+.tx-roster .tag{margin-left:auto;padding:3px 7px;font-size:.8125rem}
+.tx-group h3+p{margin-top:5px}
+.tx-options{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.tx-options button{min-height:44px;padding:8px 13px;line-height:1.35;font-size:.9375rem;font-weight:550;color:var(--body);background:var(--light);border-radius:12px}
+.tx-options button[aria-pressed=true]{background:var(--mint);color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.tx-board{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.tx-board input{margin-top:5px}
+.tx-board .btn.main{font-size:1.0625rem;min-height:54px}
+.tx-pin,.tx-late{border-radius:14px;padding:16px}
+.tx-pin{text-align:center;color:var(--green);background:var(--mint);font-weight:600;font-variant-numeric:tabular-nums}
+.tx-pin strong{display:block;font-size:2.625rem;letter-spacing:.14em;text-indent:.14em;line-height:1.3}
+.tx-late{background:#f7f9fb;display:grid;gap:8px}
+.tx-late .btn{background:white;border:1px solid var(--line)}
+.tx-actions{gap:6px 16px}
+.tx-actions .danger{margin-left:auto}
+.tx-actions .link,.tx-board .link,.tx-late .link{min-height:44px}
+.tx-help{padding:0;border-top:1px solid var(--line)}
+.tx-help summary{min-height:48px;padding:12px 0}
+.tx-help summary svg{vertical-align:-3px;margin-right:6px}
+.tx-help p:first-child{margin-top:0}
+.tx-help .help-link{margin-top:12px}
+.tx-sign{margin:0;width:100%;max-width:100%;height:100%;height:100dvh;max-height:100dvh;background:white;color:var(--ink);border:none;padding:0;overscroll-behavior:contain}
+.tx-sign::backdrop{background:white}
+.tx-sign>div{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:max(64px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));text-align:center;min-height:100%}
+.tx-sign button{position:absolute;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));background:var(--light);width:48px;height:48px;display:grid;place-items:center;border-radius:50%}
+.tx-sign .tx-portrait{width:min(58vw,31dvh,280px);height:auto}
+.tx-sign h2{font-size:clamp(1.4rem,8vmin,2.5rem)}
+.tx-sign strong{font-size:clamp(3rem,21vmin,7rem);line-height:1.1;letter-spacing:-.05em}
+.tx-sign b{font-size:clamp(2rem,13vmin,5rem);letter-spacing:.08em;text-indent:.08em;color:var(--green);font-variant-numeric:tabular-nums}
+.tx-sign p{margin-top:10px}
+html:has(.tx-sign[open]){overflow:hidden}
+@media(max-width:615px){
+ .tx-roster{grid-template-columns:minmax(0,1fr)}
+ .tx-roster li{padding:10px 14px}
+ .tx-pass{padding:16px}
+ .tx-mark .tx-portrait{width:58px;height:58px}
+ .tx-mark h2{font-size:1.25rem}
+ .tx-route span,.tx-meeting span{font-size:.875rem}
+ .tx-options button{font-size:.875rem;padding-inline:12px}
+}
 @media(max-width:370px){
- .taxi-meeting .ride-facts dd,.taxi-meeting .team strong{font-size:1rem}
- .taxi-meeting .taxi-party{gap:6px}
- .taxi-meeting .seats{gap:3px}
- .taxi-meeting .seats span{width:24px;height:30px}
- .taxi-meeting .taxi-party .small{font-size:.875rem}
+ .tx-options button{padding-inline:10px}
+ .tx-route{font-size:1rem}
+ .tx-pass{padding:14px}
+ .tx-board .btn.main{font-size:1rem}
+}
+@media(orientation:landscape) and (max-height:540px){
+ .tx-sign>div{display:grid;grid-template-columns:auto auto;grid-template-rows:repeat(3,auto);align-content:center;column-gap:6vw;row-gap:0;padding:16px 68px}
+ .tx-sign .tx-portrait{grid-row:1/4;width:min(30vw,55dvh)}
+ .tx-sign p{display:none}
+ .tx-sign h2{justify-content:center}
 }

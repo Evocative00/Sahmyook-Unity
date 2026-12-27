@@ -109,12 +109,14 @@ test('택시 두 번 환승하면 동일 방향의 두 장을 허용하고 합�
  for(const r of items)assert.match(r.reasons.join(' '),/같은 방향의 택시 두 건/)
 })
 
-test('공동 정산은 귀갓길 카카오 T 한 장만 받는다',()=>{
- for(const item of [inbound,other])assert(check([item],joint).error)
- assert(check([outbound,other],{...joint,photoCount:2}).error)
- assert(check([outbound],{...joint,inbound:1}).error)
- assert.deepEqual(reviews([outbound],joint),[{kind:'kakao',direction:'outbound',reasons:[]}])
- assert.match(reviews([{kind:'kakao',direction:'outbound',manual:true}],joint)[0].reasons.join(' '),/판독 불가/)
+test('조별 정산은 오는 길과 귀갓길 각각 해당 방향 카카오 T 한 장만 받는다',()=>{
+ for(const [bill,photo,opposite] of [[joint,outbound,inbound],[{group:true},inbound,outbound]]){
+  for(const item of [opposite,other,toSeoul])assert(check([item],bill).error)
+  assert(check([photo,other],{...bill,photoCount:2}).error)
+  assert(check([photo],{...bill,inbound:12000,outbound:12000}).error)
+  assert.deepEqual(reviews([photo],bill),[{kind:'kakao',direction:photo.direction,reasons:[]}])
+  assert.match(reviews([{kind:'kakao',direction:photo.direction,manual:true}],bill)[0].reasons.join(' '),/판독 불가/)
+ }
 })
 
 test('수동 검토 요청은 판독 일치 여부와 무관하게 남긴다',()=>{

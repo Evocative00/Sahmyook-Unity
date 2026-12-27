@@ -241,7 +241,7 @@ export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
   const marks=parseScan(scan)
   const out=new Set<string>()
   if(!marks.length)out.add('기존 신청 · 직접 검토')
-  if(overlap)out.add('합승 참여자의 개인 귀갓길 비용과 조별 택시비 중복 여부 확인')
+  if(overlap)out.add('합승 참여자의 같은 방향 개인 교통비와 조별 택시비 중복 여부 확인')
   for(const [i,m] of marks.entries()){
    // A successful reading still requires explicit attestation against the original image.
    if(m.receipt?.kind==='kakao')out.add(kakaoCheck)
@@ -268,14 +268,16 @@ export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
  }
 }
 
-// Both a personal return trip and a group receipt can be legitimate. Flag, never auto-deny.
-export const taxiOverlap=`CASE WHEN r.outbound>0 THEN EXISTS(
+// A transfer and a shared taxi on the same leg may both be legitimate. Flag for review.
+export const taxiOverlap=`EXISTS(
  SELECT 1 FROM taxi_passengers tp JOIN requests x ON x.settlement=tp.settlement
  WHERE r.settlement IS NULL AND tp.student=r.student AND x.state NOT IN ('rejected','cancelled')
+  AND ((r.inbound>0 AND x.inbound>0) OR (r.outbound>0 AND x.outbound>0))
  UNION ALL
  SELECT 1 FROM taxi_passengers tp JOIN requests x ON x.student=tp.student
- WHERE tp.settlement=r.settlement AND x.settlement IS NULL AND x.outbound>0 AND x.state NOT IN ('rejected','cancelled')
- ) ELSE 0 END`
+ WHERE tp.settlement=r.settlement AND x.settlement IS NULL AND x.state NOT IN ('rejected','cancelled')
+  AND ((r.inbound>0 AND x.inbound>0) OR (r.outbound>0 AND x.outbound>0))
+ )`
 
 export async function approvalRisk(id:string){
  const rows=(await q("SELECT id,scan,state,CASE WHEN id=? THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE state NOT IN ('rejected','cancelled') AND student NOT LIKE 'archived:%'",id).all<{id:string;scan:string|null;state:string;overlap:number}>()).results
