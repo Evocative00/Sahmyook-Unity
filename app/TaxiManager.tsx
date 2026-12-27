@@ -1,43 +1,16 @@
 'use client'
 import {useState,type FormEvent} from 'react'
 import {CalendarPlus,ChevronDown,MapPin,Plus,ShieldAlert,Trash2} from 'lucide-react'
-import {showCode,type Dashboard,type TaxiDirection,type TripSlot} from './data'
+import {showCode,type Dashboard,type TripSlot} from './data'
 import {Field,Note,type Run} from './Ride'
 import {directions} from './taxi-areas'
+import {changeDirection,ms,nextDraft,recommended,starts,stations,tenBefore,type Draft} from './taxi-schedule'
 import {when,routeName,phase,useTripTime} from './taxi-time'
 import './taxi-manager.css'
 
 type Props={data:Dashboard;run:Run}
-type Draft={direction:TaxiDirection;destination:string;region:string;meeting:string;departure:string;opensAt:string;closesAt:string}
-const stations=[
- ['태릉입구역','노원·도봉·강북'],['석계역','노원·도봉·강북'],
- ['별내역','남양주·구리'],['별내별가람역','남양주·구리']
-]
-const ms=(s:string)=>Date.parse(s+':00+09:00')
 function route(t:Pick<Draft,'direction'|'destination'>){
  return routeName({...t,destination:t.destination.trim()||'역 선택'})
-}
-function draft(date:string,time='14:00',direction:TaxiDirection='inbound',station=['','']):Draft{
- const [destination,region]=station
- const at=(hm:string)=>date?date+'T'+hm:''
- const departure=at(time)
- return {direction,destination,region,meeting:'',departure,opensAt:at('10:00'),closesAt:tenBefore(departure)}
-}
-function tenBefore(departure:string){
- // datetime-local values are always Korean wall time regardless of the operator's timezone.
- const at=Date.parse(departure+':00Z')
- return Number.isFinite(at)?new Date(at-10*60_000).toISOString().slice(0,16):''
-}
-function recommended(date:string){
- return [
-  ...stations.map(s=>draft(date,'14:00','inbound',s)),
-  ...[stations[0],stations[2]].map(s=>draft(date,'21:00','outbound',s)),
-  ...stations.map(s=>draft(date,'23:15','outbound',s))
- ]
-}
-function nextDraft(date:string,now:number){
- const next=recommended(date).find(r=>ms(r.closesAt)>now)
- return next?{...next,region:'',destination:''}:draft(date)
 }
 function matches(t:Draft,u:TripSlot|Draft){
  const key=(v:string)=>v.normalize('NFKC').replace(/\s+/g,'').toLowerCase()
@@ -58,17 +31,10 @@ function Timing({t,now}:{t:Draft;now:number}){
  return <p className="small">모집 {start>now?when(start):'공개 즉시'} ~ {Number.isFinite(end)?when(end):'마감 미정'}</p>
 }
 function SlotEditor({t,update}:{t:Draft;update:(change:Partial<Draft>)=>void}){
- function switchDirection(direction:TaxiDirection){
-  if(t.direction===direction)return
-  const day=t.departure.slice(0,10),time=t.departure.slice(11)
-  const standard=t.direction==='inbound'?time==='14:00':time==='21:00'||time==='23:15'
-  const departure=standard?day+(direction==='inbound'?'T14:00':'T23:15'):t.departure
-  update({direction,meeting:'',departure,...(t.closesAt===tenBefore(t.departure)?{closesAt:tenBefore(departure)}:{})})
- }
  return <div className="stack tm-editor">
   <div className="tabs dual" role="group" aria-label="이동 방향">
    {(['inbound','outbound'] as const).map(d=><button key={d} type="button" aria-pressed={d===t.direction}
-    onClick={()=>switchDirection(d)}>{d==='inbound'?'학교에 가요':'집에 가요'}</button>)}
+    onClick={()=>{if(d!==t.direction)update(changeDirection(t,d))}}>{d==='inbound'?'학교에 가요':'집에 가요'}</button>)}
   </div>
   <div className="pair">
    <Field label={t.direction==='inbound'?'출발역 (공개)':'도착역 (공개)'}>
@@ -109,6 +75,7 @@ function CreateTrips({data,run}:Props){
  const errors=rows.map((r,i)=>issue(r,slots,rows.slice(0,i),now))
  const invalid=errors.findIndex(Boolean)
  const campusCount=rows.filter(r=>r.direction==='outbound').length
+ const preset=recommended(date)
  function revise(){
   setChecked(false);setReview(false);setMessage('')
  }
@@ -117,11 +84,11 @@ function CreateTrips({data,run}:Props){
   setRows(prev=>prev.map((r,k)=>i===k?{...r,...change}:r))
  }
  function loadPreset(){
-  const next=recommended(date).filter(t=>ms(t.closesAt)>now&&!slots.some(s=>matches(t,s)))
+  const next=preset.filter(t=>ms(t.closesAt)>now&&!slots.some(s=>matches(t,s)))
   if(!next.length){setMessage('추천 회차가 모두 등록됐거나 모집 마감이 지났어요. 다른 시간으로 직접 추가하세요.');return}
   if((rows.length>1||rows.some(r=>r.destination||r.meeting))&&!confirm('작성 중인 회차를 추천 시간표로 바꿀까요? 저장된 회차는 유지됩니다.'))return
   revise();setRows(next);setEdit(-1)
-  setMessage('추천 회차 '+next.length+'개를 불러왔어요.'+(next.length<10?' 이미 등록했거나 마감이 지난 회차는 제외했어요.':''))
+  setMessage('추천 회차 '+next.length+'개를 불러왔어요.'+(next.length<preset.length?' 이미 등록했거나 마감이 지난 회차는 제외했어요.':''))
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -148,7 +115,7 @@ function CreateTrips({data,run}:Props){
   {!date||!contact?<Note>행사 설정에서 날짜와 공개 문의처를 먼저 저장하세요.</Note>:null}
   {!review&&<>
    <button className="tm-preset" type="button" onClick={loadPreset} disabled={!date}>
-    <CalendarPlus aria-hidden="true"/><span><b>추천 10회 불러오기</b><small>학교행 14:00 · 귀가행 21:00 / 23:15</small></span>
+    <CalendarPlus aria-hidden="true"/><span><b>추천 {preset.length}회 불러오기</b><small>학교행 {starts.inbound} 모집 · 14:00 출발<br/>귀가행 {starts.outbound} 모집 · 22:00 / 23:15 출발</small></span>
    </button>
    <p className="small">모집 중인 회차에서 재학생이 직접 방을 만들거나 골라 참여해요. 시간은 한국 기준이에요. 집결지는 밝은 공공장소로 정하세요. 참여자에게만 보여요. 심야에는 막차와 환승 시간을 확인하세요.</p>
   </>}

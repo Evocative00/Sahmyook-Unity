@@ -10,6 +10,10 @@
 .trip-intro img{position:absolute;z-index:-1;inset:0 0 0 auto;width:min(46%,230px);height:100%;object-fit:cover;object-position:center 56%;mask-image:linear-gradient(to right,transparent,#000 30%)}
 .trip-auth{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;font-size:.9375rem;background:var(--mint);border-radius:12px}
 .trip-auth a{color:var(--green);font-weight:650;flex-shrink:0}
+.trip-last-train{padding:14px 16px;border-radius:14px;background:#fff5e5;word-break:keep-all}
+.trip-last-train strong{display:flex;align-items:center;gap:6px;font-size:.9375rem;color:#93400a}
+.trip-last-train svg{flex-shrink:0}
+.trip-last-train p{margin-top:5px;font-size:.875rem;line-height:1.55;color:#674421}
 .trip-search{position:relative;display:block;color:var(--muted);margin-top:5px}
 .trip-search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);pointer-events:none}
 .trip-search input[type=search]{padding-left:43px;color:var(--ink)}

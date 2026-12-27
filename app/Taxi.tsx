@@ -6,7 +6,7 @@ import {Support} from './Support'
 import {Agree,type Run} from './Ride'
 import type {Dashboard,TaxiDirection,TaxiRoom,TripSlot} from './data'
 import {areasIn,directionOf,directions,otherDirection} from './taxi-areas'
-import {Meeting,Settlement} from './TaxiMeeting'
+import {LastTrain,Meeting,Settlement} from './TaxiMeeting'
 import {cutoff,routeName,useTripTime,when} from './taxi-time'
 import {availableChoice,rankDepartures,type RoomChoice} from './taxi-rooms'
 import './taxi-search.css'
@@ -39,6 +39,11 @@ function RoomRow({slot,room,recommended,choose}:{slot:TripSlot;room:TaxiRoom;rec
 function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boolean;first:boolean;choose:PickRoom}){
  const {slot:t,status,rooms}=row
  const open=status==='모집 중',inbound=t.direction==='inbound'
+ const depart=when(t.departure)
+ const relativeTime=(ms:number)=>{
+  const date=when(ms)
+  return date.slice(0,-5)===depart.slice(0,-5)?date.slice(-5):date
+ }
  const target:RoomChoice={trip:t.id,mode:'create'}
  const full=t.fullTeams||0,departed=t.confirmedTeams||0
  const roomRow=(room:TaxiRoom,i:number)=><RoomRow key={room.team} slot={t} room={room} recommended={first&&i===0} choose={choose}/>
@@ -47,8 +52,8 @@ function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boole
    <h3>{inbound?t.destination:'삼육대'} <ArrowRight aria-label="에서" size={16}/> {inbound?'삼육대':t.destination}</h3>
    <span className={'tag '+(open?'':status==='모집 예정'?'pending':'off')}>{status}</span>
   </div>
-  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{when(t.departure)} 출발</div>
-  <span className="small">{t.region&&t.region+' · '}{status==='모집 예정'&&t.opensAt?when(t.opensAt)+' 모집 시작':when(cutoff(t))+' 마감'}</span>
+  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{depart} 출발</div>
+  <span className="small">{t.region&&t.region+' · '}{status==='모집 예정'&&t.opensAt?relativeTime(t.opensAt)+' 모집 시작 · ':''}{relativeTime(cutoff(t))+' 마감'}</span>
   {open&&verified&&<>
    {rooms.length?<div className="room-list">
     {rooms.slice(0,3).map(roomRow)}
@@ -98,6 +103,7 @@ function RoomReview({choice,slots,now,run,back}:{choice:RoomChoice;slots:TripSlo
     <div><Clock3 size={17} aria-hidden="true"/>{when(target.slot.departure)} 출발</div>
     <div><UsersRound size={17} aria-hidden="true"/>{creating?'나부터 시작해 최대 4명까지':choice.team+'조 · 지금 '+target.size+'명, 나까지 '+(target.size+1)+'명'}</div>
    </div>
+   {target.slot.direction==='outbound'&&<LastTrain departure={target.slot.departure}/>}
    <p>{creating?'한 명 이상 더 참여해야 함께 출발할 수 있어요. 방을 만든 사람이 대표를 맡을 필요는 없어요.':'모일 곳은 참여 후 확인할 수 있어요. 출발을 확정하기 전에는 방을 나갈 수 있어요.'}</p>
    <p>현장에서 모두 동의한 뒤 대표 한 명이 카카오 T로 직접 호출하고 결제해요. 교통비 지원은 별도 신청이 필요해요.</p>
    <details><summary>어떤 정보를 왜 수집하나요?</summary>
@@ -134,6 +140,9 @@ function TripSearch({data,run,leg,now}:ChoiceProps){
   searchKey(t.destination+' '+when(t.departure)+' '+(t.region||'')).includes(keyword))
  const results=rankDepartures(filtered,now)
  const count=results.reduce((total,row)=>total+row.rooms.length,0)
+ const upcoming=results.filter(row=>row.status==='모집 예정').length
+ const summary=upcoming&&!results.some(row=>row.status==='모집 중')?'모집 예정 '+upcoming+'회'
+  :verified?'참여 가능한 방 '+count+'개':'출발 일정 '+results.length+'개'
  const clear=()=>{search('');setRegion('');setTime('')}
  const back=()=>{
   if(!choice)return
@@ -152,6 +161,7 @@ function TripSearch({data,run,leg,now}:ChoiceProps){
      <p>{inbound?'같은 역에서 학교까지':'학교에서 같은 역까지'}<br/>재학생 2~4명이 함께 가요.</p></div>
     <img src="/taxi-station.webp" alt="" width={800} height={724}/>
    </div>
+   {!inbound&&visible.length>0&&<LastTrain/>}
    {!verified&&<div className="trip-auth">
     <span>동행방은 인증된 재학생만 이용할 수 있어요.</span>
     <a href={data.mail.verified?'#verify':'#login'}>{data.mail.verified?'인증 확인':'로그인'}</a>
@@ -175,7 +185,7 @@ function TripSearch({data,run,leg,now}:ChoiceProps){
     </select>
    </div>
    <div className="row trip-summary">
-    <span role="status">{verified?'참여 가능한 방 '+count+'개':'출발 일정 '+results.length+'개'}</span>
+    <span role="status">{summary}</span>
     {query||region||time?<button type="button" className="link" onClick={clear}>전체 보기</button>:<span className="small">한국 시간 기준</span>}
    </div>
    {results.length?<>

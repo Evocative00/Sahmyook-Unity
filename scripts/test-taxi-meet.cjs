@@ -19,6 +19,66 @@ module.exports = async ({db,send,dispatch,org,admin}) => {
  const slot=async(w,id)=>(await send(w)).taxi.slots.find(t=>t.id===id)
  const create=trip=>({trip,mode:'create',consent:true,sharing:true})
  const join=(trip,team)=>({trip,mode:'join',team,consent:true,sharing:true})
+ // Keep the same Korean wall times in a future year so this Worker test can
+ // run after the event. Only the nine in-memory departures move with the clock.
+ {
+  const at=time=>'2090-12-28T'+time
+  const kst=value=>Date.parse(value+':00+09:00')
+  const stations=['태릉입구역','별내역','석계역']
+  const plan=[
+   ['inbound','09:00','13:50','14:00'],
+   ['outbound','18:00','21:50','22:00'],
+   ['outbound','18:00','23:05','23:15']
+  ].flatMap(([direction,start,end,time])=>stations.map(destination=>({
+   direction,destination,meeting:'비공개 집결 장소',opensAt:at(start),closesAt:at(end),departure:at(time)
+  })))
+  await batch(plan)
+  const scheduled=(await org()).taxi.slots.filter(t=>stations.includes(t.destination))
+  assert.equal(scheduled.length,9)
+  const listed=async who=>(await send(who)).taxi.slots.filter(t=>scheduled.some(s=>s.id===t.id))
+  assert.deepEqual(await listed(a),[])
+  for(const row of plan){
+   const t=scheduled.find(s=>s.destination===row.destination&&s.direction===row.direction&&s.departure===kst(row.departure))
+   assert(t?.selfService&&t.state==='paused')
+   assert.equal(t.opensAt,kst(row.opensAt))
+   assert.equal(t.closesAt,kst(row.closesAt))
+   await send(admin,'taxiState',{trip:t.id,previous:'paused',state:'open',checked:true})
+  }
+  const advance=async(time,visible,admitting)=>{
+   const shift=(await org()).serverNow-kst(at(time))
+   await db.batch(scheduled.map(s=>db.prepare('UPDATE trips SET opensAt=?,closesAt=?,departure=? WHERE id=?')
+    .bind(s.opensAt+shift,s.closesAt+shift,s.departure+shift,s.id)))
+   const guest=await listed(''),student=await listed(c)
+   assert.equal(guest.length,visible)
+   assert(guest.every(s=>!s.meeting&&!s.sign&&s.rooms===undefined))
+   assert.equal(student.length,visible)
+   assert.equal(student.filter(s=>s.rooms!==undefined).length,admitting)
+  }
+  await advance('08:59',9,0)
+  for(const t of scheduled)await send(a,'taxiJoin',create(t.id),409)
+  for(const [time,start,end,visible,active,remaining] of [
+   ['14:00','09:01','13:51',9,3,0],
+   ['22:00','18:01','21:51',6,6,3],
+   ['23:15','23:01','23:06',3,3,0]
+  ]){
+   await advance(start,visible,active)
+   const trip=scheduled.find(t=>t.departure===kst(at(time))).id
+   await send(a,'taxiJoin',create(trip))
+   const {team}=await ticket(a,trip)
+   await send(b,'taxiJoin',join(trip,team))
+   assert.deepEqual((await slot(c,trip)).rooms,[{team,size:2}])
+   await advance(end,visible,remaining)
+   assert.equal((await slot(c,trip)).rooms,undefined)
+   await send(c,'taxiJoin',join(trip,team),409)
+   await send(c,'taxiJoin',create(trip),409)
+   assert.equal((await ticket(b,trip)).meeting,'비공개 집결 장소')
+   await send(admin,'taxiState',{trip,previous:'open',state:'ended'})
+  }
+  for(const t of (await org()).taxi.slots.filter(t=>scheduled.some(s=>s.id===t.id)))
+   await send(admin,'taxiState',{trip:t.id,previous:'open',state:'ended'})
+  assert.deepEqual(await listed(a),[])
+  console.log('Nine scheduled self-service departures, Korean time windows, room admission and privacy passed')
+ }
  // Two students can create separate rooms in the very same departure.
  // Neither a stale selection nor a race for the last seat may pick another room.
  await batch([{...inbound,destination:'재편역'}])
