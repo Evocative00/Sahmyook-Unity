@@ -1,20 +1,36 @@
 'use client'
 
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {Camera,CheckCircle2,Clock3} from 'lucide-react'
+import {useCallback,useContext,useEffect,useRef,useState} from 'react'
+import {ArrowLeft,Camera,CheckCircle2,ChevronRight,Clock3} from 'lucide-react'
 import {ktxConsent,type Dashboard} from './data'
 import {type Run,time} from './Ride'
+import {ServerOffset} from './OfferClock'
 import {currentLogin} from './student-session'
 import {Support} from './Support'
 import {ktxEvent} from './ktx'
 import {inWindow,ktxDuration,ktxHours,ktxWindow,ktxGestures,ktxMaxAttempts,ktxPhotoMode,type KtxMission} from './ktx-checkin'
 import {missionFrame} from './ktx-camera'
 import './ktx-checkin.css'
+import './ktx-apply.css'
 
 type Props={data:Dashboard;run:Run}
 
-export function KtxCheckin({data:d,run}:Props){
- if(d.config.date!==ktxEvent||!d.mail.verified||!d.mail.school||d.enrollment.state!=='approved')return null
+function eligible(d:Dashboard){
+ return d.config.date===ktxEvent&&d.mail.verified&&d.mail.school&&d.enrollment.state==='approved'
+}
+
+export function KtxCheckin({data:d,run,onBack}:Props&{onBack?:()=>void}){
+ if(!onBack)return eligible(d)?<CheckinContent data={d} run={run}/>:null
+ return <section className="box ktx-apply-screen">
+  <div className="ktx-apply-title">
+   <button type="button" onClick={onBack} aria-label="신청 화면으로 돌아가기"><ArrowLeft size={23} aria-hidden="true"/></button>
+   <h1>KTX 현장 인증</h1>
+  </div>
+  {eligible(d)?<CheckinContent data={d} run={run} standalone/>:<p>현재 KTX 현장 인증을 이용할 수 없어요.</p>}
+ </section>
+}
+
+function CheckinContent({data:d,run,standalone}:Props&{standalone?:boolean}){
  const mission=d.ktxMission
  if(d.ktxCheckinAt)return <section className="box ktx-checkin ktx-result" role="status">
   <CheckCircle2 size={21} aria-hidden="true"/>
@@ -27,26 +43,21 @@ export function KtxCheckin({data:d,run}:Props){
   </div>
  </section>
  if(d.config.ktxMode!==ktxPhotoMode){
-  if(mission?.state!=='rejected')return null
+  if(mission?.state!=='rejected')return standalone?<p>현재 KTX 현장 인증이 중지되어 있어요.</p>:null
   return <section className="box ktx-checkin">
    <h3>KTX 현장 사진 반려</h3><p>{mission.note}</p><p>현재 새 미션 발급은 중지되어 있어요.</p>
    <Support contact={d.config.contact} mode="link"/>
   </section>
  }
- return <CheckinForm key={d.config.rev} data={d} run={run}/>
+ return <CheckinForm key={d.config.rev} data={d} run={run} standalone={standalone}/>
 }
 
-function CheckinForm({data:d,run}:Props){
+function useMissionClock(d:Dashboard){
  const m=d.ktxMission
- const [expanded,expand]=useState(false)
- const [session,consent]=useState('')
- const [issuing,setIssuing]=useState(false)
- const [clock,tick]=useState(d.serverNow)
- // Re-anchor on each server response. The server enforces both cutoffs.
- const now=useMemo(()=>{
-  const offset=d.serverNow-Date.now()
-  return ()=>Date.now()+offset
- },[d.serverNow])
+ // Switching between the form and the mission must not restart the server clock.
+ const offset=useContext(ServerOffset)
+ const now=useCallback(()=>Date.now()+offset,[offset])
+ const [clock,tick]=useState(now)
  const issued=m?.state==='issued'
  const expiry=issued?Math.min(m.expires,ktxWindow.end):0
  useEffect(()=>{
@@ -54,32 +65,71 @@ function CheckinForm({data:d,run}:Props){
   function update(){
    const t=now()
    tick(t)
-   if(session&&session!==currentLogin()?.session)consent('')
    const next=t<ktxWindow.start?ktxWindow.start:t<expiry?Math.min(expiry,t+1000):ktxWindow.end
    if(t<next)timer=window.setTimeout(update,Math.min(next-t,2_147_483_647))
   }
   update()
-  const hide=()=>consent('')
   const visibility=()=>{
-   if(document.hidden)hide()
-   else{clearTimeout(timer);update()}
+   if(!document.hidden){clearTimeout(timer);update()}
   }
   document.addEventListener('visibilitychange',visibility)
-  window.addEventListener('pagehide',hide)
   return ()=>{
    clearTimeout(timer)
    document.removeEventListener('visibilitychange',visibility)
-   window.removeEventListener('pagehide',hide)
   }
- },[now,expiry,session])
+ },[now,expiry])
  const active=issued&&clock<expiry
  const exhausted=!active&&(m?.attempts??0)>=ktxMaxAttempts
  const open=inWindow(clock),ended=clock>=ktxWindow.end
  const hasClaim=d.mine.some(r=>r.state==='pending'&&r.ktx)
- if(ended&&!m&&!hasClaim)return null
- const visible=expanded||hasClaim||!!m
  const seconds=Math.max(0,Math.ceil((expiry-clock)/1000))
  const status=ended?'인증 마감':exhausted?'발급 종료':!open?'시작 전':active?'미션 진행 중':'인증 가능'
+ return {now,clock,expiry,active,exhausted,open,ended,hasClaim,seconds,status}
+}
+
+export function KtxEntry({data:d,onOpen,inline=false}:{data:Dashboard;onOpen:()=>void;inline?:boolean}){
+ const {active,ended,hasClaim,seconds,status,open,exhausted}=useMissionClock(d)
+ const m=d.ktxMission
+ const complete=!!d.ktxCheckinAt,pending=m?.state==='pending',rejected=m?.state==='rejected'
+ const paused=d.config.ktxMode!==ktxPhotoMode
+ if(!eligible(d)||paused&&!complete&&!pending&&!rejected||!inline&&ended&&!m&&!hasClaim&&!complete)return null
+ const Icon=complete?CheckCircle2:pending||active?Clock3:Camera
+ const action=complete?'인증 완료':pending?'검토 중':rejected?'반려 확인':
+  active?'이어서 하기':open&&!exhausted?'인증하기':status
+ const hint=complete?'왕복 모두 적용돼요.':pending?'운영진이 사진을 확인하고 있어요.':
+  active?'남은 시간 '+Math.floor(seconds/60)+'분 '+String(seconds%60).padStart(2,'0')+'초':
+  paused?'현재 미션 발급이 중지됐어요.':ktxHours.replace(' (한국 시간)','')
+ return <button type="button" className={'ktx-entry'+(inline?' ktx-inline':'')} onClick={onOpen}>
+  <span className="ktx-entry-icon"><Icon size={21} aria-hidden="true"/></span>
+  <span className="ktx-entry-text">
+   <strong>{inline&&!complete&&!m?'현장 인증은 한 번만 하면 돼요':'KTX 현장 인증'}</strong>
+   <small>{hint}</small>
+  </span>
+  <span className="ktx-entry-action">{action}<ChevronRight size={17} aria-hidden="true"/></span>
+ </button>
+}
+
+function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
+ const m=d.ktxMission
+ const [expanded,expand]=useState(false)
+ const [session,consent]=useState('')
+ const [issuing,setIssuing]=useState(false)
+ const {now,clock,active,exhausted,open,ended,expiry,seconds,status,hasClaim}=useMissionClock(d)
+ useEffect(()=>{
+  if(session&&session!==currentLogin()?.session)consent('')
+ },[clock,session])
+ useEffect(()=>{
+  const hide=()=>consent('')
+  const visibility=()=>{if(document.hidden)hide()}
+  document.addEventListener('visibilitychange',visibility)
+  window.addEventListener('pagehide',hide)
+  return ()=>{
+   document.removeEventListener('visibilitychange',visibility)
+   window.removeEventListener('pagehide',hide)
+  }
+ },[])
+ if(!standalone&&ended&&!m&&!hasClaim)return null
+ const visible=standalone||expanded||hasClaim||!!m
  const valid=()=>!!session&&session===currentLogin()?.session&&!document.hidden&&inWindow(now())
  async function issue(){
   if(!valid()||issuing)return
@@ -87,42 +137,67 @@ function CheckinForm({data:d,run}:Props){
   try{await run('ktxIssue',{configRev:d.config.rev,consent:true},'미션을 받았어요. 남은 시간 안에 사진을 제출해 주세요.')}
   finally{setIssuing(false)}
  }
- return <section className="box ktx-checkin" aria-label="KTX 현장 인증">
-  <div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>KTX 현장 인증</h3><span>{status}</span></div>
-  {!active&&<p>{ktxHours}<br/>KTX 신청 전후에 현장 사진을 한 번만 인증하면 왕복에 적용돼요.</p>}
+ const instructions=standalone&&!active&&!ended&&!exhausted
+ return <section className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="KTX 현장 인증">
+  {(!standalone||ended||exhausted)&&<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>KTX 현장 인증</h3><span>{status}</span></div>}
+  {instructions?<MissionSteps attempts={m?.attempts??0} open={open}/>:
+   !active&&<p>{ktxHours}<br/>KTX 신청 전후에 현장 사진을 한 번만 인증하면 왕복에 적용돼요.</p>}
   {m?.state==='rejected'&&<p className="ktx-reason" role="alert"><strong>사진이 반려됐어요.</strong> {m.note}</p>}
-  {issued&&!active&&<p role="status">미션 시간이 끝났어요. 제출하지 않은 사진은 사라져요.</p>}
+  {m?.state==='issued'&&!active&&<p role="status">미션 시간이 끝났어요. 제출하지 않은 사진은 사라져요.</p>}
   {exhausted&&<p>미션 발급 {ktxMaxAttempts}회를 모두 사용했어요.</p>}
   {open&&!exhausted&&(!visible?
    <button type="button" className="btn soft" onClick={()=>expand(true)}>현장 미션 시작</button>:
    <>
-    {active&&<div className="ktx-task">
+    {active&&m&&<div className="ktx-task">
      <div className="row"><b>미션 {m.attempts} / {ktxMaxAttempts}</b>
       <span role="timer" aria-label="남은 제출 시간" className={seconds<=30?'ktx-soon':''}>{Math.floor(seconds/60)}분 {String(seconds%60).padStart(2,'0')}초</span>
      </div>
      <strong>{ktxGestures[m.gesture]}</strong>
      <p>손동작과 오늘 총회 현수막이나 무대가 함께 보이게 찍어 주세요.</p>
     </div>}
-    {!active&&<p>총회 현수막이나 무대 앞에서 안내된 손동작과 배경을 함께 촬영해요. 미션을 받으면 <b>{ktxDuration/60_000}분 이내</b>에 제출하세요. 20시에는 남은 시간과 관계없이 마감돼요. (발급 {m?.attempts??0}/{ktxMaxAttempts}회)</p>}
-    <p className="small">촬영이 허용된 곳에서만 찍어 주세요. 얼굴, 명찰, 투표 내용이 나오지 않도록 해 주세요.</p>
-    {(!active||!session)&&<p className="small">{ktxConsent}</p>}
+    {!active&&!standalone&&<p>총회 현수막이나 무대 앞에서 안내된 손동작과 배경을 함께 촬영해요. 미션을 받으면 <b>{ktxDuration/60_000}분 이내</b>에 제출하세요. 20시에는 남은 시간과 관계없이 마감돼요. (발급 {m?.attempts??0}/{ktxMaxAttempts}회)</p>}
+    {!instructions&&<p className="small">촬영이 허용된 곳에서만 찍어 주세요. 얼굴, 명찰, 투표 내용이 나오지 않도록 해 주세요.</p>}
+    {standalone?<details>
+     <summary>현장 사진 수집 및 이용 안내</summary><p className="small">{ktxConsent}</p>
+    </details>:(!active||!session)&&<p className="small">{ktxConsent}</p>}
     <label className="agree"><input type="checkbox" checked={!!session} disabled={issuing}
      onChange={e=>consent(e.target.checked?currentLogin()?.session||'':'')}/>
      <span>현장 사진 수집 및 이용에 동의합니다.</span></label>
-    {active?session&&<MissionCamera key={m.id+'-'+m.rev} mission={m} configRev={d.config.rev}
+    {active&&m?session&&<MissionCamera key={m.id+'-'+m.rev} mission={m} configRev={d.config.rev}
       valid={()=>valid()&&now()<expiry} run={run}/>:
      <button type="button" className="btn main" disabled={!session||issuing} onClick={issue}>
+      {standalone&&<Camera size={19} aria-hidden="true"/>}
       {issuing?'미션 받는 중…':m?'새 미션 받기':'미션 받기'}</button>}
-    {active&&session&&<details>
+    {!standalone&&active&&session&&<details>
      <summary>현장 사진 수집·이용 동의 내용</summary>
      <p className="small">{ktxConsent}</p>
     </details>}
    </>)}
-  {(ended||exhausted||open&&visible)&&<div className="ktx-help">
-   <p className="small">{ended||exhausted?'인증을 마치지 못했다면':'촬영이나 손동작이 어렵다면'} 사진을 보내지 말고 운영진에게 문의해 주세요.</p>
+  {(standalone||ended||exhausted||open&&visible)&&<div className="ktx-help">
+   {!instructions&&<p className="small">{ended||exhausted?'인증을 마치지 못했다면':'촬영이나 손동작이 어렵다면'} 사진을 보내지 말고 운영진에게 문의해 주세요.</p>}
    <Support contact={d.config.contact} mode="link"/>
   </div>}
  </section>
+}
+
+function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
+ const day=new Date(ktxWindow.start).toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Seoul'})
+ const clock=(ms:number)=>new Date(ms).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Seoul'})
+ return <div className="ktx-instructions">
+  <h2>총회 현장에서 한 번만 인증해요</h2>
+  <p>교통비 신청 전에도, 신청 후에도 할 수 있어요.</p>
+  <div className="ktx-times"><span>{day}</span><strong>{clock(ktxWindow.start)}~{clock(ktxWindow.end)}</strong></div>
+  {!open&&<p role="status">인증 시작 전이에요. 위 시간에 미션을 받을 수 있어요.</p>}
+  <ol>
+   <li><b>현장에서 미션을 받으세요</b>
+    <p>화면에 따라 할 손동작이 나와요. {attempts?'미션을 '+(ktxMaxAttempts-attempts)+'번 더 받을 수 있어요.':'미션은 최대 '+ktxMaxAttempts+'번까지 받을 수 있어요.'}</p></li>
+   <li><b>손동작과 총회 현장을 함께 찍으세요</b>
+    <p>현수막이나 무대가 보이는 곳에서 찍어 주세요. 얼굴, 명찰, 투표 내용은 나오지 않게 해 주세요.</p></li>
+   <li><b>미션을 받은 뒤 {ktxDuration/60_000}분 안에 제출하세요</b>
+    <p>시간이 남아 있어도 오후 8시에 마감돼요.</p></li>
+  </ol>
+  <p className="ktx-safety">촬영이 허용된 곳에서만 찍어 주세요. 촬영이나 손동작이 어렵다면 운영진에게 문의해 주세요.</p>
+ </div>
 }
 
 function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configRev:number;valid:()=>boolean;run:Run}){

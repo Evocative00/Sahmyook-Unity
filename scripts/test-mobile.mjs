@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {availableFares, eligibility, fareBasis, parseFare, suggestedFare} from '../app/application-flow.ts'
 import {interpretReceipt} from '../app/receipt-reader.ts'
+import {changeDirection, draftAmounts, guidedTotals} from '../app/guided-flow.ts'
+import {ktxFare} from '../app/receipt-files.ts'
 import {areasIn, directionOf, directions, otherDirection} from '../app/taxi-areas.ts'
 
 const dashboard = (changes = {}) => ({
@@ -13,6 +15,42 @@ const dashboard = (changes = {}) => ({
   ...changes,
 })
 const leader = {verified: true, settlement: {id: 'group', leader: true}}
+
+const train = {mode:'ktx',direction:'inbound',fare:'21,400',photo:{src:'a',ktx:{station:'서울',date:'2026-12-28',time:'13:35'}}}
+const cab = {mode:'kakao',direction:'inbound',fare:'12,300',photo:{src:'b',taxi:{file:{},direction:'inbound'}}}
+test('KTX와 택시의 첨부 순서에 관계없이 운임을 구분하고 합계에 한도를 적용한다', () => {
+  for(const order of [[train,cab],[cab,train]]){
+    const claim=guidedTotals(order,30000)
+    assert.equal(claim.problem,'')
+    assert.deepEqual([claim.inbound,claim.outbound,claim.amount],[33700,0,30000])
+    assert.deepEqual(claim.photos.map(p=>p.src),order.map(leg=>leg.photo.src))
+    assert.equal(ktxFare(claim.photos,'inbound',claim.inbound),21400)
+    assert.equal(claim.inbound-ktxFare(claim.photos,'inbound',claim.inbound),12300)
+  }
+})
+test('방향 변경 시 역과 열차 일시를 초기화하고 사진별 금액과 방향을 다시 계산한다', () => {
+  const next=changeDirection(train,'outbound')
+  assert.deepEqual(next.photo.ktx,{direction:'outbound',station:'',date:'',time:''})
+  assert.equal(train.photo.ktx.station,'서울')
+  const claim=guidedTotals([next,cab],40000)
+  assert.deepEqual([claim.inbound,claim.outbound,claim.amount],[12300,21400,33700])
+  const taxi=guidedTotals([changeDirection(cab,'outbound')],40000)
+  assert.equal(taxi.photos[0].taxi.direction,'outbound')
+  assert.equal(taxi.inbound,0)
+})
+test('불완전한 증빙과 방향별 한도를 초과한 합계는 제출하지 않는다', () => {
+  for(const item of [{...cab,photo:undefined},{...cab,direction:null},{...cab,fare:'0'},{...cab,fare:'1,2'},{...cab,fare:'990,000'},{...cab,photo:train.photo}]){
+    assert.ok(guidedTotals([train,item],30000).problem)
+  }
+})
+test('두 번째 금액은 첫 증빙을 다시 첨부해도 유지하고 사진과 열차 정보는 남기지 않는다', () => {
+  const saved=draftAmounts([train,cab])
+  assert.deepEqual(saved,[{mode:'ktx',direction:'inbound',fare:'21,400'},{mode:'kakao',direction:'inbound',fare:'12,300'}])
+  assert.deepEqual(draftAmounts([train],saved),saved)
+  assert.equal(draftAmounts([cab],saved).length,1)
+  assert.equal(draftAmounts([train]).length,1)
+  assert.deepEqual(draftAmounts([],saved),[])
+})
 
 test('긴급 공지만 갱신할 때 금액을 유지하고 다른 행사나 신청 조건에 재사용하지 않는다', () => {
   const event = {...dashboard().config, date: '2026-12-28', accepting: 1, rev: 1}

@@ -558,6 +558,9 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const warning=error||(!loading&&readError?readError.title+' '+readError.help:'')
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
  const menuCall=!consolePage&&page!=='taxi'&&page!=='login'&&page!=='verify'
+ const guided=page==='apply'&&!studentsOnly&&!!d.config.accepting&&eligibility(d).canSelf
+ const refresh=<button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button>
+ const heading=<div className="row heading"><h1>{title}</h1>{refresh}</div>
  const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
  return <>
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
@@ -577,8 +580,10 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {(warning||notice)&&<div role="alert" className={'toast '+(warning?'alert':'')}>{warning||notice}<button onClick={()=>{fail('');notify('');if(!loading)setReadError(undefined)}} aria-label="닫기"><X/></button></div>}
  {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
- <div className="row heading"><h1>{title}</h1><button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button></div>
- <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<div className="stack"><KtxCheckin {...props}/><Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}/></div>:page==='give'?
+ {!guided&&heading}
+ <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<ServerOffset.Provider value={offset}>
+  <div className="stack">{!guided&&<KtxCheckin {...props}/>}<Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}
+   refresh={refresh} legacyIntro={guided?<>{heading}<KtxCheckin {...props}/></>:undefined}/></div></ServerOffset.Provider>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:
  page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><History {...props} focus={focus} safety={{guard:payments,retry:refreshPayment}}/></ServerOffset.Provider>}</fieldset>

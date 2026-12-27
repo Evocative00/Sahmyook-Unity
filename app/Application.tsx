@@ -1,21 +1,23 @@
 'use client'
 
-import {useMemo,useRef,useState,type FormEvent,type RefObject} from 'react'
+import {useMemo,useRef,useState,type FormEvent,type ReactNode,type RefObject} from 'react'
 import {ArrowRight,Check,ChevronRight,ShieldCheck,Ticket} from 'lucide-react'
 import {Agree,Result,formatDate,type Run} from './Ride'
 import {MailLink} from './Mail'
 import {Scan,TaxiResult,useReceiptScan} from './Scan'
+import {ClaimConsent,FareInput,railWarning,sendClaim} from './ClaimFields'
+import {GuidedApplication} from './GuidedApplication'
 import {ReceiptPhotos} from './ReceiptPhotos'
 import {ApplicationLeave,type ApplicationGuard} from './ApplicationLeave'
 import type {ReceiptPic} from './receipt-files'
 import {ktxEvent} from './ktx'
-import {ktxHold,ktxPhotoMode,ktxTimeConflict,ktxWindow} from './ktx-checkin'
-import {availableFares,eligibility,fareBasis,fareHistory,formatFare,parseFare,typedFare,type FareDraft,type Fares} from './application-flow'
-import {privacy,showCode,won,type Dashboard} from './data'
+import {ktxPhotoMode} from './ktx-checkin'
+import {availableFares,eligibility,fareBasis,fareHistory,formatFare,parseFare,type FareDraft,type Fares} from './application-flow'
+import {showCode,won,type Dashboard} from './data'
 import './application.css'
 
-type Props={data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean;guard?:RefObject<ApplicationGuard|null>}
-type OpenProps=Props&{access:ReturnType<typeof eligibility>}
+type Props={refresh?:ReactNode;legacyIntro?:ReactNode;data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean;guard?:RefObject<ApplicationGuard|null>}
+export type OpenProps=Props&{access:ReturnType<typeof eligibility>}
 const emptyFares={inbound:'',outbound:''}
 
 function BeforeOpen({data:d}:{data:Dashboard}){
@@ -55,6 +57,8 @@ function OpenApplication(p:OpenProps){
  const {data:d,access:{canSelf,canGroup}}=p
  const [choice,choose]=useState<'taxi'|'personal'>(canGroup&&!p.preferPersonal?'taxi':'personal')
  const group=canGroup&&(!canSelf||choice==='taxi')
+ const [ordinary,setOrdinary]=useState(false)
+ const guided=!group&&!p.practiceReceipt&&!ordinary
  const [locked,lock]=useState(false)
  const [hasPhoto,mark]=useState(false)
  function change(next:'taxi'|'personal'){
@@ -62,12 +66,20 @@ function OpenApplication(p:OpenProps){
   if(hasPhoto&&!window.confirm('신청 유형을 바꾸면 사진은 다시 첨부해야 해요. 입력한 금액은 이 화면으로 돌아올 때까지 유지돼요. 바꿀까요?'))return
   mark(false);choose(next)
  }
+ function back(){
+  if(locked||hasPhoto&&!window.confirm('교통수단을 다시 선택하면 영수증을 다시 첨부해야 해요. 돌아갈까요?'))return
+  mark(false);setOrdinary(false);window.scrollTo(0,0)
+ }
  return <div className="stack">
+  {!guided&&p.legacyIntro}
   {canGroup&&canSelf&&<div className="tabs dual" role="group" aria-label="신청 유형">
    <button type="button" disabled={locked} aria-pressed={!group} onClick={()=>change('personal')}>개인 교통비</button>
    <button type="button" disabled={locked} aria-pressed={group} onClick={()=>change('taxi')}>조별 택시비</button>
   </div>}
-  <ClaimForm key={group?d.taxi.settlement!.id:'personal'} {...p} group={group} mark={mark} lock={lock}/>
+  {guided?<GuidedApplication key={d.config.date} {...p} mark={mark} lock={lock} onOrdinary={()=>{setOrdinary(true);window.scrollTo(0,0)}}/>:<>
+   {!group&&ordinary&&<button type="button" className="link" disabled={locked} onClick={back}>교통수단 다시 선택</button>}
+   <ClaimForm key={group?d.taxi.settlement!.id:'personal'} {...p} group={group} mark={mark} lock={lock}/>
+  </>}
  </div>
 }
 
@@ -94,10 +106,8 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
  const sum=valid?inbound+outbound:0,amount=Math.min(left,sum)
  const ktxEnabled=!group&&!practiceReceipt&&c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
  const report=useReceiptScan(pics,inbound||0,outbound||0,c.date,ktxEnabled)
- const {busy:reading,scan,receipts,suggestion}=report
- // A pending mission can still be reviewed after the submission window closes.
- const railNotice=!ktxEnabled||!report.ktx?'':d.ktxCheckinAt?ktxTimeConflict(report.tickets,d.ktxCheckinAt):
-  d.ktxMission?.state!=='pending'&&d.serverNow>=ktxWindow.end?ktxHold([],null,d.serverNow):''
+ const {busy:reading,suggestion}=report
+ const railNotice=railWarning(d,ktxEnabled,report)
  const totals={inbound:inbound||0,outbound:outbound||0}
  const firstDirection=pics[0]?.taxi?.direction??pics[0]?.ktx?.direction
  const direction=!canInbound?'outbound':!canOutbound?'inbound':
@@ -118,44 +128,16 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
   const form=e.currentTarget
   const missing=inbound===null?'inbound':outbound===null?'outbound':!amount?canInbound?'inbound':'outbound':!pics.length||report.problem?'proof':!new FormData(form).has('consent')?'consent':''
   showConsentError(missing==='consent')
-  if(missing){
+  if(missing||inbound===null||outbound===null){
    const el=missing==='proof'?proof.current?.querySelector<HTMLElement>('.ktx-ticket :invalid')??proof.current:form.elements.namedItem(missing) as HTMLElement|null
    el?.focus({preventScroll:true});el?.scrollIntoView({block:'center'})
    return
   }
-  const label=group?'조별 택시비':inbound&&outbound?'왕복 교통비':inbound?'오는 길 교통비':'귀갓길 교통비'
-  const message=railNotice?'신청을 접수했어요. '+railNotice:
-   report.ktx?'신청을 접수했어요. 현장 미션 사진과 영수증을 승인받으면 후원 대기로 넘어가요.':
-   report.manual?'신청을 접수했어요. 운영진이 택시 이용 내역을 직접 확인합니다.':label+' 신청을 접수했습니다.'
-  run('apply',{inbound,outbound,settlement:group?bill!.id:'',scan,photos,...(practiceReceipt?{}:{receipts}),configRev:c.rev,expectedUsed:used,consent:true},message,'me')
+  sendClaim({d,run,group,inbound,outbound,report,photos,used,railNotice,practiceReceipt:!!practiceReceipt})
  }
  function field(key:keyof Fares,label:string){
-  const changes=history[key],before=fares[key]
-  const restore=(forward:boolean)=>edit({...fares,[key]:changes.restore(before,forward)})
   return <label className="fare-entry"><span>{label}</span>
-   <span><input name={key} type="text" inputMode="numeric" autoComplete="off" maxLength={16}
-    value={fares[key]} placeholder="0" aria-label={label+' (원)'} aria-invalid={parseFare(fares[key])===null}
-    onBlur={changes.stop}
-    onKeyDown={e=>{
-     if(e.nativeEvent.isComposing||e.altKey||!(e.ctrlKey||e.metaKey))return
-     const shortcut=e.key.toLowerCase()
-     if(shortcut!=='z'&&shortcut!=='y')return
-     e.preventDefault()
-     restore(shortcut==='y'||e.shiftKey)
-    }}
-    onChange={e=>{
-     const el=e.currentTarget,native=e.nativeEvent as InputEvent
-     if(native.inputType==='historyUndo'||native.inputType==='historyRedo'){restore(native.inputType==='historyRedo');return}
-     if(native.isComposing){edit({...fares,[key]:el.value});return}
-     const strict=/^insertFrom(Paste|Drop)/.test(native.inputType)||!!native.data?.includes(',')
-     const typed=typedFare(el.value,el.selectionStart??el.value.length,strict,native.inputType==='deleteContentForward',before)
-     changes.record(before,typed.value,native.inputType==='insertText'&&el.value===before+native.data)
-     if(el.value!==typed.value){
-      el.value=typed.value
-      el.setSelectionRange(typed.caret,typed.caret)
-     }
-     edit({...fares,[key]:typed.value})
-    }}/><b>원</b></span>
+   <span><FareInput name={key} label={label} before={fares[key]} changes={history[key]} update={value=>edit({...fares,[key]:value})}/><b>원</b></span>
   </label>
  }
  const identity=group?'출발 확정 · 조 대표':'재학 인증 완료'
@@ -212,8 +194,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    {ktxEnabled&&report.ktx&&<p className="small">KTX와 함께 제출한 교통비는 한 건으로 심사해요. 미션 사진과 열차 이용 확인 전에는 전액이 보류돼요. 다른 방향은 따로 신청할 수 있어요.</p>}
    {railNotice&&<p className="error" role="alert">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
    {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>
-    :<><details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
-    <Agree key={c.rev+'-'+used+'-'+photoRev}>{report.taxi&&<><b>개인정보를 가린 카카오 T ‘택시 이용 상세’를 첨부했고 운영진의 사진 검토에 동의합니다.</b><br/></>}개인정보 처리와 계정에 신청 내역을 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree></>}
+    :<ClaimConsent key={c.rev+'-'+used+'-'+photoRev} taxi={report.taxi}/>}
    {consentError&&<p className="error fare-consent-error" role="alert">제출하려면 필수 항목에 동의해 주세요.</p>}
    <button type="submit" disabled={processing||reading||report.ktx&&!ktxEnabled} className="btn main">
     {processing?'사진 처리 중…':reading?'영수증 확인 중…':amount>0?<><Check size={19}/>{won(amount)} {report.manual?'검토 요청하기':'신청하기'}</>:'교통비 신청하기'}
