@@ -4,7 +4,7 @@ import type {Reading} from './receipt-reader'
 export type Fares={inbound:string;outbound:string}
 // Only fares live in Ride while navigating. No photo or consent is retained.
 export type GuidedFare={mode:'ktx'|'kakao'|'other'|'transit'|'coach';direction:keyof Fares|null;fare:string;returnFare?:string}
-export type FareDraft={basis:string;personal?:Fares;taxi?:{id:string;fares:Fares};guided?:GuidedFare[]}
+export type FareDraft={basis:string;personal?:Fares;taxi?:Record<string,Fares>;guided?:GuidedFare[]}
 
 // Publishing an urgent notice also increments the settings revision. Keep only
 // the typed amounts when the event and application terms are unchanged.
@@ -14,11 +14,12 @@ export function fareBasis(c:Dashboard['config']){
 }
 
 export function eligibility(d:Dashboard){
- const bill=d.taxi.settlement
+ const bills=d.taxi.settlements??(d.taxi.settlement?[d.taxi.settlement]:[])
  const claims=d.mine.filter(r=>!['rejected','cancelled'].includes(r.state))
  const used=claims.reduce((a,r)=>a+(r.state==='partial'?r.received||0:r.amount),0)
  const left=Math.max(0,d.config.cap-used)
- const groupAvailable=!!bill?.leader&&!claims.some(r=>r.settlement===bill.id)
+ const pendingBills=bills.filter(bill=>bill.leader&&!claims.some(r=>r.settlement===bill.id))
+ const groupAvailable=pendingBills.length>0
  let inboundTaken=false,outboundTaken=false
  for(const r of claims){
   if(r.settlement)continue
@@ -32,7 +33,7 @@ export function eligibility(d:Dashboard){
  const canApply=approved&&left>0
  const canInbound=canApply&&!inboundTaken,canOutbound=canApply&&!outboundTaken
  const complete=inboundTaken&&outboundTaken&&!groupAvailable||!left&&claims.length>0
- return {used,left,canInbound,canOutbound,canSelf:canInbound||canOutbound,canGroup:canApply&&groupAvailable,approved,complete}
+ return {used,left,canInbound,canOutbound,canSelf:canInbound||canOutbound,canGroup:canApply&&groupAvailable,pendingBills,approved,complete}
 }
 // Drafts can outlive a dashboard refresh or a claim filed on another device.
 export function availableFares(fares:Fares|undefined,canInbound:boolean,canOutbound:boolean):Fares{

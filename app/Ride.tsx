@@ -100,7 +100,7 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
  </section>
  <section className="box menu-list" aria-label="바로가기">
   <MailLink data={data}/>
-  <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'귀갓길 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'지역별 모집 시간 확인하기':'같은 역까지 2~4명이 함께 가요'}</span></div><ChevronRight aria-hidden="true"/></a>
+  <a className="menu-row" href="#taxi"><CarTaxiFront aria-hidden="true"/><div><strong>{data.taxi.current?'내 택시 동행':'학교행·귀가행 택시 동행'}</strong><span>{data.taxi.current?data.taxi.current.destination+(data.taxi.current.direction==='inbound'?' 출발':' 도착')+' · '+data.taxi.current.team+'조':activeTrips?'모집 중인 회차 '+activeTrips+'개':data.taxi.slots.length?'역별 모집 시간 확인하기':'학교에 올 때도, 돌아갈 때도 2~4명이 함께해요'}</span></div><ChevronRight aria-hidden="true"/></a>
   <Share appKey={c.kakao}/>
   <Support contact={c.contact} mode="menu"/>
  </section>
@@ -139,7 +139,7 @@ export function RecordHead({r,personal=false,student=false}:{r:RecordView;person
  const status=reviewing?'입금 확인 보류':r.state==='ready'&&r.parts?.length?'후원 진행 중':
   personal&&r.state==='authorized'?(student?'송금 알림 대기':'이체 내역 확인'):
   personal&&student&&r.state==='sent'?'입금 확인 필요':states[r.state]
- const fares=[r.inbound&&'오는 길 '+won(r.inbound),r.outbound&&(r.settlement?'택시비 실부담액 ':'귀갓길 ')+won(r.outbound)].filter(Boolean)
+ const fares=[r.inbound&&(r.settlement?'오는 길 택시비 실부담액 ':'오는 길 ')+won(r.inbound),r.outbound&&(r.settlement?'귀갓길 택시비 실부담액 ':'귀갓길 ')+won(r.outbound)].filter(Boolean)
  return <><div className="row"><span className={'tag '+r.state}>{status}</span><span className="small">{time(r.created)} 접수</span></div>
  {personal&&r.parent?<div className="gift-value">
   <span className="small">이번 후원 금액</span><strong>{won(r.amount)}</strong>
@@ -293,7 +293,7 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
   <KtxCheckin data={d} run={run}/>
   <MyDisputes data={d} run={run}/>
   <div className="account-tabs" role="group" aria-label="내역 선택">
-   {([['apply','교통비 신청',d.mine.length],['taxi','택시 합승',trip||settled?1:0],['sponsor','후원 내역',incoming.length+d.giving.length]] as const).map(([id,title,n])=>
+   {([['apply','교통비 신청',d.mine.length],['taxi','택시 동행',new Set([...(d.taxi.currents||[]),...(d.taxi.settlements||[])].map(t=>t.direction)).size||Number(!!(trip||settled))],['sponsor','후원 내역',incoming.length+d.giving.length]] as const).map(([id,title,n])=>
     <button key={id} type="button" aria-pressed={tab===id} onClick={()=>choose(id)}>{title}{n>0&&<span aria-hidden="true">{n}</span>}</button>)}
   </div>
   {tab===target&&ended}
@@ -445,12 +445,14 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   return ()=>{invalidate();window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored)}
  },[sync,consolePage,invalidate,ownerConsole])
  const participating=hasLiveActivity(d)
+ const gathering=d.taxi.currents?.find(t=>t.selfService&&!t.confirmed&&t.departure-d.serverNow<=900000&&t.departure-d.serverNow>=-1800000)
+ const meetingOpen=!!gathering&&(page==='taxi'||page==='me')
  useEffect(()=>{
   let timer:number|undefined
   const tick=()=>{if(!lock.current)void sync(!consolePage&&readScope(page))}
   const schedule=()=>{
    window.clearInterval(timer)
-   const delay=refreshDelay({page,operator:consolePage,active:participating,notifications,hidden:document.hidden,loading})
+   const delay=meetingOpen&&!loading&&!document.hidden?3500:refreshDelay({page,operator:consolePage,active:participating,notifications,hidden:document.hidden,loading})
    // Stagger background reads when a group arrives together. Manual refresh is immediate.
    if(delay)timer=window.setInterval(tick,consolePage?delay:delay+Math.floor(Math.random()*2000))
   }
@@ -458,7 +460,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   schedule()
   document.addEventListener('visibilitychange',resume)
   return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',resume)}
- },[sync,page,consolePage,participating,notifications,loading])
+ },[sync,page,consolePage,participating,notifications,loading,meetingOpen])
  useEffect(()=>{
   if(consolePage||!d.serverNow)return
   const rows=[...d.mine,...d.giving,...d.mine.flatMap(r=>r.parts||[])]
@@ -586,6 +588,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
+ {!consolePage&&!loading&&!meetingOpen&&gathering&&<a href="#taxi" className="menu-row" aria-live="polite"><CarTaxiFront aria-hidden="true"/><div><strong>{gathering.destination} {gathering.direction==='inbound'?'출발':'도착'} · {gathering.team}조</strong><span>{gathering.departure<=d.serverNow?'조원과 만나셨나요?':gathering.departure-d.serverNow<=300000?'출발까지 5분 이내예요.':'이제 집결지에 모일 시간이에요.'} 내 동행 확인하기</span></div><ChevronRight aria-hidden="true"/></a>}
  {(warning||notice)&&<div role="alert" className={'toast '+(warning?'alert':'')}>{warning||notice}<button onClick={()=>{fail('');notify('');if(!loading)setReadError(undefined)}} aria-label="닫기"><X/></button></div>}
  {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d} offset={offset}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  {!guided&&heading}

@@ -8,9 +8,9 @@ import './receipt-guide.css'
 
 const Mask=({children='가림'}:{children?:string})=><b className="rx-mask">{children}</b>
 
-export function TaxiSample({group,eventDate,initialOutbound=false}:{group:boolean;eventDate:string;initialOutbound?:boolean}){
+export function TaxiSample({group,eventDate,initialOutbound=group}:{group:boolean;eventDate:string;initialOutbound?:boolean}){
  const [returnTrip,showReturn]=useState(initialOutbound)
- const outbound=group||returnTrip
+ const outbound=group?initialOutbound:returnTrip
  const {campus}=taxiExample
  const date=eventDate.replaceAll('-','.')||taxiExample.date
  const ride=outbound?taxiExample.outbound:taxiExample.inbound
@@ -21,7 +21,7 @@ export function TaxiSample({group,eventDate,initialOutbound=false}:{group:boolea
    <p>카카오 T → 내 정보 → 이용기록 → 해당 택시 → <strong>택시 이용 상세</strong></p>
    <p>이용기록 목록, 일반 카드 영수증, 거래확인증은 사용할 수 없어요.</p>
   </div>
-  <p>{group?<>조별 택시비는 <b>귀갓길만</b> 신청해요. <b>출발지</b>에 삼육대학교가 보여야 해요.</>:<><b>오는 길은 도착지</b>에, <b>귀갓길은 출발지</b>에 삼육대학교가 보여야 해요.</>} 제목부터 결제 일시까지 한 장에 담아 주세요.</p>
+  <p>{group?<><b>{outbound?'귀갓길은 출발지':'오는 길은 도착지'}</b>에 삼육대학교가 보여야 해요.</>:<><b>오는 길은 도착지</b>에, <b>귀갓길은 출발지</b>에 삼육대학교가 보여야 해요.</>} 제목부터 결제 일시까지 한 장에 담아 주세요.</p>
   {!group&&<div className="rx-direction" role="group" aria-label="택시 이용 방향별 예시">
    <button type="button" aria-pressed={!outbound} onClick={()=>showReturn(false)}>오는 길 예시</button>
    <button type="button" aria-pressed={outbound} onClick={()=>showReturn(true)}>귀갓길 예시</button>
@@ -75,7 +75,7 @@ function Sample({s}:{s:ReceiptSample}){
   <p className="rx-stamp">안내용 예시이며 실제 증빙으로 사용할 수 없어요.</p>
  </figure>
 }
-export function ReceiptGuide({group,eventDate,ktxEnabled}:{group:boolean;eventDate:string;ktxEnabled:boolean}){
+export function ReceiptGuide({group,eventDate,ktxEnabled,initialOutbound}:{group:boolean;eventDate:string;ktxEnabled:boolean;initialOutbound?:boolean}){
  const [sample,pick]=useState(receiptSamples[0])
  return <details className="fare-help">
   <summary>영수증 예시와 가리는 방법 보기</summary>
@@ -83,7 +83,7 @@ export function ReceiptGuide({group,eventDate,ktxEnabled}:{group:boolean;eventDa
    {!group&&<div className="rx-choices" role="group" aria-label="교통수단별 영수증 예시">
     {receiptSamples.map(s=><button key={s.id} type="button" aria-pressed={s.id===sample.id} onClick={()=>pick(s)}>{s.tab}</button>)}
    </div>}
-   {group||sample.id==='taxi'?<TaxiSample group={group} eventDate={eventDate}/>:<Sample s={sample}/>}
+   {group||sample.id==='taxi'?<TaxiSample group={group} eventDate={eventDate} initialOutbound={initialOutbound}/>:<Sample s={sample}/>}
    {!group&&eventDate===ktxEvent&&sample.id==='rail'&&(ktxEnabled?<p><b>KTX는 전용 항목을 선택하세요.</b> 열차 종류와 승하차역, 서울역·용산역의 도착 또는 출발 일시, 실결제액이 보이는 코레일 이용 증빙을 올려 주세요. QR 코드와 바코드도 가려 주세요. 미션 사진은 ‘KTX 현장 인증’에서 따로 제출하세요.</p>
     :<p>현재 KTX 신청과 현장 인증은 중지되어 있어요. 일반 철도 영수증에 KTX 운임을 포함하지 마세요.</p>)}
    <div className="rx-how">

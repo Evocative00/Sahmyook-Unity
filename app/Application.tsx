@@ -15,7 +15,7 @@ import type {ReceiptPic} from './receipt-files'
 import {ktxEvent} from './ktx'
 import {ktxPhotoMode} from './ktx-checkin'
 import {availableFares,eligibility,fareBasis,fareHistory,formatFare,parseFare,type FareDraft,type Fares} from './application-flow'
-import {showCode,won,type Dashboard} from './data'
+import {showCode,won,type Dashboard,type TaxiSettlement} from './data'
 import './application.css'
 
 type Props={refresh?:ReactNode;legacyIntro?:ReactNode;data:Dashboard;run:Run;draft?:FareDraft;save:(draft:FareDraft)=>void;practiceReceipt?:()=>Promise<File>;preferPersonal?:boolean;guard?:RefObject<ApplicationGuard|null>}
@@ -56,10 +56,12 @@ export function Application(p:Props){
  return <OpenApplication key={Number(canInbound)+'-'+Number(canOutbound)} {...p} access={access}/>
 }
 function OpenApplication(p:Omit<OpenProps,'claimMail'>){
- const {data:d,access:{canSelf,canGroup}}=p
+ const {data:d,access:{canSelf,canGroup,pendingBills}}=p
  const claimMail=useClaimMail(!p.practiceReceipt&&!!d.mail.matchMail)
  const [choice,choose]=useState<'taxi'|'personal'>(canGroup&&!p.preferPersonal?'taxi':'personal')
  const group=canGroup&&(!canSelf||choice==='taxi')
+ const [selected,selectBill]=useState(()=>pendingBills.length===1?pendingBills[0].id:'')
+ const bill=group?(pendingBills.length===1?pendingBills[0]:pendingBills.find(item=>item.id===selected)):undefined
  const [ordinary,setOrdinary]=useState(false)
  const guided=!group&&!p.practiceReceipt&&!ordinary
  const [locked,lock]=useState(false)
@@ -73,6 +75,11 @@ function OpenApplication(p:Omit<OpenProps,'claimMail'>){
   if(locked||hasPhoto&&!window.confirm('교통수단을 다시 선택하면 영수증을 다시 첨부해야 해요. 돌아갈까요?'))return
   mark(false);setOrdinary(false);window.scrollTo(0,0)
  }
+ function changeBill(id:string){
+  if(locked||bill?.id===id)return
+  if(hasPhoto&&!window.confirm('동행을 바꾸면 영수증을 다시 첨부해야 해요. 각 방향에 입력한 금액은 유지돼요. 바꿀까요?'))return
+  mark(false);selectBill(id)
+ }
  return <div className="stack">
   {!guided&&p.legacyIntro}
   {canGroup&&canSelf&&<div className="tabs dual" role="group" aria-label="신청 유형">
@@ -81,19 +88,28 @@ function OpenApplication(p:Omit<OpenProps,'claimMail'>){
   </div>}
   {guided?<GuidedApplication key={d.config.date} {...p} claimMail={claimMail} mark={mark} lock={lock} onOrdinary={()=>{setOrdinary(true);window.scrollTo(0,0)}}/>:<>
    {!group&&ordinary&&<button type="button" className="link" disabled={locked} onClick={back}>교통수단 다시 선택</button>}
-   <ClaimForm key={group?d.taxi.settlement!.id:'personal'} {...p} claimMail={claimMail} group={group} mark={mark} lock={lock}/>
+   {group&&pendingBills.length>1&&<section className="box stack">
+    <h2>어느 동행의 택시비인가요?</h2>
+    <p>방향별로 한 번씩 신청할 수 있어요. 개인 교통비와 같은 한도를 사용해요.</p>
+    <div className="tabs dual" role="group" aria-label="신청할 동행">
+     {pendingBills.map(item=><button type="button" key={item.id} disabled={locked} aria-pressed={bill?.id===item.id} onClick={()=>changeBill(item.id)}>
+      {item.direction==='inbound'?item.destination+' → 학교':'학교 → '+item.destination}
+     </button>)}
+    </div>
+   </section>}
+   {(!group||bill)&&<ClaimForm key={bill?.id??'personal'} {...p} claimMail={claimMail} bill={bill} mark={mark} lock={lock}/>}
   </>}
  </div>
 }
 
-function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access,guard,claimMail}:OpenProps&{group:boolean;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
- const c=d.config,bill=d.taxi.settlement
+function ClaimForm({data:d,run,draft,save,bill,mark,lock,practiceReceipt,access,guard,claimMail}:OpenProps&{bill?:TaxiSettlement;mark:(hasPhoto:boolean)=>void;lock:(busy:boolean)=>void}){
+ const c=d.config,group=!!bill
  const {left,used}=access
- const canInbound=!group&&access.canInbound,canOutbound=group||access.canOutbound
+ const canInbound=bill?bill.direction==='inbound':access.canInbound,canOutbound=bill?!canInbound:access.canOutbound
  const both=canInbound&&canOutbound
  const basis=fareBasis(c)
  const saved=draft?.basis===basis?draft:undefined
- const previous=group?(saved?.taxi?.id===bill!.id?saved?.taxi?.fares:undefined):saved?.personal
+ const previous=bill?saved?.taxi?.[bill.id]:saved?.personal
  const fares=availableFares(previous,canInbound,canOutbound)
  const [history]=useState(()=>({inbound:fareHistory(),outbound:fareHistory()}))
  const [restored,showRestored]=useState(!!(fares.inbound||fares.outbound))
@@ -118,7 +134,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
  const source=inbound&&!fares.outbound?'inbound':outbound&&!fares.inbound?'outbound':null
  function edit(next:Fares){
   showRestored(false)
-  save({...saved,basis,...(group?{taxi:{id:bill!.id,fares:next}}:{personal:next})})
+  save({...saved,basis,...(bill?{taxi:{...saved?.taxi,[bill.id]:next}}:{personal:next})})
  }
  function updatePhotos(next:ReceiptPic[]){
   mark(!!next.length);setPics(next);changePhoto(v=>v+1)
@@ -136,7 +152,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
    el?.focus({preventScroll:true});el?.scrollIntoView({block:'center'})
    return
   }
-  sendClaim({d,run,group,inbound,outbound,report,photos,used,railNotice,practiceReceipt:!!practiceReceipt,claimMail,form})
+  sendClaim({d,run,settlement:bill?.id,inbound,outbound,report,photos,used,railNotice,practiceReceipt:!!practiceReceipt,claimMail,form})
  }
  function field(key:keyof Fares,label:string){
   return <label className="fare-entry"><span>{label}</span>
@@ -155,14 +171,15 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
   </div>
   <div className="fare-amounts">
    <div className="row"><h3>{group?'공동 택시비':'내가 낸 교통비'}<span className="fare-required">필수</span></h3><span>남은 한도 {won(left)}</span></div>
-   <p>{group?bill!.destination+' · 정산 번호 '+showCode(bill!.id)
+   <p>{bill?(canInbound?bill.destination+' → 삼육대학교':'삼육대학교 → '+bill.destination)+' · 정산 번호 '+showCode(bill.id)
     :practiceReceipt?'예시 영수증에 적힌 귀갓길 택시비를 확인하세요.'
     :both?'오는 길과 귀갓길은 각각 한 번씩 신청할 수 있어요. 나중에 신청할 쪽은 비워 두세요.'
     :canInbound?'귀갓길은 이미 신청했어요. 오는 길에 쓴 교통비만 입력하세요.'
     :'오는 길은 이미 신청했어요. 귀갓길에 쓴 교통비만 입력하세요.'}</p>
+   {group&&<p>동승자에게 받은 돈을 빼고 직접 부담한 금액만 입력하세요. 같은 택시비를 개인 교통비로 중복 신청할 수 없어요.</p>}
    {restored&&<div className="fare-restored">이 탭에서 작성하던 금액이에요.<button type="button" onClick={()=>edit(emptyFares)}>금액 지우기</button></div>}
    <div className={'fare-fields'+(both?'':' single')}>
-    {canInbound&&field('inbound','오는 길')}{canOutbound&&field('outbound',group?'택시비 실부담액':'귀갓길')}
+    {canInbound&&field('inbound',group?'오는 길 택시비 실부담액':'오는 길')}{canOutbound&&field('outbound',group?'귀갓길 택시비 실부담액':'귀갓길')}
    </div>
    {both&&source&&<button className="fare-copy" type="button" onClick={()=>edit({inbound:fares[source],outbound:fares[source]})}>
     <ArrowRight size={16}/>{source==='inbound'?'귀갓길도':'오는 길도'} {won(Number(parseFare(fares[source])))} 입력
@@ -183,7 +200,7 @@ function ClaimForm({data:d,run,draft,save,group,mark,lock,practiceReceipt,access
      apply={n=>edit({...fares,[dir]:formatFare(String(n))})}/>}/>
    {!practiceReceipt&&<details className="fare-help"><summary>교통비 신청 기준과 조별 택시비 안내</summary>
     <p>영수증에서 확인할 수 있는 금액 중 직접 부담한 교통비만 신청해 주세요.</p>
-    <p>공동 택시비는 조 대표가 따로 신청해요. 개인 교통비와 한도를 함께 써요.</p>
+    <p>공동 택시비는 출발을 확정한 조 대표가 방향별로 한 번씩 신청해요. 개인 교통비와 한도를 함께 써요.</p>
    </details>}
    {attempt&&!pics.length&&!processing&&<p className="error" role="alert">개인정보를 가린 영수증을 첨부해 주세요.</p>}
    {attempt&&!!amount&&report.problem&&!report.wrongMode&&<p role="alert" className="error">{report.problem}</p>}

@@ -176,6 +176,13 @@
       "when": 1798363635772,
       "tag": "0024_ktx_photo_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798397346370,
+      "tag": "0025_taxi_together",
+      "breakpoints": true
     }
   ]
 }

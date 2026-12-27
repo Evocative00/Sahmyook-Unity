@@ -273,7 +273,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
 }
 
 const campusPath='settings/kakao-campus-v1.json'
-const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'회원 인증 검토 요청',taxiConfirm:'동행 출발 확정'}
+const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'회원 인증 검토 요청',taxiConfirm:'동행 출발 확정',taxiAlert:'택시 동행 신고 접수'}
 export function checkOperations(now:number){return checkIncidents(now,unlock)}
 async function notify(action:string){
  const event=events[action];if(!event)return
@@ -388,7 +388,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
  const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
  if(a==='apply'||a==='taxiJoin')
   check(!await sql("SELECT 1 FROM student_mail m WHERE m.student=? AND (m.school=0 OR EXISTS(SELECT 1 FROM enrollments e WHERE e.student=m.student AND e.state='alumni'))",user).first(),'교통비 신청과 택시 동행은 재학생만 이용할 수 있습니다. 재학생이라면 학교 이메일 계정으로 로그인해 주세요.',403)
- if(a.startsWith('taxi')){const r=await taxiAction(b,user,admin);if(r.ok&&a==='taxiConfirm')await notify(a);return r}
+ if(a.startsWith('taxi')){const r=await taxiAction(b,user,admin);if(r.ok&&(a==='taxiConfirm'||a==='taxiAlert'))await notify(a);return r}
  if(a==='save'){
   requireAdmin()
   const date=str(b.date,10,false),name=str(b.name,70),place=str(b.place,100,false),contact=str(b.contact,100,false)
@@ -431,6 +431,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(cfg.accepting&&cfg.rev===b.configRev,'신청이 닫혔거나 기준이 바뀌었습니다. 새로고침해 주세요.',409)
   const settlement=str(b.settlement??'',12,false)||null
   const inbound=integer(b.inbound),outbound=integer(b.outbound)
+  const billGate=eligibleSettlement('?','?','?')
+  const billArgs=settlement?[settlement,user,inbound?'inbound':'outbound']:[]
   const ride=hasKakao?practiceMark(b.kakao,inbound,outbound):null
   if(hasKakao)check(ride&&Array.isArray(b.photos)&&b.photos.length===1,'카카오 T 상세 한 건의 이용일, 학교 위치, 방향과 금액을 다시 확인해 주세요.')
   const sameRide="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.student=? AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.practiceTrip')=?"
@@ -439,8 +441,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   const code=settlement?'taxi:'+settlement+':'+rng():'mail:'+crypto.randomUUID()
   check(inbound+outbound>0&&b.consent===true,'실부담액과 동의 항목을 확인해 주세요.')
   if(settlement){
-   check(!inbound&&b.photos?.length===1,'확정된 조의 공동 택시비 영수증 한 장만 첨부하세요.')
-   check(await sql('SELECT 1 WHERE '+eligibleSettlement('?','?'),settlement,user).first(),'조원 모두 재학 인증을 마친 뒤 출발을 확정한 대표자만 정산할 수 있습니다.',403)
+   check(!(inbound&&outbound)&&b.photos?.length===1,'확정된 동행의 한 방향에 해당하는 택시 영수증 한 장만 첨부하세요.')
+   check(await sql('SELECT 1 WHERE '+billGate,...billArgs).first(),'조원 모두 재학 인증을 마친 뒤 해당 방향의 출발을 확정한 대표자만 정산할 수 있습니다.',403)
   }
   // The unique indexes are the final authority on overlapping submissions.
   // A joint round trip occupies both directions. The guided practice has one bill.
@@ -477,9 +479,9 @@ export async function performAction(req:Request,practice?:PracticeRole){
     marks.push(fingerprint)
     await upload.add(buf)
    }
-   const gate=eligibleStudent('?')+(settlement?' AND '+eligibleSettlement('?','?'):'')+
+   const gate=eligibleStudent('?')+(settlement?' AND '+billGate:'')+
     (needsCheckin?' AND settings.date=? AND settings.ktxMode=?':'')
-   const args=settlement?[user,settlement,user]:[user]
+   const args=[user,...billArgs]
    if(needsCheckin)args.push(ktxEvent,ktxPhotoMode)
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
@@ -569,13 +571,14 @@ export async function performAction(req:Request,practice?:PracticeRole){
   requireAdmin(); check(!cfg.accepting&&!cfg.funding&&b.confirm==='마감 후 삭제','두 접수를 모두 닫고 확인 문구를 입력하세요.')
   check(!await mailOpen(),'먼저 회원가입과 인증 접수를 닫아 주세요.')
   check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
+  check(!await sql("SELECT 1 FROM taxi_alerts WHERE seen=0").first(),'택시 동행 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'회원 인증 검토를 먼저 완료해 주세요.')
   check(!await sql("SELECT 1 FROM ktx_missions WHERE state='pending'").first(),'현장 사진 검토를 먼저 완료해 주세요.')
   check(!await retryReviewed(),'삭제 대기 중인 증빙이 남았습니다. 사진 정리 후 마감해 주세요.',409)
-  const safe=" NOT EXISTS(SELECT 1 FROM ktx_missions WHERE image IS NOT NULL OR state='pending') AND NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','ktx_missions','ktx_checkins','enrollments','suwings_review_counts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
+  const safe=" NOT EXISTS(SELECT 1 FROM taxi_alerts WHERE seen=0) AND NOT EXISTS(SELECT 1 FROM ktx_missions WHERE image IS NOT NULL OR state='pending') AND NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
+  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','ktx_missions','ktx_checkins','enrollments','suwings_review_counts','taxi_alerts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
@@ -618,7 +621,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
      overlap=Number(overlapsTaxi)
      // A previous admin tab can confirm other warnings without having seen
      // the taxi overlap. Require its explicit snapshot whenever it exists.
-     check((b.taxiOverlap??false)===overlapsTaxi,'개인 귀갓길과 조별 택시비의 중복 확인 상태가 바뀌었습니다. 새로고침 후 다시 검토해 주세요.',409)
+     check((b.taxiOverlap??false)===overlapsTaxi,'같은 방향의 개인 교통비와 조별 택시비의 중복 확인 상태가 바뀌었습니다. 새로고침 후 다시 검토해 주세요.',409)
      check(!warnings.length||b.riskConfirmed===true,'추가 확인 항목과 증빙 원본을 먼저 대조하세요.',409)
      if(warnings.length)riskAt=Date.now()
     }

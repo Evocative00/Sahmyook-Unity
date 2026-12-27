@@ -1,20 +1,26 @@
-.trip-search{position:relative;display:block;color:var(--muted)}
+.trip-directions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;background:#e5e8eb;border-radius:15px}
+.trip-directions button{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 7px;min-height:48px;padding:8px 4px;border-radius:12px;color:var(--body);font-weight:650}
+.trip-directions button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #17294714}
+.trip-directions button small{font-size:.75rem;border-radius:6px;background:#fff;padding:2px 6px;color:var(--green);line-height:1.45}
+.trip-directions button[aria-pressed=true] small{background:var(--mint)}
+.taxi .trip-list{gap:12px}
+.trip-intro{display:flex;align-items:center;justify-content:space-between;position:relative;isolation:isolate;overflow:hidden;min-height:150px;padding:24px;border-radius:18px;background:#0b2047;color:white}
+.trip-intro h2{font-size:1.4375rem;letter-spacing:-.02em}
+.trip-intro p{margin-top:7px;font-size:1rem;line-height:1.5;color:#dceaff}
+.trip-intro img{position:absolute;z-index:-1;inset:0 0 0 auto;width:min(46%,230px);height:100%;object-fit:cover;object-position:center 56%;mask-image:linear-gradient(to right,transparent,#000 30%)}
+.trip-auth{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;font-size:.9375rem;background:var(--mint);border-radius:12px}
+.trip-auth a{color:var(--green);font-weight:650;flex-shrink:0}
+.trip-search{position:relative;display:block;color:var(--muted);margin-top:5px}
 .trip-search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);pointer-events:none}
 .trip-search input[type=search]{padding-left:43px;color:var(--ink)}
-.trip-directions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
-.trip-directions button{min-height:48px;padding:8px 4px;border-radius:12px;background:var(--light);color:var(--body);font-weight:600}
-.trip-directions button[aria-pressed=true]{background:#2272eb;color:white}
-.trip-areas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.trip-areas button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:72px;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:white;color:var(--ink);text-align:left}
-.trip-areas b{font-size:1rem;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
-.trip-areas span{color:var(--muted);font-size:.875rem}
-.trip-areas .has-open span{color:var(--green);font-weight:600}
-.trip-areas button[aria-pressed=true]{border-color:var(--primary);background:var(--mint)}
-.trip-summary{gap:5px}
+.trip-areas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:10px}
+.trip-areas select{min-height:46px;padding:10px 33px 10px 12px;text-overflow:ellipsis}
+.trip-summary{gap:5px;margin-top:6px}
 .trip-summary .link{padding:3px 0;font-size:.9375rem}
-.trip-empty,.trip-choice{border-radius:12px;padding:14px 16px;background:var(--light)}
-.trip-choice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 10px;color:var(--green);background:var(--mint)}
-.trip-choice span{font-size:.9375rem}
+.trip-empty{border-radius:12px;padding:14px 16px;background:var(--light)}
+.trip-choice.stack{padding:14px 4px 8px;gap:10px;font-size:.9375rem}
+.trip-choice details{padding:0}
+.trip-choice details p{margin-top:3px;font-size:.875rem}
 .trip-options{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .trip-option{display:block;position:relative}
 .trip-option input[type=radio]{position:absolute;top:16px;left:16px;width:1px;height:1px;min-height:0;padding:0;margin:0;opacity:0}
@@ -23,6 +29,7 @@
 .trip-card .tag{white-space:nowrap;font-size:.8125rem}
 .trip-place,.trip-departure,.trip-seats{display:flex;align-items:center;gap:8px;min-width:0}
 .trip-place b{font-size:1.0625rem}
+.trip-place b svg{vertical-align:-2px;color:var(--muted)}
 .trip-check{width:19px;height:19px;border-radius:50%;border:1px solid #8b95a1;display:grid;place-items:center;flex-shrink:0}
 .trip-option input:enabled+.trip-card{cursor:pointer}
 .trip-option input:enabled+.trip-card:hover{border-color:#3182f6}
@@ -37,9 +44,21 @@
 .trip-card .seats span{width:25px;height:27px;border-radius:8px}
 .trip-card .seats .taken{background:var(--primary);color:white}
 .trip-card .small{font-size:.875rem}
-@media(max-width:440px){
+@media(max-width:480px){
+ .trip-directions button{font-size:.9375rem;gap:4px}
+ .trip-intro{min-height:124px;padding:18px}
+ .trip-intro h2{font-size:1.1875rem}
+ .trip-intro p{font-size:.875rem}
  .trip-card{padding:13px}
  .trip-card .trip-seats{font-size:.875rem;gap:6px 9px}
  .trip-card .seats span{width:21px;height:25px}
  .trip-card .seats svg{width:15px}
+}
+@media(max-width:370px){
+ .trip-directions button:has(small) svg{display:none}
+ .trip-intro{padding:15px}
+ .trip-intro img{width:42%}
+ .trip-auth{font-size:.875rem}
+ .trip-card .tag{font-size:.75rem;padding:4px 6px}
+ .trip-place b{font-size:1rem}
 }

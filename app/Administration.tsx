@@ -181,7 +181,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  const flagged=d.queue.filter(r=>r.risk?.length).length
  const tabs:[string,string,number?][]=[
   ['overview','운영 현황'],['review','신청·후원',pending],['disputes','신고 관리',cases],['settle','정산 관리',checks.unchecked],
-  ['mail','회원 인증',d.enrollment.queue?.filter(r=>r.state==='pending').length],['taxi','택시 동행'],
+  ['mail','회원 인증',d.enrollment.queue?.filter(r=>r.state==='pending').length],['taxi','택시 동행',d.taxi.alerts?.length],
   ['settings','행사 설정'],['end','마감 관리']
  ]
  if(showMissions)tabs.splice(2,0,['missions','총회 현장 인증',missions.length])
