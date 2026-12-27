@@ -110,6 +110,16 @@
 node --input-type=module -e "import {schemaHash} from './deploy/guards.mjs'; console.log(schemaHash())"
 ```
 
+### KTX 현장 인증 배포 전 점검
+
+- `0021_ktx_checkins.sql`은 운영 D1에 행사 날짜, 학생 식별값, 최초 인증 시각을 담는 빈 테이블만 추가합니다. 기존 신청이나 접수 스위치 값은 바꾸지 않습니다. 연습 모드는 위치 확인을 지원하지 않으며 연습 DB에서 이 테이블을 조회하지 않습니다. 위 DB 변경 절차에 따라 운영 D1에 적용·검증한 다음 스키마 검증값을 갱신하세요. 구버전으로 복구하면 KTX 승인 제한을 적용할 수 없으므로 신청과 연결을 닫고 기존 KTX 건의 승인·마감 정리를 중지하세요.
+- `npm run build` 후 `node scripts/test-ktx.cjs`로 임시 DB와 가상 시계에서 접수 전후 인증, 중복 제출, 승인 보류와 마감 삭제를 확인할 수 있습니다. 운영 사이트에서 시험용 접수를 열 필요가 없습니다.
+- 기준점은 [삼육대 캠퍼스맵](https://www.syu.ac.kr/about-sahmyook/college-guide/campusmap/)의 선교70주년기념관 대강당입니다. [© OpenStreetMap 기여자, 건물 382309966](https://www.openstreetmap.org/way/382309966)의 외곽선 중심을 사용합니다. 실내와 입구에서 위치 오차와 권한 요청을 현장 점검하세요. 좌표를 진단 로그에 수집하지 마세요.
+- `0022_ktx_policy.sql`은 운영 D1 `settings.ktxPolicy`에 빈 문자열을 기본값으로 추가합니다. 기본 상태에서는 KTX 제출과 위치 인증을 차단합니다. 기존 교통비 신청 및 후원 연결은 건드리지 않습니다. 연습에서는 이 열을 사용하지 않습니다.
+- **위치정보 처리 검토 후** 운영 관리 → 행사 설정 → KTX 지원 설정에서 공개 약관과 문의처를 입력하고 검토 사실을 확인한 뒤 저장합니다. 이때만 2026년 12월 28일 14시 30분부터 20시 전까지 현장 인증이 가능합니다. KTX 신청에는 교통비 접수도 열려 있어야 합니다. 두 스위치는 별개입니다. 설정을 끄면 게시한 약관이 내려가므로 게시본과 게시 기간은 별도 관리합니다.
+- [위치정보지원센터 안내](https://www.lbsc.kr/front/content/contentViewer.do?contentId=CONTENT_0000081)에서 신고 대상 여부를 확인합니다. 좌표가 운영 서버로 전송되므로 단말기 내부 처리 예외를 전제할 수 없습니다. 위치기반서비스사업자에 해당하면 [위치정보법 제16조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029559495)와 [제19조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1029559625)에 따른 기록 보존과 약관 의무도 확인해야 합니다. 현장 인증 성공 기록은 마감 정리 때 삭제하므로 법정 취급대장이 필요하다면 별도 구현 후 활성화하세요.
+- Cloudflare 처리·보관 국가와 위탁 범위를 확인하고 해당하는 경우 [개인정보 보호법 제28조의8](https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=1029334743)에 따른 국외 이전 근거를 정합니다. [D1 위치 힌트](https://developers.cloudflare.com/d1/configuration/data-location/)만으로 국내 보관을 단정할 수 없습니다. 별도 국외 이전 동의가 필요할 때에는 추가 절차를 마련한 후 사용하세요. 공개 약관 입력이나 화면의 검토 체크만으로 이 절차가 완료되지는 않습니다.
+
 ### 계좌 열람 기록 추가와 롤백
 
 운영과 연습 D1에서 `0017_account_opening.sql`을 각각 확인합니다. 기존 자료를 수정하지 않고 `requests`와 `parts`에 기본값이 없는 정수 열 `accountOpenedAt`을 추가합니다. 이전 동의 건의 `NULL`은 열람 여부 불명으로 유지합니다. 새 동의 건만 0으로 시작하며 최초 계좌 제공 시각은 밀리초로 기록합니다. 복구 시 기존 값을 일괄 0으로 바꾸지 마세요.

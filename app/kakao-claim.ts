@@ -1,9 +1,10 @@
 import {isCampusLabel} from './kakao-campus.ts'
 import {evaluateKakao,tripKey,validDate,validTime,type Direction,type KakaoTrip} from './kakao-rules.ts'
+import {ktxAt,readKtx,type KtxReceipt} from './ktx.ts'
 
-export type ClaimReceipt={kind:'other'}|{kind:'kakao';direction:Direction;trip?:KakaoTrip;manual?:true}
-/** Operator-only fields. Never persist the raw trip, OCR, file name or place labels. */
-export type ReceiptReview={kind:'other'}|{kind:'kakao';direction:Direction;reasons:string[]}
+export type ClaimReceipt={kind:'other'}|{kind:'kakao';direction:Direction;trip?:KakaoTrip;manual?:true}|KtxReceipt
+/** Operator-only fields. Never persist the raw taxi trip, OCR, file name or street addresses. */
+export type ReceiptReview={kind:'other'}|{kind:'kakao';direction:Direction;reasons:string[]}|KtxReceipt
 export type CheckedReceipt={receipt:ReceiptReview;comparison?:string}
 type Claim={inbound:number;outbound:number;group:boolean;eventDate:string;photoCount:number}
 type Validation={items:CheckedReceipt[]}|{error:string}
@@ -43,21 +44,44 @@ export function checkClaimReceipts(raw:unknown,c:Claim):Validation{
   return {error:'사진마다 영수증 종류를 선택하세요. 이전 화면이라면 새로고침 후 다시 신청해 주세요.'}
  if(c.group&&(raw.length!==1||c.inbound!==0||raw[0]?.kind!=='kakao'||raw[0].direction!=='outbound'))
   return {error:'공동 택시비는 귀갓길 카카오 T 택시 이용 상세 한 장으로 신청해 주세요.'}
+ // Deduct train fares before checking taxi amounts, regardless of attachment order.
+ const tickets:(KtxReceipt|undefined)[]=[]
+ const fares={inbound:c.inbound,outbound:c.outbound}
+ for(const [i,entry] of raw.entries()){
+  if(!object(entry)||entry.kind!=='ktx')continue
+  const ticket=readKtx(entry,c.eventDate)
+  if('error' in ticket)return ticket
+  const {direction,amount}=ticket
+  if(tickets.some(r=>r?.direction===direction))return {error:'KTX는 상경편과 귀가편을 각각 한 장씩만 첨부해 주세요.'}
+  if(!c[direction])return {error:'KTX 이용 방향에 맞는 교통비를 입력해 주세요.'}
+  if(amount>c[direction])return {error:'해당 방향의 교통비에 KTX 실결제 금액을 포함해 주세요.'}
+  tickets[i]=ticket
+  fares[direction]-=amount
+ }
+ const arrival=tickets.find(r=>r?.direction==='inbound'),departure=tickets.find(r=>r?.direction==='outbound')
+ if(arrival&&departure&&ktxAt(arrival)>=ktxAt(departure))
+  return {error:'귀가편 출발은 상경편 도착보다 늦어야 해요. KTX 날짜와 시각을 다시 확인해 주세요.'}
  const items:CheckedReceipt[]=[]
- for(const entry of raw){
+ for(const [i,entry] of raw.entries()){
   if(!object(entry))return {error:'영수증 종류를 확인해 주세요.'}
+  const ticket=tickets[i]
+  if(ticket){
+   items.push({receipt:ticket})
+   continue
+  }
   if(entry.kind==='other'&&Object.keys(entry).length===1){
    items.push({receipt:{kind:'other'}})
    continue
   }
   if(entry.kind!=='kakao'||Object.keys(entry).some(key=>!['kind','direction','manual','trip'].includes(key)))
-   return {error:'택시는 카카오 T, 나머지 교통수단은 일반 교통으로 선택해 주세요.'}
+   return {error:'영수증 종류를 카카오 T, KTX, 일반 교통 중에서 선택해 주세요.'}
   const {direction,manual,trip}=entry
   if(direction!=='inbound'&&direction!=='outbound')return {error:'카카오 T 이용 방향을 선택해 주세요.'}
   if(!c[direction])return {error:'카카오 T 이용 방향에 맞는 교통비를 입력해 주세요.'}
+  if(!fares[direction])return {error:'같은 방향의 KTX와 카카오 T 실결제 금액을 합쳐서 입력해 주세요.'}
   if(('manual' in entry&&manual!==true)||('trip' in entry&&!object(trip))||(manual!==true&&!object(trip)))
    return {error:'카카오 T 판독 결과를 확인하거나 운영진 검토를 요청해 주세요.'}
-  const reasons=assessKakaoTrip(trip,direction,c.eventDate,c[direction]).reasons
+  const reasons=assessKakaoTrip(trip,direction,c.eventDate,fares[direction]).reasons
   if(manual&&!reasons.includes(unreadable))reasons.unshift(unreadable)
   const item:CheckedReceipt={receipt:{kind:'kakao',direction,reasons}}
   // This short-lived comparison key is fingerprinted by the server before persistence.
@@ -69,8 +93,12 @@ export function checkClaimReceipts(raw:unknown,c:Claim):Validation{
  }
  for(const direction of ['inbound','outbound'] as const){
   if(!c[direction])continue
-  if(!items.some(({receipt:r})=>r.kind==='other'||r.direction===direction))
+  const hasTransfer=items.some(({receipt:r})=>r.kind==='other'||(r.kind==='kakao'&&r.direction===direction))
+  if(fares[direction]&&!hasTransfer){
+   if(tickets.some(r=>r?.direction===direction))
+    return {error:'해당 방향의 교통비를 KTX 실결제 금액과 맞추거나 합산한 다른 영수증을 첨부해 주세요.'}
    return {error:'양쪽 금액을 신청하려면 오는 길과 귀갓길의 증빙을 모두 첨부해 주세요.'}
+  }
   if(items.length===2&&items.every(({receipt:r})=>r.kind==='kakao'&&r.direction===direction)){
    for(const {receipt} of items)if(receipt.kind==='kakao')
     receipt.reasons.push('같은 방향의 택시 두 건이에요. 환승 구간과 합계, 중복 여부를 확인해 주세요.')

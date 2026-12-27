@@ -1,0 +1,10 @@
+.ktx-location.box{display:grid;gap:8px;padding:16px;border:1px solid var(--line)}
+.ktx-location .ktx-head,.ktx-location.ktx-done{display:flex;align-items:center;gap:8px;color:var(--green)}
+.ktx-location svg{flex-shrink:0}
+.ktx-location .ktx-head span{margin-left:auto;font-size:.8125rem;font-weight:700;background:var(--mint);padding:3px 8px;border-radius:8px}
+.ktx-location h3{margin:0;font-size:1rem}
+.ktx-location p{font-size:.875rem;line-height:1.55;margin:0}
+.ktx-location p.small{font-size:.8125rem}
+.ktx-location .agree{margin:0;min-height:40px;align-items:center}
+.ktx-location .btn{width:100%}
+.ktx-location.ktx-done{background:var(--mint)}

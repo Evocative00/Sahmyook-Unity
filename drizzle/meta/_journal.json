@@ -148,6 +148,20 @@
       "when": 1798133099600,
       "tag": "0020_mail_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798361170394,
+      "tag": "0021_ktx_checkins",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1798361998707,
+      "tag": "0022_ktx_policy",
+      "breakpoints": true
     }
   ]
 }
