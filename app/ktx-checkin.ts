@@ -9,8 +9,8 @@ export function requiresCheckin(eventDate:string,receipts:readonly {kind:string}
 export const ktxGestures=['엄지손가락 올리기','손가락 두 개 펴기','손가락 세 개 펴기','주먹 쥐기','손바닥 펼치기'] as const
 export const ktxMaxAttempts=3
 export const ktxDuration=5*60_000
-// The 15:00 assembly admits check-ins 30 minutes early. The end is exclusive.
-const opensAt='14:30'
+// Admit photos an hour before the assembly. The end is exclusive.
+const opensAt='13:00'
 export const checkinClosesAt='23:00'
 export const ktxWindow={
  start:Date.parse(ktxEvent+'T'+opensAt+':00+09:00'),

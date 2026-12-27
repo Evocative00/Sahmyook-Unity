@@ -1,3 +1,5 @@
+import {assemblyHours,assemblyStart} from './assembly-time'
+import {checkinRange} from './ktx-checkin'
 import './assembly-notice.css'
 
 function AssemblyBus(){
@@ -21,8 +23,9 @@ function AssemblyBus(){
  </svg>
 }
 
-type Props={hours:string;started?:boolean;onHide:()=>void;onClose:()=>void}
-export function AssemblyCard({hours,started=false,onHide,onClose}:Props){
+type Props={photos:boolean;started:boolean;onHide:()=>void;onClose:()=>void}
+export function AssemblyCard({photos,started,onHide,onClose}:Props){
+ const startLabel=new Date(assemblyStart).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'numeric',hour12:true})
  return <>
   <div className="sky">
    <div className="kicker">
@@ -38,18 +41,24 @@ export function AssemblyCard({hours,started=false,onHide,onClose}:Props){
    </button>
    <h2 id="assembly-title">{started
     ?<>지금 <em>학생총회</em>가<br/>열리고 있어요</>
-    :<>오늘 <em>오후 3시,</em><br/>학생총회에서 만나요</>}</h2>
+    :<>오늘 <em>{startLabel},</em><br/>학생총회에서 만나요</>}</h2>
    <AssemblyBus/>
   </div>
   <div className="facts" id="assembly-where">
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
     <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>
    </svg>
-   <span>12월 28일 (월) {hours}</span>
+   <span>12월 28일 (월) {assemblyHours}</span>
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
     <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>
    </svg>
    <span>선교70주년기념관 대강당</span>
+   {photos&&<>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+     <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/>
+    </svg>
+    <span>현장 사진 인증 {checkinRange}</span>
+   </>}
   </div>
   <div className="actions">
    <button type="button" className="assembly-hide" onClick={onHide}>24시간 보지 않기</button>

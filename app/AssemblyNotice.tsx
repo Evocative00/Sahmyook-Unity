@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronRight} from 'lucide-react'
 import {ktxEvent} from './ktx'
-import {ktxWindow} from './ktx-checkin'
+import {checkinRange,ktxWindow} from './ktx-checkin'
 import {assemblyHours,assemblyPhase,assemblyStart} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
@@ -10,7 +10,7 @@ function hidden(now:number){
  try{return Number(localStorage.getItem(untilKey))>now}catch{return false}
 }
 
-export function AssemblyNotice({offset}:{offset:number}){
+export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
  const [phase,setPhase]=useState(()=>assemblyPhase(Date.now()+offset))
 
@@ -69,12 +69,16 @@ export function AssemblyNotice({offset}:{offset:number}){
   close()
  }
  return <>
+  <div className="assembly-schedule">
+   <span>학생총회 <b>{assemblyHours}</b></span>
+   {photos&&<span>현장 사진 인증 <b>{checkinRange}</b></span>}
+  </div>
   <button className="link assembly-reopen" type="button" aria-haspopup="dialog"
    onClick={()=>{if(assemblyPhase(Date.now()+offset))ref.current?.showModal()}}>
    총회 안내 다시 보기<ChevronRight size={16} aria-hidden="true"/>
   </button>
   <dialog ref={ref} className="assembly-notice" aria-labelledby="assembly-title" aria-describedby="assembly-where">
-   <AssemblyCard started={phase==='started'} hours={assemblyHours} onHide={hide} onClose={close}/>
+   <AssemblyCard started={phase==='started'} photos={photos} onHide={hide} onClose={close}/>
   </dialog>
  </>
 }

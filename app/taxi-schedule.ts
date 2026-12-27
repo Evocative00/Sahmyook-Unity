@@ -5,7 +5,7 @@ const routes=[
  ['태릉입구역','노원·도봉·강북'],['별내역','남양주·구리'],['석계역','노원·도봉·강북']
 ]
 export const stations=[...routes,['별내별가람역','남양주·구리']]
-const departures={inbound:['14:00'],outbound:['22:00','23:15']}
+export const departures={inbound:['13:00'],outbound:['22:00','23:15']}
 export const starts={inbound:'09:00',outbound:'18:00'}
 export const ms=(s:string)=>Date.parse(s+':00+09:00')
 

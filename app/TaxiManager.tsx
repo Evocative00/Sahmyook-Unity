@@ -4,7 +4,7 @@ import {CalendarPlus,ChevronDown,MapPin,Plus,ShieldAlert,Trash2} from 'lucide-re
 import {showCode,type Dashboard,type TripSlot} from './data'
 import {Field,Note,type Run} from './Ride'
 import {directions} from './taxi-areas'
-import {changeDirection,ms,nextDraft,recommended,starts,stations,tenBefore,type Draft} from './taxi-schedule'
+import {changeDirection,departures,ms,nextDraft,recommended,starts,stations,tenBefore,type Draft} from './taxi-schedule'
 import {when,routeName,phase,useTripTime} from './taxi-time'
 import './taxi-manager.css'
 
@@ -115,7 +115,7 @@ function CreateTrips({data,run}:Props){
   {!date||!contact?<Note>행사 설정에서 날짜와 공개 문의처를 먼저 저장하세요.</Note>:null}
   {!review&&<>
    <button className="tm-preset" type="button" onClick={loadPreset} disabled={!date}>
-    <CalendarPlus aria-hidden="true"/><span><b>추천 {preset.length}회 불러오기</b><small>학교행 {starts.inbound} 모집 · 14:00 출발<br/>귀가행 {starts.outbound} 모집 · 22:00 / 23:15 출발</small></span>
+    <CalendarPlus aria-hidden="true"/><span><b>추천 {preset.length}회 불러오기</b><small>학교행 {starts.inbound} 모집 · {departures.inbound.join(' / ')} 출발<br/>귀가행 {starts.outbound} 모집 · {departures.outbound.join(' / ')} 출발</small></span>
    </button>
    <p className="small">모집 중인 회차에서 재학생이 직접 방을 만들거나 골라 참여해요. 시간은 한국 기준이에요. 집결지는 밝은 공공장소로 정하세요. 참여자에게만 보여요. 심야에는 막차와 환승 시간을 확인하세요.</p>
   </>}

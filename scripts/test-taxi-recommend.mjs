@@ -11,7 +11,7 @@ test('총회 추천 9회차는 한국 시각 09시·18시에 열리고 각 출�
  const drafts=recommended('2026-12-28')
  assert.equal(drafts.length,9)
  for(const [direction,time,start,end] of [
-  ['inbound','14:00','00:00','04:50'],
+  ['inbound','13:00','00:00','03:50'],
   ['outbound','22:00','09:00','12:50'],
   ['outbound','23:15','09:00','14:05']
  ]){
@@ -35,7 +35,10 @@ test('총회 추천 9회차는 한국 시각 09시·18시에 열리고 각 출�
 test('관리자 입력 시 마감된 회차를 건너뛰고 방향 변경은 직접 정한 시각을 보존한다',()=>{
  const date='2026-12-28'
  const school=nextDraft(date,kst(date+'T09:00'))
- const early=nextDraft(date,kst(date+'T13:50'))
+ assert.equal(school.departure,date+'T13:00')
+ assert.equal(school.closesAt,date+'T12:50')
+ assert.deepEqual(nextDraft(date,kst(date+'T12:50')-1),school)
+ const early=nextDraft(date,kst(date+'T12:50'))
  const late=nextDraft(date,kst(date+'T21:50'))
  assert.equal(early.departure,date+'T22:00')
  assert.equal(late.departure,date+'T23:15')
