@@ -35,6 +35,7 @@ import {ReadState} from './ReadState'
 import {NotFound} from './NotFound'
 import {actionProblem,readProblem,type ReadProblem} from './read-problem'
 import {RouteLine} from './RouteLine'
+import {MemberCount} from './MemberCount'
 import {MailLink,Verify} from './Mail'
 export type Run=(action:string,values?:Record<string,unknown>,message?:string,go?:string)=>Promise<any>;
 type Screen={data:Dashboard,run:Run}
@@ -95,6 +96,7 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
   <div className="act-tiles">{[first,second].map(([href,label,hint],i)=>
    <a key={label} href={href} className={'act-tile '+(i?'':'is-main')}><b>{label}</b><span>{hint}</span></a>)}</div>
   <RouteLine stage={stage}/>
+  <MemberCount total={data.verifiedMembers}/>
  </section>
  <section className="box menu-list" aria-label="바로가기">
   <MailLink data={data}/>

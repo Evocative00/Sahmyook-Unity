@@ -34,7 +34,8 @@ const query=`WITH shares AS (
    SELECT SUM(amount) approved,SUM(done) confirmed,SUM(progress) reserved,SUM(waiting) needed
    FROM totals WHERE student NOT LIKE 'archived:%' GROUP BY student
  ), impact AS (
-   SELECT COALESCE(SUM(approved),0) approved,COALESCE(SUM(confirmed),0) confirmed,
+   SELECT (SELECT COUNT(*) FROM student_mail) verifiedMembers,
+          COALESCE(SUM(approved),0) approved,COALESCE(SUM(confirmed),0) confirmed,
           COALESCE(SUM(reserved),0) reserved,COALESCE(SUM(needed),0) needed,
           COUNT(*) applicants,COUNT(CASE WHEN approved=confirmed THEN 1 END) supported,
           COUNT(CASE WHEN needed>0 THEN 1 END) waiting
@@ -50,9 +51,9 @@ const query=`WITH shares AS (
  SELECT impact.*,bands.* FROM impact LEFT JOIN bands ON 1=1`
 
 export async function fundingSummary(db:D1Database){
- type Row=FundingImpact&{phase:keyof FundingSummary|null;band:FundingRange['range'];n:number;total:number}
+ type Row=FundingImpact&{verifiedMembers:number;phase:keyof FundingSummary|null;band:FundingRange['range'];n:number;total:number}
  const {results}=await db.prepare(query).all<Row>()
- const {approved,confirmed,reserved,needed,applicants,supported,waiting}=results[0]
+ const {verifiedMembers,approved,confirmed,reserved,needed,applicants,supported,waiting}=results[0]
  const fundingImpact:FundingImpact={approved,confirmed,reserved,needed,applicants,supported,waiting}
  const fundingBoard:FundingSummary={waiting:[],progress:[],done:[]}
  const stats={waiting:0,total:0,progress:0,done:0}
@@ -62,5 +63,5 @@ export async function fundingSummary(db:D1Database){
   stats[phase]+=n
   if(phase==='done')stats.total+=total
  }
- return {stats,fundingBoard,fundingImpact}
+ return {stats,fundingBoard,fundingImpact,verifiedMembers}
 }
