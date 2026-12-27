@@ -122,7 +122,7 @@ export function Meeting({trip:t,data,run,now}:Props){
   if(confirm('대표 역할을 내려놓을까요? 다른 조원이 다시 대표를 맡을 수 있어요.'))run('taxiLead',{...ref,leader:false,settlementId:t.settlementId},'대표 역할을 해제했어요.')
  }}>대표 역할 내려놓기</button>
  const leave=<button type="button" className="link danger" onClick={()=>{
-  if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? 기존 자리가 다른 학생에게 배정될 수 있어요.'))run('taxiLeave',ref,'동행에서 나왔어요.','taxi')
+  if(confirm((t.leader?'대표 역할을 해제하고 ':'')+'동행에서 나갈까요? '+(t.size===1?'마지막 한 명이 나가면 방이 사라져요.':'모집 중이면 다른 학생이 빈자리에 참여할 수 있어요.')))run('taxiLeave',ref,'동행에서 나왔어요.','taxi')
  }}>동행 나가기</button>
  if(!verified)return <section className="box stack"><h2>{routeName(t)} · {t.team}조</h2>
   <Note>출발하려면 조원 모두 학교 메일과 수윙스 재학 인증을 마쳐야 해요. 참여하지 않으면 동행에서 나가 주세요.</Note>

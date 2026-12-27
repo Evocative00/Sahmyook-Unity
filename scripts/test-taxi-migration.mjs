@@ -8,14 +8,17 @@ import test from 'node:test'
 
 const dir=new URL('../drizzle/',import.meta.url)
 const migration='0025_taxi_together.sql'
+const roomsMigration='0026_taxi_rooms.sql'
 test('Wrangler keeps each multi-statement taxi trigger intact during deployment',()=>{
  const {unstable_splitSqlQuery:split}=createRequire(import.meta.url)('wrangler')
- const sql=readFileSync(new URL(migration,dir),'utf8')
- const statements=split(sql)
- assert.equal(statements.length,sql.split('--> statement-breakpoint').filter(s=>s.trim()).length)
- const triggers=statements.filter(q=>q.startsWith('CREATE TRIGGER'))
- assert.equal(triggers.length,3)
- for(const trigger of triggers)assert.match(trigger,/\bEND\s*;?\s*$/)
+ for(const [file,count] of [[migration,3],[roomsMigration,2]]){
+  const sql=readFileSync(new URL(file,dir),'utf8')
+  const statements=split(sql)
+  assert.equal(statements.length,sql.split('--> statement-breakpoint').filter(s=>s.trim()).length)
+  const triggers=statements.filter(q=>q.startsWith('CREATE TRIGGER'))
+  assert.equal(triggers.length,count)
+  for(const trigger of triggers)assert.match(trigger,/\bEND\s*;?\s*$/)
+ }
 })
 const oldFiles=readdirSync(dir).filter(f=>/^\d{4}_.*\.sql$/.test(f)&&f<'0025_').sort()
 function apply(db,file){
@@ -90,6 +93,37 @@ test('0025 preserves legacy assignments, closed trips, claims and both settlemen
  assert.deepEqual(db.prepare('SELECT * FROM trips WHERE selfService IS NOT 0').all(),[])
  assert.deepEqual(db.prepare('SELECT * FROM members WHERE signal IS NOT NULL OR approved IS NOT NULL OR ready IS NOT 0 OR attempts IS NOT 0').all(),[])
  assert.deepEqual(db.prepare('SELECT * FROM taxi_settlements WHERE round IS NOT NULL OR pin IS NOT NULL OR pinUntil IS NOT NULL').all(),[])
+ integrity(db)
+})
+
+test('0026 preserves open, paused and ended trips and never reuses an emptied room number',t=>{
+ const db=legacy(t)
+ apply(db,migration)
+ db.exec(`
+  UPDATE members SET trip='out',team=5 WHERE student='left';
+  INSERT INTO taxi_settlements(id,trip,team,leader,confirmed) VALUES('ended','past',7,'former',1);
+  INSERT INTO taxi_alerts(id,trip,team,reason,at) VALUES('alert','pause',9,'unsafe',200);
+ `)
+ const snapshot=()=>['settings','members','taxi_settlements','taxi_passengers','taxi_alerts','requests'].map(
+  table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()
+ )
+ const before=snapshot()
+ apply(db,roomsMigration)
+ assert.deepEqual(snapshot(),before)
+ const states=()=>db.prepare('SELECT id,state,lastTeam FROM trips ORDER BY id').all().map(t=>[t.id,t.state,t.lastTeam])
+ assert.deepEqual(states(),[['out','open',5],['past','ended',7],['pause','paused',9]])
+ db.exec(`
+  UPDATE members SET trip=NULL,team=0 WHERE student='left';
+  INSERT INTO members(student,code,trip,team,arrived,stamp)
+   SELECT 'new','F',id,lastTeam+1,0,'f' FROM trips WHERE id='out';
+ `)
+ assert.equal(db.prepare("SELECT team FROM members WHERE student='new'").get().team,6)
+ db.exec(`
+  UPDATE members SET trip=NULL,team=0 WHERE student='new';
+  UPDATE members SET trip='out',team=(SELECT lastTeam+1 FROM trips WHERE id='out') WHERE student='left';
+  UPDATE members SET team=2 WHERE student='left';
+ `)
+ assert.deepEqual(states(),[['out','open',7],['past','ended',7],['pause','paused',9]])
  integrity(db)
 })
 

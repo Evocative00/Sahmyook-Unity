@@ -13,46 +13,54 @@
 .trip-search{position:relative;display:block;color:var(--muted);margin-top:5px}
 .trip-search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);pointer-events:none}
 .trip-search input[type=search]{padding-left:43px;color:var(--ink)}
-.trip-areas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:10px}
+.trip-areas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:10px}
 .trip-areas select{min-height:46px;padding:10px 33px 10px 12px;text-overflow:ellipsis}
-.trip-summary{gap:5px;margin-top:6px}
-.trip-summary .link{padding:3px 0;font-size:.9375rem}
+.trip-summary{gap:5px;margin-top:6px;font-size:1.0625rem;font-weight:700}
+.trip-summary .link{padding:3px 0;margin:-7px 0;font-size:.9375rem}
+.trip-summary .small,.trip-hint,.trip-card .small,.room-first{font-size:.875rem}
+.trip-hint{margin-top:-7px;color:var(--muted);line-height:1.55}
 .trip-empty{border-radius:12px;padding:14px 16px;background:var(--light)}
-.trip-choice.stack{padding:14px 4px 8px;gap:10px;font-size:.9375rem}
-.trip-choice details{padding:0}
-.trip-choice details p{margin-top:3px;font-size:.875rem}
-.trip-options{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-.trip-option{display:block;position:relative}
-.trip-option input[type=radio]{position:absolute;top:16px;left:16px;width:1px;height:1px;min-height:0;padding:0;margin:0;opacity:0}
-.trip-card{display:grid;gap:6px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:16px}
+.trip-card{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:18px;border:1px solid #dbe1e9;border-radius:18px}
+.trip-card.inactive{background:#f9fafb}
 .trip-card .row{gap:6px}
 .trip-card .tag{white-space:nowrap;font-size:.8125rem}
-.trip-place,.trip-departure,.trip-seats{display:flex;align-items:center;gap:8px;min-width:0}
-.trip-place b{font-size:1.0625rem}
-.trip-place b svg{vertical-align:-2px;color:var(--muted)}
-.trip-check{width:19px;height:19px;border-radius:50%;border:1px solid #8b95a1;display:grid;place-items:center;flex-shrink:0}
-.trip-option input:enabled+.trip-card{cursor:pointer}
-.trip-option input:enabled+.trip-card:hover{border-color:#3182f6}
-.trip-option input:focus-visible+.trip-card{outline:3px solid var(--green);outline-offset:3px}
-.trip-option input:checked+.trip-card{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green);background:#e8f3ff}
-.trip-option input:checked+.trip-card .trip-check{color:white;background:var(--primary);border-color:var(--green)}
-.trip-option input:checked+.trip-card .tag{background:white}
-.trip-option input:disabled+.trip-card{background:#f9fafb}
-.trip-departure{font-size:.9375rem;color:var(--navy);font-weight:500}
-.trip-seats{flex-wrap:wrap;font-size:.9375rem;padding-top:5px;gap:6px 12px;color:var(--green)}
-.trip-card .seats{gap:4px}
-.trip-card .seats span{width:25px;height:27px;border-radius:8px}
-.trip-card .seats .taken{background:var(--primary);color:white}
-.trip-card .small{font-size:.875rem}
+.trip-card h3{font-size:1.125rem}
+.trip-card h3 svg{vertical-align:-2px;color:var(--muted)}
+.trip-departure,.room-count,.room-name,.room-create,.room-back,.room-summary div{display:flex;align-items:center;gap:7px}
+.trip-departure{font-size:.9375rem;color:var(--navy);font-weight:550}
+.room-list{margin-top:8px}
+.room-row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px;background:#f7f9fb;border-radius:13px}
+.room-row+.room-row{margin-top:7px}
+.room-row.suggested{background:var(--mint)}
+.room-name span{color:#1253bb;background:white;font-size:.8125rem;border-radius:6px;padding:1px 7px;font-weight:650}
+.room-count{margin-top:5px;flex-wrap:wrap;font-size:.875rem;font-weight:600;color:var(--body)}
+.room-count .seats{gap:3px}
+.room-count .seats span{width:21px;height:23px;border-radius:6px;color:#8b95a1;background:white}
+.room-count .seats svg{width:15px}
+.room-count .seats .taken{background:var(--primary);color:white}
+.room-row .btn{padding:10px 15px;min-height:44px;flex-shrink:0;font-size:.9375rem}
+.room-row .btn.soft{background:white;color:var(--green);border:1px solid #d3e3fa}
+.room-create,.room-back{min-height:44px;color:var(--green);font-weight:650;justify-content:center;border-radius:11px;font-size:.9375rem}
+.room-create{margin-top:5px;border:1px solid #d3e3fa;gap:4px}
+.room-back{align-self:flex-start;gap:3px;color:var(--body);margin:-8px 0}
+@media(hover:hover){.room-create:hover,.room-row .btn.soft:hover{background:var(--mint)}}
+.room-first{padding:12px 0 2px;border-top:1px solid var(--line);margin-top:8px}
+.room-list details,.trip-choice details{padding:0}
+.room-list summary{font-size:.9375rem;color:var(--green)}
+.room-review:focus{outline:none}
+.room-review .trip-choice{gap:12px;font-size:.9375rem}
+.room-summary{padding:16px;display:grid;gap:5px;border-radius:15px;background:var(--mint);color:#194d97;font-weight:550}
+.room-summary strong{font-size:1.125rem;margin-bottom:3px}
+.trip-choice details{border-top:1px solid var(--line)}
+.trip-choice details p{margin-top:4px;font-size:.875rem}
+.trip-choice .small{font-size:.875rem}
 @media(max-width:480px){
  .trip-directions button{font-size:.9375rem;gap:4px}
- .trip-intro{min-height:124px;padding:18px}
+ .trip-intro{min-height:116px;padding:18px}
  .trip-intro h2{font-size:1.1875rem}
  .trip-intro p{font-size:.875rem}
- .trip-card{padding:13px}
- .trip-card .trip-seats{font-size:.875rem;gap:6px 9px}
- .trip-card .seats span{width:21px;height:25px}
- .trip-card .seats svg{width:15px}
+ .trip-card{padding:14px}
+ .trip-card h3{font-size:1.0625rem}
 }
 @media(max-width:370px){
  .trip-directions button:has(small) svg{display:none}
@@ -60,5 +68,8 @@
  .trip-intro img{width:42%}
  .trip-auth{font-size:.875rem}
  .trip-card .tag{font-size:.75rem;padding:4px 6px}
- .trip-place b{font-size:1rem}
+ .trip-card h3{font-size:1rem}
+ .room-count .seats span{width:16px;height:20px}
+ .room-row{padding:10px}
+ .room-row .btn{padding-inline:10px}
 }

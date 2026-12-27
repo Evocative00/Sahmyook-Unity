@@ -6,7 +6,7 @@ type Meeting=Pick<MyTrip,'size'|'present'|'arrived'|'hasLeader'|'leader'>
 export function taxiStatus(t:Meeting,closed:boolean){
  if(t.size<2)return closed
   ?{label:'일행 없음',title:'모집이 끝나 일행이 없어요.',help:'다른 조로 옮기거나 동행에서 나와 개별 이동하세요.'}
-  :{label:'일행 기다리는 중',title:'한 명이 더 참여하면 연결돼요.',help:'출발 전까지 이 화면에서 인원을 확인해 주세요.'}
+  :{label:'일행 기다리는 중',title:'방에 참여할 일행을 기다리고 있어요.',help:'한 명 이상 더 참여하면 함께 출발할 수 있어요.'}
  if(!t.arrived)return {label:'집결 대기',title:'일행끼리 조 표식과 조 번호를 맞춰 보세요.',help:'집결 장소에 도착하면 도착 표시를 해 주세요.'}
  if(t.present<t.size)return {label:'일행 도착 대기',title:'도착을 표시했어요.',help:'나머지 일행이 도착할 때까지 기다려 주세요.'}
  if(!t.hasLeader)return {label:'대표 선정 필요',title:'모두 도착했어요.',help:'택시비를 결제할 대표 한 명을 정해 주세요.'}
