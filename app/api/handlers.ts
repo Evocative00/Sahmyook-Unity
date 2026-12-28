@@ -9,7 +9,7 @@ import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
 import {ktxEvent} from '../ktx'
-import {checkinHold,ktxPhotoMode,requiresCheckin,type KtxMission,type KtxReview} from '../ktx-checkin'
+import {checkinHold,checkinRequired,inWindow,photoInviteDeadline,photoInviteTitle,ktxPhotoMode,requiresCheckin,type KtxMission,type KtxReview} from '../ktx-checkin'
 import {approvedTime,missionList,MissionError,ownMission,publicMission,reviewMission,studentMission} from '../mission-server'
 import {reviewQueue} from '../mission-photo'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
@@ -288,10 +288,26 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const legacyTab=!operator&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-enrollment')&&
   mail.verified&&mail.school&&mail.open&&enrollment.kind!=='alumni'&&
   (enrollment.state==='none'||enrollment.state==='rejected')&&!config.urgent
- const displayConfig=legacyTab?{...config,urgentId:'suwings-upload-v1',
+ let displayConfig=legacyTab?{...config,urgentId:'suwings-upload-v1',
   urgent:'‘학적 증빙 제출’ 화면에서는 사진을 올리지 마세요. 브라우저에서 이 탭을 새로고침(F5)해 주세요. 이미 ‘수윙스 캡처 선택’이 보이면 그대로 진행하세요.'}:config
  if(legacyKey)mail.legacyKey=true
- const notices=user&&!operator?await inbox(user):[]
+ const entries=user&&!operator?await inbox(user):[]
+ // Only the signed-in applicant may see a targeted reminder. A submission,
+ // an expired final attempt or the event cutoff also retires unread notices.
+ const notices=entries.filter(n=>{
+  if(n.kind!=='photoInvite')return true
+  if(practice||n.role!=='student'||!req.headers.has('x-ride-session')||
+     !mail.verified||!mail.school||enrollment.state!=='approved'||
+     config.date!==ktxEvent||config.ktxMode!==ktxPhotoMode||
+     !inWindow(serverNow)||serverNow>=photoInviteDeadline(ktxMission)||
+     !mine.some(r=>r.id===n.ref&&r.state==='pending'&&r.ktx?.hold===checkinRequired))return false
+  if(req.headers.get('x-ride-photo-invite')==='1')return true
+  // An already-open tab only understands the older notice format.
+  // Personalize this response without overwriting an organizer announcement.
+  if(!n.read&&!displayConfig.urgent)displayConfig={...displayConfig,urgentId:'onsite-photo-'+ktxEvent,
+   urgent:photoInviteTitle+'. 마이페이지 → 총회 현장 인증에서 미션을 확인하세요. 시간이 지났다면 현장에서 새 미션을 받아 주세요.'}
+  return false
+ })
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
  return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})

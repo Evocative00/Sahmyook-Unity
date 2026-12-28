@@ -60,9 +60,9 @@ async function checkPhoto(row, original) {
   assert((await pixels(stored)).equals(await pixels(original)))
 }
 
-async function api(actor, action, fields = {}, status = 200) {
+async function api(actor, action, fields = {}, status = 200, headers = {}) {
   const res = await mf.dispatchFetch('http://ktx.test/api', {
-    headers: { ...actors[actor], 'content-type': 'application/json', 'x-ride': '1', 'x-local-clock': String(now) },
+    headers: { ...actors[actor], ...headers, 'content-type': 'application/json', 'x-ride': '1', 'x-local-clock': String(now) },
     ...(action ? { method: 'POST', body: JSON.stringify({ ...fields, action }) } : {}),
   })
   const body = await res.json()
@@ -93,7 +93,7 @@ async function test() {
   await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
   for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip',
-    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay', 'railPair', 'coachPair']) {
+    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay', 'railPair', 'coachPair', 'closingInvite']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
@@ -131,6 +131,10 @@ async function test() {
     photos: ['data:image/jpeg;base64,' + Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex').toString('base64')],
   }, status)
   const row = async id => (await api('owner')).queue.find(r => r.id === id)
+  const invite = id => db.prepare(`INSERT INTO match_events(id,ref,kind,amount,at,student)
+    SELECT lower(hex(randomblob(16))),id,'photoInvite',amount,?,student FROM requests WHERE id=?`).bind(now, id).run()
+  const photoNotices = async actor => (await api(actor, undefined, {}, 200, { 'x-ride-photo-invite': '1' }))
+    .inbox.filter(n => n.kind === 'photoInvite').map(n => n.ref)
   const approve = (id, patch, status) => api('owner', 'approve', { id, rev: 1, riskConfirmed: true, ...patch }, status)
   const busApply = (actor, receipts, inbound, outbound, status = 200, patch = {}) => api(actor, 'apply', {
     configRev: config.rev, consent: true, payout, expectedUsed: 0, inbound, outbound, receipts,
@@ -440,7 +444,24 @@ async function test() {
   assert.equal(coachRow.ktx.at, null)
   assert.match((await approve(coachId, { ...checkedBus, ktxAt: now }, 409)).error, /현장|미션/)
   const shared = await issue('coach')
+  // A private reminder is separate from the organizer's event notice.
+  assert.deepEqual(await photoNotices('coach'), [])
+  await invite(coachId)
+  assert.deepEqual(await photoNotices('coach'), [coachId])
+  const legacyView = await api('coach')
+  assert.match(legacyView.config.urgent, /현장 인증/)
+  assert.match(legacyView.config.urgent, /23:00/)
+  assert(!legacyView.inbox.some(n => n.kind === 'photoInvite'))
+  for (const actor of ['roundtrip', 'owner', 'donor', undefined]) {
+    assert.deepEqual(await photoNotices(actor), [])
+    assert.equal((await api(actor)).config.urgent, config.urgent)
+  }
+  await db.prepare("UPDATE settings SET urgent='모의 행사 공지',urgentId='staff' WHERE id=1").run()
+  assert.equal((await api('coach')).config.urgent, '모의 행사 공지')
+  await db.prepare('UPDATE settings SET urgent=?,urgentId=? WHERE id=1').bind(config.urgent, config.urgentId).run()
   await submit('coach', shared, await makePhoto(), '5555555555555555')
+  assert.deepEqual(await photoNotices('coach'), [])
+  assert.equal((await api('coach')).config.urgent, config.urgent)
   const sharedAt = now
   assert.match((await api('coach')).mine[0].ktx.hold, /검토/)
   await approve(coachId, { ...checkedBus, ktxAt: sharedAt }, 409)
@@ -562,6 +583,9 @@ async function test() {
     assert.equal(approved.state, 'ready')
     assert.equal(approved.remaining, 2 * fare)
   }
+  const waitingPhoto = (await apply('closingInvite', other)).id
+  await issue('closingInvite')
+  await invite(waitingPhoto)
   await save(0)
   console.log('현장 인증 통과 · 순수 개인·공동 택시 면제, 혼합 전액 보류, 구버전 보존, 현장·증빙 검토 후 KTX·시외버스 왕복 즉시 승인')
 
@@ -593,10 +617,14 @@ async function test() {
   const tooLate = await issue('oldOther')
   assert.equal(closing.expires, end)
   now = end - 1
+  // An expired first mission can still be reissued until the event closes.
+  assert.deepEqual(await photoNotices('closingInvite'), [waitingPhoto])
   await submit('general', closing, await makePhoto(), '3333333333333333')
   const finalReview = await queued(closing.id)
   assert.equal(finalReview.submitted, end - 1)
   now = end
+  assert.deepEqual(await photoNotices('closingInvite'), [])
+  assert.equal((await api('closingInvite')).config.urgent, config.urgent)
   await issue('taxi', 400)
   assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /13:00~23:00/)
   assert.equal(await stored(tooLate.id), null)
