@@ -93,6 +93,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    {amounts.map(v=><button type="button" key={v} aria-pressed={max===v} aria-label={won(v)}
     onClick={()=>setLimit(String(v))}>{v===5000?'5천':v/10000+'만'} 원</button>)}
   </div>
+  {!practice&&<p className="donate-limit-help">한도보다 적은 금액이 연결될 수 있어요. <b>연결 후 표시되는 금액만</b> 송금해 주세요.</p>}
   <div className="tabs dual" role="group" aria-label="후원 방식">
    <button type="button" aria-pressed={!split} onClick={()=>setSplit(false)}>잔액 전액 후원</button>
    <button type="button" aria-pressed={split} onClick={()=>setSplit(true)}>분할 후원</button>
@@ -130,8 +131,8 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    <Agree>연습용 표시명을 가상 학생에게 보여 주는 데 동의합니다.</Agree></>
   :<><div className="donate-notice">
    <Info size={18} aria-hidden="true"/>
-   <p>{confirmOnly?<b>학생이 동의한 뒤 후원 내역에서 ‘계좌 확인하기’를 눌러 주세요.</b>:<><b>연결되면 계좌와 송금액이 바로 표시돼요.</b> 학생이 미리 동의한 신청만 연결해요. 조건에 맞는 신청이 없으면 대기 예약을 만들지 않아요.</>}<br/>
-    계좌는 60초 후 숨겨지고 다시 볼 수 있어요. 처음 표시된 후 <b>{transferMinutes}분 안에</b> 은행 앱에서 위 표시명으로 본인 몫만 한 번 송금하고 ‘보냈어요’를 눌러 주세요. 자동 이체되지 않아요.</p>
+   <p>{confirmOnly?<b>학생이 동의하면 후원 내역에서 송금액을 확인하고 계좌를 열어 주세요.</b>:<>한도와 송금액이 같으면 계좌가 바로 열려요. <b>금액이 다르면 송금액을 먼저 확인해 주세요.</b></>}<br/>
+    계좌는 60초 후 숨겨지고 다시 볼 수 있어요. 처음 열린 후 <b>{transferMinutes}분 안에</b> 은행 앱에서 직접 한 번만 송금하고 ‘보냈어요’를 눌러 주세요.</p>
   </div>
   <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>
   <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
@@ -142,7 +143,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   </label>
   </>}
   <button type="submit" className="btn main">
-   {valid&&<span>최대 {won(max)}</span>}{practice?'후원 연결 요청':confirmOnly?'학생 확인 후 후원 요청':'후원하고 계좌 바로 보기'}
+   {practice?'후원 연결 요청':confirmOnly?'학생 확인 후 후원 요청':'학생 연결하고 송금액 확인하기'}
   </button>
  </form>
 }

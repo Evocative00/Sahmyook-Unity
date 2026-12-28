@@ -4,6 +4,8 @@
  gap:10px;
  line-height:1.5;
 }
+.donate-limit-help{font-size:.9375rem;line-height:1.55;margin-bottom:4px}
+.donate-limit-help b{color:var(--green)}
 .donate-form .donate-amount {
  position:relative;
  color:var(--green);

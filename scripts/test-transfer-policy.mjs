@@ -6,6 +6,32 @@ import {DatabaseSync} from 'node:sqlite'
 import {createRequire} from 'node:module'
 import test from 'node:test'
 import * as policy from '../app/transfer-policy.ts'
+import {exactCheckout,higherLimit,rememberLimit,transferQuote} from '../app/transfer-amount.ts'
+
+test('only an exact checkout for this connection and amount can auto-open',()=>{
+ const share={id:'gift',amount:25500,fullAmount:70000}
+ assert.equal(exactCheckout(transferQuote('gift',25500,50000),share),false)
+ const exact=transferQuote('gift',25500,25500)
+ assert.equal(exactCheckout(exact,share),true)
+ assert.equal(exactCheckout(exact,{...share,id:'other'}),false)
+ assert.equal(exactCheckout(exact,{...share,amount:15000}),false)
+ for(const [amount,limit] of [[undefined,50000],[0,50000],[50001,50000],[25500,'50000'],[5.5,10],[1,1000001]]){
+  assert.equal(transferQuote('gift',amount,limit),undefined)
+ }
+})
+test('only a higher limit for the same share is shown and clearing a session removes it',()=>{
+ const share={id:'gift',amount:25500}
+ try{
+  rememberLimit(transferQuote('gift',25500,50000))
+  assert.equal(higherLimit(share),50000)
+  assert.equal(higherLimit({...share,id:'other'}),undefined)
+  assert.equal(higherLimit({...share,amount:23000}),undefined)
+  rememberLimit(transferQuote('gift',25500,25500))
+  assert.equal(higherLimit(share),undefined)
+  rememberLimit(transferQuote('gift',25500,50000))
+ }finally{rememberLimit()}
+ assert.equal(higherLimit(share),undefined)
+})
 
 const deadline=1_798_000_600_000,left=seconds=>policy.transferLeft(deadline,deadline-seconds*1000)
 test('the limit is 600 seconds and the clock never goes below zero',()=>{

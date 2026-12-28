@@ -27,6 +27,7 @@ import {ClaimAmounts} from './ClaimAmounts'
 import {byStudentAction} from './claim-amounts'
 import {TransferCard,OverdueShare,SentShare,LapsedGifts,PastConnections} from './Transfer'
 import {reportedLate} from './transfer-policy'
+import {exactCheckout,rememberLimit,transferQuote,type TransferQuote} from './transfer-amount'
 import {eligibility,type FareDraft} from './application-flow'
 import './mobile.css'
 import './home.css'
@@ -147,7 +148,8 @@ export function RecordHead({r,personal=false,student=false}:{r:RecordView;person
   personal&&student&&r.state==='sent'?'입금 확인 필요':states[r.state]
  const fares=[r.inbound&&(r.settlement?'오는 길 택시비 실부담액 ':'오는 길 ')+won(r.inbound),r.outbound&&(r.parking?'교내 주차비 실부담액 ':r.settlement?'귀갓길 택시비 실부담액 ':'귀갓길 ')+won(r.outbound)].filter(Boolean)
  return <><div className="row"><span className={'tag '+r.state}>{status}</span><span className="small">{time(r.created)} 접수</span></div>
- {personal&&r.parent?<div className="gift-value">
+ {personal&&r.parent&&!student&&r.state==='authorized'&&!r.paused?null:
+ personal&&r.parent?<div className="gift-value">
   <span className="small">이번 후원 금액</span><strong>{won(r.amount)}</strong>
   <span className="small">{r.fullAmount&&<>전체 신청액 {won(r.fullAmount)} · </>}연결 {showCode(r.id)}</span>
   <span className="small">신청 {showCode(r.parent)}</span>
@@ -156,7 +158,7 @@ export function RecordHead({r,personal=false,student=false}:{r:RecordView;person
  {r.parent&&!personal&&<p className="small">신청 {showCode(r.parent)} · 전체 {won(r.fullAmount||r.amount)} 중 이번 후원 {won(r.amount)}</p>}
  {fares.length>0&&<div className="muted">{fares.join(' · ')}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
 }
-type PaymentSafety={guard:ReturnType<typeof usePaymentGuard>,retry:()=>void;takeFirstOpen?:(id:string)=>boolean}
+type PaymentSafety={guard:ReturnType<typeof usePaymentGuard>,retry:()=>void;takeFirstOpen?:(share:RecordView)=>boolean}
 export function Card({r,run,student,approved,practice=false,safety}:{r:RecordView,run:Run,student:boolean,approved:boolean,practice?:boolean,safety?:PaymentSafety}){
  const [replaceAccount,setReplaceAccount]=useState(false)
  const useRegistered=!!(r.confirmPayout&&!replaceAccount&&!practice&&student&&r.parent)
@@ -206,14 +208,16 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  <button className="btn main">동의하고 송금 정보 전달</button></form>:<p>학생과 연결됐어요. 학생이 동의하면 이 화면에서 계좌를 확인할 수 있어요. 그때까지 송금하지 마세요.</p>}
  {press('release',student?'이번 연결 거절':'연결 취소','연결을 취소하고 신청을 후원 대기로 돌릴까요?',true)}
  </OfferClock>}
- {!practice&&(s==='authorized'||s==='sent')&&<p className="small">{s==='authorized'&&student&&!!r.transferExpiresAt&&'후원자의 송금 기한은 '+time(r.transferExpiresAt)+'까지예요. '}응답이 없거나 송금·수령에 문제가 있으면 이체를 멈추고 아래에서 신고해 주세요.</p>}
- {!practice&&s==='authorized'&&!!r.payoutUntil&&!r.transferExpiresAt&&!r.paused&&
-  <p className="small">{student?'이 후원자는 '+time(r.payoutUntil)+'까지 미리 등록한 계좌를 열어 볼 수 있어요.':
-   '학생이 계좌를 미리 등록했어요. '+time(r.payoutUntil)+'까지 계좌를 확인해 주세요.'}</p>}
  {s==='authorized'&&!student&&<>
   {r.paused?<><Note>추가 확인 중이라 계좌 조회를 잠시 중지했습니다. {r.payoutUntil?'지금은 송금하지 마세요.':'이체를 멈추고 이미 이체가 끝난 경우에만 송금 사실을 알려 주세요.'}</Note>
    {!r.payoutUntil&&press('send','보냈어요','연결 '+showCode(r.id)+' · '+won(r.amount)+'\n은행 앱에서 이체를 완료했나요? 이 버튼은 송금 사실만 알립니다.')}</>:
  <TransferCard key={r.rev} r={r} run={run} practice={practice} refresh={safety?.retry} takeFirstOpen={safety?.takeFirstOpen}/>}</>}
+ {!practice&&s==='authorized'&&!!r.payoutUntil&&!r.transferExpiresAt&&!r.paused&&
+  <p className="small">{student?'이 후원자는 '+time(r.payoutUntil)+'까지 미리 등록한 계좌를 열어 볼 수 있어요.':
+   time(r.payoutUntil)+'까지 계좌를 확인해 주세요.'}</p>}
+ {!practice&&s==='authorized'&&!student&&!r.paused&&r.parent&&
+  <div className="transfer-refs small"><span>연결 {showCode(r.id)}</span><span>신청 {showCode(r.parent)}</span></div>}
+ {!practice&&(s==='authorized'||s==='sent')&&<p className="small">{s==='authorized'&&student&&!!r.transferExpiresAt&&'후원자의 송금 기한은 '+time(r.transferExpiresAt)+'까지예요. '}입금액이 다르거나 문제가 있으면 이체를 멈추고 아래에서 신고해 주세요.</p>}
  {s==='overdue'&&<OverdueShare r={r} run={run} student={student}/>}
  {(s==='sent'||s==='authorized')&&student&&<>
  {practice?<Note>연습 후원자　{r.sender}<br/>{s==='authorized'?'가상 송금 알림을 기다리고 있어요.':'가상 송금 알림을 받았어요. 예시 금액을 확인하고 수령을 표시하세요.'}</Note>
@@ -372,12 +376,12 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const [focus,setFocus]=useState<RecordFocus>()
  // Only a successful, freshly submitted checkout may trigger an automatic
  // reveal. Do not persist the intent or carry it across navigation or login.
- const checkout=useRef<{id:string;until:number}|null>(null)
- const takeFirstOpen=useCallback((id:string)=>{
+ const checkout=useRef<(TransferQuote & {until:number})|null>(null)
+ const takeFirstOpen=useCallback((share:RecordView)=>{
   const once=checkout.current
-  if(!once||once.id!==id)return false
+  if(!once||once.id!==share.id)return false
   checkout.current=null
-  return Date.now()<once.until&&!document.hidden&&location.hash==='#me'
+  return exactCheckout(once,share)&&Date.now()<once.until&&!document.hidden&&location.hash==='#me'
  },[])
  const menuButton=useRef<HTMLButtonElement>(null)
  const menuPanel=useRef<HTMLElement>(null)
@@ -437,6 +441,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   invalidate()
   applicationGuard.current?.finish()
   checkout.current=null
+  rememberLimit()
   forgetLogin();setFocus(undefined);saveDraft(undefined);returnToForm.current=''
   set(empty);setLoading(false);setReadError(undefined);toggle(false);fail('');notify(message)
   const target=expired?'login':'me'
@@ -569,7 +574,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   }
   if(row&&action==='send')payments.publish(row,'checking')
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
-  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;noticeToken?:string;cleanupPending?:boolean;immediate?:boolean}
+  const j=await res.json() as {error?:string;state?:string;id?:string;amount?:number;session?:string;expiresAt?:number;masked?:string;noticeToken?:string;cleanupPending?:boolean;immediate?:boolean}
   if(!res.ok){
    if(row&&action==='send'){setPaymentStale(true);payments.publish(row,'verify')}
    fail(j.error||'요청을 처리하지 못했습니다.');await sync();return
@@ -584,15 +589,21 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    returnToForm.current=''
   }
   if(action==='apply'){applicationGuard.current?.finish();saveDraft(undefined)}
-  if(action==='match'&&j.immediate===true)message='학생과 연결됐어요. 아래 송금 정보를 확인해 주세요.'
+  const quote=action==='match'&&j.id?transferQuote(j.id,j.amount,values.max):undefined
+  if(action==='match'){
+   checkout.current=null
+   rememberLimit(quote)
+   // The new card is focused on navigation. A floating toast obscures its amount on small screens.
+   if(j.immediate===true)message=''
+  }
   if(j.id&&(action==='apply'||action==='match')){
    setFocus({ref:j.id,role:action==='apply'?'student':'donor',kind:'submitted',amount:0})
   }
   const status=await sync()
   if(status==='expired'||status==='cancelled')return j
-  if(action==='match'&&j.immediate===true&&j.id&&values.instantOnly===true&&status==='updated'&&
+  if(quote&&quote.limit===quote.amount&&j.immediate===true&&values.instantOnly===true&&status==='updated'&&
      go==='me'&&location.hash==='#give'&&!document.hidden){
-   checkout.current={id:j.id,until:Date.now()+10000}
+   checkout.current={...quote,until:Date.now()+10000}
   }
   if(action==='send'){
    if(status==='failed'){
