@@ -1,0 +1,33 @@
+.transfer-card,.transfer-review,.transfer-past{display:grid;gap:12px;padding:18px;border-radius:16px;background:#f7f9fc}
+.box .box :is(.transfer-card,.transfer-review){background:white}
+:is(.transfer-card,.transfer-review,.transfer-past) h4{margin:0;font-size:1.0625rem;line-height:1.4;color:var(--ink)}
+.transfer-past h4{display:flex;align-items:center;gap:7px}
+:is(.transfer-card,.transfer-review,.transfer-past) p b{color:var(--ink)}
+.transfer-clock{--tone:var(--button-blue);--track:#d6e6fb;color:var(--green)}
+.transfer-clock[data-tone=caution]{--tone:#c25a00;--track:#ffe3c4;color:var(--warn)}
+.transfer-clock[data-tone=urgent]{--tone:var(--red);--track:#fbd5d9;color:var(--red)}
+.transfer-clock .row{flex-wrap:nowrap;font-weight:600}
+.transfer-clock strong{font-size:1.5rem;letter-spacing:0;font-variant-numeric:tabular-nums}
+.transfer-clock[data-tone=urgent] strong{font-size:1.75rem}
+.transfer-bar{height:8px;border-radius:8px;overflow:hidden;background:var(--track);margin-top:6px}
+.transfer-bar span{display:block;height:100%;border-radius:8px;background:var(--tone)}
+.transfer-clock p{color:inherit;font-size:.9375rem;font-weight:600}
+.transfer-clock p:not(:empty){margin-top:8px}
+.transfer-account{margin:0;display:grid;gap:12px;padding:16px;border-radius:12px;background:var(--mint)}
+.transfer-account div{display:flex;gap:4px 14px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
+.transfer-account dt{color:var(--body);font-size:.9375rem;flex:none}
+.transfer-account dd{margin:0 0 0 auto;font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
+.transfer-account dd b{display:block;font-size:1.25rem;font-variant-numeric:tabular-nums;user-select:all}
+.transfer-account dd strong{font-size:1.25rem;color:var(--green)}
+.transfer-copy{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--green);font-weight:600;font-size:.9375rem}
+.transfer-choices{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.transfer-late{justify-self:start;padding-inline:0;min-height:44px;text-align:left;color:var(--body)}
+.transfer-hide{min-height:44px;color:var(--body)}
+.transfer-help .help-link{min-height:44px}
+.transfer-past .stack{gap:4px}
+.transfer-past .stack+.stack{border-top:1px solid var(--line);padding-top:10px}
+.transfer-desk{display:grid;gap:10px;padding:14px;border-radius:12px;background:#f7f9fc}
+.box .box .transfer-desk{background:white}
+.transfer-desk p{font-size:.9375rem}
+.transfer-event{display:grid;gap:5px}
+.transfer-event+.transfer-event{border-top:1px solid var(--line);padding-top:12px}

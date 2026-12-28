@@ -1,4 +1,5 @@
 import {eligibleClaim} from './eligibility-server.ts'
+import {openLateSql} from './transfer-sql.ts'
 import type {FundingImpact,FundingRange,FundingSummary} from './data'
 
 // This private aggregate shares the donor's existing version read. It covers
@@ -18,12 +19,12 @@ export const donorSummaryQuery=`
 // Use the very same snapshot and eligibility rule for available amounts.
 const query=`WITH shares AS (
    SELECT parent,SUM(amount) assigned,
-          SUM(CASE WHEN state IN ('offered','authorized','sent','hold') THEN amount ELSE 0 END) outstanding,
+          SUM(CASE WHEN state IN ('offered','authorized','overdue','sent','hold') THEN amount ELSE 0 END) outstanding,
           MAX(CASE WHEN state='hold' THEN 1 ELSE 0 END) blocked
    FROM parts GROUP BY parent
  ), totals AS MATERIALIZED (
    SELECT r.student,r.amount,
-     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND ${eligibleClaim('r')}
+     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND NOT ${openLateSql('r.id')} AND ${eligibleClaim('r')}
        THEN r.amount-COALESCE(s.assigned,0) ELSE 0 END waiting,
      CASE WHEN r.state IN ('offered','authorized','sent','hold') THEN r.amount
           WHEN r.state IN ('ready','unconfirmed') THEN COALESCE(s.outstanding,0) ELSE 0 END progress,

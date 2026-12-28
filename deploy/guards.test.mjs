@@ -143,7 +143,7 @@ test('staging pins production storage and cron while keeping other Workers isola
   assert.throws(()=>proofConfig(worker,isolated))
   const proofs=proofConfig(worker,publicUrl)
   const bucket={binding:'BUCKET',bucket_name:'sudonghaeng-private-proofs'}
-  assert.deepEqual(proofs,{vars:{FREE_PROOFS:'1'},r2_buckets:[bucket],tail_consumers:[{service:'samyook-donghaeng-monitor'}],triggers:{crons:['17 * * * *','*/5 * * * *']}})
+  assert.deepEqual(proofs,{vars:{FREE_PROOFS:'1'},r2_buckets:[bucket],tail_consumers:[{service:'samyook-donghaeng-monitor'}],triggers:{crons:['17 * * * *','*/5 * * * *','* * * * *']}})
   const staged={...proofs,name:worker,preview_urls:false,workers_dev:true,
     compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],
     ratelimits:[{name:'OWNER_LOGIN_LIMIT',namespace_id:'83117',simple:{limit:8,period:60}}],

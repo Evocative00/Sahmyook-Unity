@@ -34,6 +34,7 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
  db.exec(`
   CREATE TABLE requests (id TEXT,student TEXT,state TEXT,amount INTEGER,received INTEGER,settlement TEXT DEFAULT NULL);
   CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER);
+  CREATE TABLE transfer_timeouts (parent TEXT,lateAt INTEGER,lateClosedAt INTEGER);
   CREATE TABLE student_mail (student TEXT,account TEXT,school INTEGER,code TEXT);
   CREATE TABLE enrollments (student TEXT,kind TEXT,state TEXT,hint TEXT);
   CREATE TABLE taxi_settlements (id TEXT,leader TEXT,confirmed INTEGER);

@@ -1,0 +1,602 @@
+// Run after build. The ten-minute transfer window on a disposable Worker and D1.
+// Only this local wrapper has a controllable clock. The app itself has none.
+const assert = require('node:assert/strict')
+const { createHash, randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { Miniflare, Response } = require('miniflare')
+const root = path.resolve(__dirname, '..'), dist = path.join(root, 'dist/server')
+const cfg = require(path.join(dist, 'wrangler.json'))
+const files = fs.readdirSync(dist, { recursive: true }).filter(f => f.endsWith('.js'))
+const hex = (n = 32) => randomBytes(n).toString('hex')
+const sha = s => createHash('sha256').update(s).digest('base64')
+const minute = 60_000, limit = 10 * minute, day = 24 * 60 * minute
+let now = Date.parse('2026-12-28T15:00:00+09:00'), external = 0, checks = 0
+const sqlNow = "ROUND((julianday('now')-2440587.5)*86400000)"
+const clock = {
+  type: 'ESModule', path: path.join(dist, 'local-transfer-clock.js'),
+  contents: `import worker from './index.js'
+    import { env as shared } from 'cloudflare:workers'
+    let time = 0
+    Date.now = () => time
+    const prepare = shared.DB.prepare.bind(shared.DB)
+    shared.DB.prepare = sql => prepare(sql.replaceAll('unixepoch()', String(Math.floor(time / 1000)))
+      .replaceAll(${JSON.stringify(sqlNow)}, String(time)))
+    export default { async fetch(req, env, ctx) {
+      time = Number(req.headers.get('x-local-clock'))
+      const cron = req.headers.get('x-local-cron')
+      if (!cron) return worker.fetch(req, env, ctx)
+      await worker.scheduled({ cron, scheduledTime: time }, env, ctx)
+      return new Response('ok')
+    } }`,
+}
+const logs = []
+const mf = new Miniflare({
+  cf: false, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
+  modulesRoot: dist, modules: [clock, ...files.map(file => ({ type: 'ESModule', path: path.join(dist, file) }))],
+  d1Databases: ['DB'], r2Buckets: ['BUCKET'], d1Persist: false, r2Persist: false,
+  bindings: { TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'operator@example.test', MAIL_KEY: hex(), PAYMENT_KEY: hex() },
+  outboundService: () => { external++; return new Response('off', { status: 503 }) },
+  handleRuntimeStdio: (out, err) => { for (const s of [out, err]) s.on('data', d => logs.push(String(d))) },
+})
+const actors = { owner: { 'x-ride-console': '1', 'oai-authenticated-user-id': 'operator', 'oai-authenticated-user-email': 'operator@example.test' } }
+const account = '9876543210123', secrets = [account, '가상은행', '테스트학생']
+let db, serial = 0
+const one = (sql, ...args) => db.prepare(sql).bind(...args).first()
+const count = async (table, where, ...args) => (await one(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`, ...args)).n
+const part = id => one('SELECT * FROM parts WHERE id=?', id)
+const timeout = id => one('SELECT * FROM transfer_timeouts WHERE id=?', id)
+const notices = (id, kind) => count('match_events', 'ref=? AND kind=?', id, kind)
+
+async function raw(actor, action, data = {}) {
+  const res = await mf.dispatchFetch('http://transfer.test/api', {
+    headers: { ...actors[actor], 'content-type': 'application/json', 'x-ride': '1', 'x-local-clock': String(now) },
+    ...(action ? { method: 'POST', body: JSON.stringify({ ...data, action }) } : {}),
+  })
+  return { status: res.status, cache: res.headers.get('cache-control'), body: await res.json() }
+}
+async function api(actor, action, data, status = 200) {
+  const r = await raw(actor, action, data)
+  assert.equal(r.status, status, [actor, action || 'GET', r.status, r.body.error].join(' '))
+  return r.body
+}
+async function cron() {
+  const r = await mf.dispatchFetch('http://transfer.test/', { headers: { 'x-local-clock': String(now), 'x-local-cron': '* * * * *' } })
+  assert.equal(r.status, 200)
+}
+function guest() {
+  const name = 'guest' + ++serial, key = hex(20)
+  actors[name] = { 'x-ride-receipt': key }
+  secrets.push(key)
+  return name
+}
+async function student() {
+  const name = 'student' + ++serial, id = 'student:' + name, token = hex()
+  actors[name] = { 'x-ride-session': token }
+  await db.batch([
+    db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)').bind(id, name + '@example.test', 'mail:' + name, name),
+    db.prepare('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)').bind(sha('student-session:' + token), id, now + 30 * day),
+    db.prepare("INSERT INTO enrollments(id,student,numberKey,state,note,hint,updated) VALUES(?,?,?,'approved','','suwings-auto',?)").bind(hex(), id, 'n:' + name, now),
+  ])
+  return name
+}
+async function claim(owner, amount, created = now) {
+  const id = 'C' + hex(6).slice(0, 11).toUpperCase()
+  await db.prepare("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev) VALUES(?,?,?,?,0,?,'ready',?,?,1)")
+    .bind(id, 'student:' + owner, 'mail:' + id, amount, amount, created, created).run()
+  return id
+}
+const view = async (who, status = 200) => api(who, undefined, undefined, status)
+async function match(donor, max, split = true) {
+  const d = await view(donor)
+  return raw(donor, 'match', { max, split, sender: '연습후원', cheer: '', consent: true, configRev: d.config.rev, matchVersion: d.matchVersion })
+}
+async function matched(donor, max) {
+  const r = await match(donor, max)
+  assert.equal(r.status, 200, r.body.error)
+  return r.body.id
+}
+async function act(who, action, id, extra = {}, status = 200) {
+  return api(who, action, { id, rev: (await part(id))?.rev ?? 0, ...extra }, status)
+}
+const accept = (who, id) => act(who, 'accept', id, { bank: '가상은행', holder: '테스트학생', account, consent: true })
+const answer = (who, id, value, status) => act(who, 'answerTransfer', id, { answer: value, confirm: true }, status)
+// Drain the pool so each case only sees its own claim.
+async function clean() {
+  for (const t of ['disputes', 'match_events', 'parts', 'transfer_timeouts', 'requests']) await db.prepare('DELETE FROM ' + t).run()
+}
+async function linked(amount = 30000, max = amount) {
+  await clean()
+  const s = await student(), donor = guest(), parent = await claim(s, amount)
+  const id = await matched(donor, max)
+  await accept(s, id)
+  return { s, donor, parent, id }
+}
+async function expired(amount, max) {
+  const x = await linked(amount, max)
+  await act(x.donor, 'reveal', x.id)
+  now += limit
+  await cron()
+  assert.equal((await part(x.id)).state, 'overdue')
+  return x
+}
+// approved = received + live and reported + under review + still open, always.
+async function balance(parent, open) {
+  const owner = await view('owner'), r = owner.queue.find(q => q.id === parent)
+  const allocated = r.parts.reduce((n, p) => n + p.amount, 0)
+  assert.equal(r.remaining + allocated, r.amount)
+  assert.equal(r.remaining, open)
+  assert(allocated <= r.amount)
+}
+const cases = []
+const test = (name, run) => cases.push([name, run])
+
+test('timer starts on the first disclosure only and never resets', async () => {
+  const { s, donor, id } = await linked()
+  assert.equal((await part(id)).transferExpiresAt, null, 'consent must not start the timer')
+  now += 7 * day
+  await view(donor); await cron()
+  assert.equal((await part(id)).state, 'authorized', 'an unopened account is outside this limit')
+  assert.equal((await view(donor)).giving[0].legacyTransfer, undefined)
+  const start = now
+  const [a, b, c] = await Promise.all([1, 2, 3].map(() => act(donor, 'reveal', id)))
+  for (const r of [a, b, c]) {
+    assert.equal(r.account, account)
+    assert.equal(r.accountViewedAt, start)
+    assert.equal(r.transferExpiresAt, start + 600_000)
+    assert.equal(r.serverNow, start)
+    assert.equal(r.remainingSeconds, 600)
+    assert.equal(r.canReportTransfer, true)
+    assert.equal(r.status, 'authorized')
+  }
+  assert.equal(await notices(id, 'opened'), 1)
+  now += 4 * minute
+  const later = await act(donor, 'reveal', id)
+  assert.equal(later.transferExpiresAt, start + limit)
+  assert.equal(later.remainingSeconds, 360)
+  // The same guest key on another device is the same donor and the same deadline.
+  assert.equal((await view(donor)).giving[0].transferExpiresAt, start + limit)
+  assert.equal((await view(s)).mine[0].parts[0].transferExpiresAt, start + limit)
+})
+
+for (const [label, left] of [['9:59', 599], ['3:00', 180], ['1:00', 60], ['0:01', 1]]) {
+  test(label + ' left is still payable', async () => {
+    const { donor, id } = await linked()
+    await act(donor, 'reveal', id)
+    now += limit - left * 1000
+    assert.equal((await act(donor, 'reveal', id)).remainingSeconds, left)
+    await cron()
+    assert.equal((await part(id)).state, 'authorized')
+    await act(donor, 'send', id)
+    assert.equal((await part(id)).state, 'sent')
+  })
+}
+for (const [label, extra, viaCron] of [['600 seconds', 0, false], ['601 seconds', 1000, true], ['a day', day, false]]) {
+  test('no disclosure or normal report after ' + label, async () => {
+    const { donor, id, parent } = await linked()
+    await act(donor, 'reveal', id)
+    now += limit + extra
+    if (viaCron) await cron()
+    for (const action of ['reveal', 'send']) {
+      const r = await act(donor, action, id, {}, 409)
+      assert.equal(r.state, 'overdue')
+      assert(!JSON.stringify(r).includes(account))
+    }
+    const p = await part(id), t = await timeout(id)
+    assert.equal(p.state, 'overdue')
+    assert.equal(p.payment, null, 'the stored account is erased')
+    assert.equal(t.deadline, t.openedAt + limit)
+    await balance(parent, 0)
+  })
+}
+
+test('a timely report waits for the student and is never expired', async () => {
+  const { s, donor, id, parent } = await linked()
+  await act(donor, 'reveal', id)
+  now += 5 * minute
+  const rev = (await part(id)).rev, at = now
+  await Promise.all([1, 2, 3].map(() => api(donor, 'send', { id, rev })))
+  assert.equal(await notices(id, 'sent'), 1)
+  assert.equal((await part(id)).reportedAt, at)
+  now += 2 * day
+  await cron()
+  assert.equal((await part(id)).state, 'sent')
+  assert.equal(await timeout(id), null)
+  const before = (await view('owner')).stats
+  assert.equal(before.total, 0, 'a report is not a receipt')
+  await balance(parent, 0)
+  await act(s, 'receive', id)
+  assert.equal((await view('owner')).stats.total, 30000)
+})
+
+test('silence alone never reopens the money; the donor\'s own answer does', async () => {
+  const { s, donor, id, parent } = await expired()
+  now += 3 * day
+  await cron(); await view(s)
+  assert.equal((await part(id)).state, 'overdue')
+  await balance(parent, 0)
+  assert.equal((await match(guest(), 30000)).status, 409)
+  const blocked = await match(donor, 30000)
+  assert.equal(blocked.status, 409)
+  const created = (await one('SELECT created FROM requests WHERE id=?', parent)).created
+  const rev = (await part(id)).rev
+  const results = await Promise.all([1, 2, 3].map(() => raw(donor, 'answerTransfer', { id, rev, answer: 'none', confirm: true })))
+  assert(results.every(r => r.status === 200))
+  assert.equal(await part(id), null)
+  assert.equal(await notices(id, 'lapsed'), 1)
+  await balance(parent, 30000)
+  const t = await timeout(id)
+  assert.equal(t.releasedBy, 'donor'); assert.equal(t.releasedAt, now)
+  assert.equal((await one('SELECT created FROM requests WHERE id=?', parent)).created, created)
+  // The ended connection stays in the donor's history and opens nothing.
+  const own = await view(donor)
+  assert.equal(own.lapsed[0].id, id)
+  assert.equal((await api(donor, 'reveal', { id, rev }, 409)).state, 'lapsed')
+  // The same donor is not sent back to the same claim.
+  assert.equal((await match(donor, 30000)).status, 409)
+  const next = guest(), fresh = await matched(next, 30000)
+  assert.notEqual(fresh, id)
+  assert.equal((await part(fresh)).state, 'offered', 'consent is not inherited')
+  await act(next, 'reveal', fresh, {}, 403)
+  await accept(s, fresh)
+  now += 3 * minute
+  assert.equal((await act(next, 'reveal', fresh)).transferExpiresAt, now + limit)
+  await act(donor, 'reveal', fresh, {}, 403)
+  assert.equal(await count('parts', 'parent=?', parent), 1)
+})
+
+test('only the unpaid share of a split claim is offered again', async () => {
+  await clean()
+  const s = await student(), [a, b, c, d] = [guest(), guest(), guest(), guest()], parent = await claim(s, 50000)
+  const A = await matched(a, 20000); await accept(s, A); await act(a, 'reveal', A); await act(a, 'send', A); await act(s, 'receive', A)
+  const B = await matched(b, 15000); await accept(s, B); await act(b, 'reveal', B); await act(b, 'send', B)
+  const C = await matched(c, 15000); await accept(s, C); await act(c, 'reveal', C)
+  await balance(parent, 0)
+  now += limit
+  await cron()
+  await balance(parent, 0)
+  await answer(c, C, 'none')
+  await balance(parent, 15000)
+  assert.equal((await part(A)).state, 'done')
+  assert.equal((await part(B)).state, 'sent')
+  const D = await matched(d, 1000000)
+  assert.equal((await part(D)).amount, 15000)
+  await balance(parent, 0)
+  assert.equal((await one('SELECT received FROM requests WHERE id=?', parent)).received, 20000)
+  // The schema refuses an over-allocation even outside the matching query.
+  await assert.rejects(db.prepare("INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev) VALUES('PAAAAAAAAAAA',?,'guest:x',1,'offered',?,?,1)").bind(parent, now, now).run(), /allocation exceeds claim/)
+})
+
+test('an expired share does not hold up the rest of the claim', async () => {
+  const { s, id, parent } = await expired(50000, 20000)
+  const other = guest(), second = await matched(other, 30000)
+  await accept(s, second)
+  assert.equal((await act(other, 'reveal', second)).account, account)
+  assert.equal((await part(id)).state, 'overdue')
+  await balance(parent, 0)
+})
+
+test('the original waiting order survives a rematch', async () => {
+  const first = await expired(20000)
+  const later = await student(), younger = await claim(later, 20000, now)
+  await answer(first.donor, first.id, 'none')
+  const id = await matched(guest(), 20000)
+  assert.equal((await part(id)).parent, first.parent)
+  assert.notEqual((await part(id)).parent, younger)
+})
+
+test('already sent: the donor reports late and the student confirms', async () => {
+  const { s, donor, id, parent } = await expired()
+  await answer(donor, id, 'paid')
+  const p = await part(id)
+  assert.equal(p.state, 'sent'); assert(p.reportedAt >= p.transferExpiresAt)
+  await balance(parent, 0)
+  await answer(donor, id, 'none', 409)
+  assert.equal((await part(id)).state, 'sent')
+  await act(s, 'receive', id)
+  assert.equal((await part(id)).state, 'done')
+  assert.equal((await timeout(id)).studentAnswer, 'paid')
+})
+
+test('the student can confirm a receipt straight from the expired state', async () => {
+  const { s, donor, id } = await expired()
+  await act(s, 'receive', id)
+  assert.equal((await part(id)).state, 'done')
+  await answer(donor, id, 'none', 409)
+  assert.equal((await timeout(id)).releasedAt, 0)
+})
+
+test('contradicting answers go to the existing report review, not the pool', async () => {
+  const { s, donor, id, parent } = await expired()
+  await answer(s, id, 'none')
+  assert.equal((await part(id)).state, 'overdue', 'one side is not enough')
+  assert.equal(await notices(id, 'unreceived'), 1)
+  await answer(s, id, 'none')
+  assert.equal(await notices(id, 'unreceived'), 1)
+  await answer(donor, id, 'paid')
+  assert.equal((await part(id)).state, 'hold')
+  const d = await one('SELECT * FROM disputes WHERE ref=?', id)
+  assert.deepEqual([d.studentAnswer, d.donorAnswer, d.closed], ['none', 'paid', 0])
+  await balance(parent, 0)
+  assert.equal((await match(guest(), 30000)).status, 409)
+})
+
+test('operator release needs evidence, a note and contact with both sides', async () => {
+  const { s, donor, id, parent } = await expired()
+  const ok = { note: '양쪽 미송금 확인', contacted: true, confirm: true }
+  await act('owner', 'releaseTransfer', id, ok, 409)
+  await act(donor, 'releaseTransfer', id, ok, 403)
+  await act(s, 'releaseTransfer', id, ok, 403)
+  await answer(s, id, 'none')
+  await act('owner', 'releaseTransfer', id, { ...ok, contacted: false }, 400)
+  await act('owner', 'releaseTransfer', id, { ...ok, note: '' }, 400)
+  const rev = (await part(id)).rev
+  const all = await Promise.all([1, 2].map(() => raw('owner', 'releaseTransfer', { id, rev, ...ok })))
+  assert.equal(all.filter(r => r.status === 200).length, 1)
+  await balance(parent, 30000)
+  const t = await timeout(id)
+  assert.deepEqual([t.releasedBy, t.note, t.releasedAt], ['operator', ok.note, now])
+})
+test('operator can also release after the extra review period', async () => {
+  const { id } = await expired()
+  const ok = { note: '연락 후 미송금 확인', contacted: true, confirm: true }
+  now += day - minute * 2
+  await act('owner', 'releaseTransfer', id, ok, 409)
+  now += minute * 2
+  await act('owner', 'releaseTransfer', id, ok)
+  assert.equal(await part(id), null)
+})
+
+test('a report racing the deadline ends in exactly one state', async () => {
+  for (let i = 0; i < 6; i++) {
+    const { donor, id, parent } = await linked()
+    await act(donor, 'reveal', id)
+    const rev = (await part(id)).rev
+    now += limit - (i % 2)
+    await Promise.all([raw(donor, 'send', { id, rev }), cron(), raw(donor, 'reveal', { id, rev }), view(donor)])
+    const p = await part(id), t = await timeout(id)
+    assert(i % 2 ? p.state === 'sent' && !t : p.state === 'overdue' && t, p.state)
+    await balance(parent, 0)
+  }
+})
+test('donor release, student receipt and operator release cannot all win', async () => {
+  for (let i = 0; i < 4; i++) {
+    const { s, donor, id, parent } = await expired()
+    await answer(s, id, 'none')
+    const rev = (await part(id)).rev
+    const r = await Promise.all([
+      raw(donor, 'answerTransfer', { id, rev, answer: 'none', confirm: true }),
+      raw(s, 'receive', { id, rev }),
+      raw('owner', 'releaseTransfer', { id, rev, note: '미송금 확인함', contacted: true, confirm: true }),
+    ])
+    const p = await part(id)
+    assert(r.some(x => x.status === 200))
+    await balance(parent, p ? 0 : 30000)
+    assert.equal(await notices(id, 'lapsed') + await notices(id, 'received'), 1)
+  }
+})
+test('two new donors cannot both take the returned share', async () => {
+  const { donor, id, parent } = await expired(20000)
+  await answer(donor, id, 'none')
+  const r = await Promise.all([guest(), guest(), guest()].map(g => match(g, 20000)))
+  assert.equal(r.filter(x => x.status === 200).length, 1)
+  await balance(parent, 0)
+})
+test('repeated and overlapping scheduler runs settle each share once', async () => {
+  const { id, donor } = await linked()
+  await act(donor, 'reveal', id)
+  now += limit
+  await Promise.all([cron(), cron(), cron(), view(donor)])
+  await cron()
+  assert.equal(await notices(id, 'overdue'), 1)
+  assert.equal(await count('transfer_timeouts', 'id=?', id), 1)
+})
+test('one failing row rolls back whole and does not stop the others', async () => {
+  await clean()
+  const rows = []
+  for (let i = 0; i < 3; i++) {
+    const s = await student(), donor = guest()
+    await claim(s, 10000, now + i)
+    const id = await matched(donor, 10000)
+    await accept(s, id); await act(donor, 'reveal', id)
+    rows.push({ id, donor })
+  }
+  const bad = rows[1].id
+  await db.prepare(`CREATE TRIGGER broken BEFORE UPDATE ON parts WHEN NEW.id='${bad}' BEGIN SELECT RAISE(ABORT,'broken'); END`).run()
+  now += limit
+  await cron()
+  assert.equal((await part(rows[0].id)).state, 'overdue')
+  assert.equal((await part(rows[2].id)).state, 'overdue')
+  assert.equal((await part(bad)).state, 'authorized')
+  assert.equal(await timeout(bad), null, 'its history was rolled back')
+  assert.equal(await notices(bad, 'overdue'), 0)
+  // Even while settlement fails, the account and a normal report stay closed.
+  await act(rows[1].donor, 'reveal', bad, {}, 409)
+  await db.prepare('DROP TRIGGER broken').run()
+  await cron()
+  assert.equal((await part(bad)).state, 'overdue')
+})
+test('many expired shares are processed in bounded rounds', async () => {
+  await clean()
+  const statements = []
+  for (let i = 0; i < 230; i++) {
+    const parent = 'CB' + String(i).padStart(10, '0'), id = 'PB' + String(i).padStart(10, '0')
+    statements.push(
+      db.prepare("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev) VALUES(?,?,?,1000,0,1000,'ready',?,?,1)").bind(parent, 'student:bulk' + i, parent, now, now),
+      db.prepare("INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev,payment,accountOpenedAt,transferExpiresAt) VALUES(?,?,?,1000,'authorized',?,?,2,'v2:x',?,?)").bind(id, parent, 'guest:bulk' + i, now, now, now, now + limit))
+  }
+  for (let i = 0; i < statements.length; i += 100) await db.batch(statements.slice(i, i + 100))
+  now += limit
+  await cron()
+  assert.equal(await count('parts', "state='overdue'"), 230)
+  assert.equal(await count('match_events', "kind='overdue'"), 230)
+})
+
+test('a late transfer after release freezes the claim without a second allocation', async () => {
+  const { s, donor, id, parent } = await expired()
+  await api(donor, 'reportLate', { id, confirm: true }, 409)
+  await answer(donor, id, 'none')
+  await Promise.all([1, 2].map(() => api(donor, 'reportLate', { id, confirm: true })))
+  assert.equal(await notices(id, 'late'), 1)
+  assert.equal(await part(id), null)
+  assert.equal((await match(guest(), 30000)).status, 409)
+  await balance(parent, 30000)
+  const done = { id, confirm: true, note: '입금 확인', result: 'received', lateAnswer: 'paid' }
+  await api('owner', 'closeLate', done, 409)
+  await api(s, 'closeLate', done, 403)
+  await api(s, 'answerLate', { id, confirm: true, answer: 'paid', lateAnswer: '' })
+  await api('owner', 'closeLate', done)
+  assert.equal((await part(id)).state, 'done')
+  assert.equal((await one('SELECT state,received FROM requests WHERE id=?', parent)).state, 'done')
+  await api('owner', 'closeLate', done, 409)
+})
+test('a late transfer after a rematch is flagged as a possible duplicate', async () => {
+  const { s, donor, id, parent } = await expired()
+  await answer(donor, id, 'none')
+  const next = guest(), second = await matched(next, 30000)
+  await accept(s, second)
+  await api(donor, 'reportLate', { id, confirm: true })
+  await act(next, 'reveal', second, {}, 409)
+  const row = (await view('owner')).queue.find(r => r.id === parent)
+  assert.equal(row.timeouts[0].successors, 1); assert.equal(row.frozen, true)
+  await api(s, 'answerLate', { id, confirm: true, answer: 'paid', lateAnswer: '' })
+  await api('owner', 'closeLate', { id, confirm: true, lateAnswer: 'paid', note: '중복 입금 확인', result: 'received' }, 409)
+  assert.equal(await count('parts', 'parent=?', parent), 1)
+  await api('owner', 'closeLate', { id, confirm: true, lateAnswer: 'paid', note: '중복 입금 반환 확인', result: 'closed' })
+  await act(next, 'reveal', second)
+})
+
+async function reported() {
+  const x = await expired()
+  await answer(x.donor, x.id, 'none')
+  await api(x.donor, 'reportLate', { id: x.id, confirm: true })
+  return x
+}
+const requestRef = parent => one('SELECT id,rev FROM requests WHERE id=?', parent)
+const close = (id, lateAnswer, result = 'closed') => ({ id, lateAnswer, result, confirm: true, note: '양쪽 거래 내역 확인' })
+const reply = (id, lateAnswer, answer) => ({ id, lateAnswer, answer, confirm: true })
+
+test('a single released share stays visible and locks cancellation until resolved', async () => {
+  const { id, s, parent } = await reported()
+  const row = (await view(s)).mine.find(r => r.id === parent)
+  assert.equal(row.frozen, true)
+  assert.equal(row.parts.length, 0)
+  assert.equal(row.timeouts[0].id, id)
+  assert.equal(row.timeouts[0].lateAnswer, '')
+  for (const actor of [s, 'owner']) await api(actor, 'cancel', await requestRef(parent), 409)
+  assert.equal((await one('SELECT state FROM requests WHERE id=?', parent)).state, 'ready')
+  await api('owner', 'closeLate', close(id, ''), 409)
+  await api('owner', 'closeLate', close(id, 'none'), 409)
+  assert.equal((await timeout(id)).lateClosedAt, 0)
+  await api(s, 'answerLate', reply(id, '', 'none'))
+  await api('owner', 'closeLate', close(id, 'none'))
+  assert.equal((await view(s)).mine[0].frozen, undefined)
+  assert.equal((await part(await matched(guest(), 30000))).parent, parent)
+})
+
+test('a corrected receipt blocks stale answers and closing without recording the payment', async () => {
+  const { id, parent, s } = await reported()
+  await api(s, 'answerLate', reply(id, '', 'none'))
+  const stale = close(id, 'none')
+  await api(s, 'answerLate', reply(id, 'none', 'paid'))
+  await api(s, 'answerLate', reply(id, 'none', 'none'), 409)
+  await api('owner', 'closeLate', stale, 409)
+  await api('owner', 'closeLate', close(id, 'paid'), 409)
+  await api('owner', 'closeLate', close(id, undefined, 'received'), 409)
+  assert.equal((await timeout(id)).lateClosedAt, 0)
+  assert.equal((await match(guest(), 30000)).status, 409)
+  const results = await Promise.all([1, 2].map(() => raw('owner', 'closeLate', close(id, 'paid', 'received'))))
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409])
+  assert.equal((await one('SELECT received FROM requests WHERE id=?', parent)).received, 30000)
+  assert.equal(await count('parts', 'parent=?', parent), 1)
+  assert.equal(await notices(id, 'received'), 1)
+})
+
+for (const full of [false, true]) {
+  test('late report blocks ' + (full ? 'reconciliation' : 'partial closure') + ' but preserves an existing transfer', async () => {
+    const { id, donor, s, parent } = await expired(50000, 20000)
+    await answer(donor, id, 'none')
+    const next = guest(), amount = full ? 50000 : 30000
+    const other = await matched(next, amount)
+    await accept(s, other)
+    await act(next, 'reveal', other)
+    await api(donor, 'reportLate', { id, confirm: true })
+    await act(next, 'send', other)
+    await act(s, 'receive', other)
+    const ref = await requestRef(parent)
+    const action = full ? 'reconcile' : 'closePartial'
+    const data = full ? { ...ref, checked: true, version: 0, amount } : ref
+    await api('owner', action, data, 409)
+    await api(s, 'answerLate', reply(id, '', 'none'))
+    await api('owner', 'closeLate', close(id, 'none'))
+    await api('owner', action, data)
+    assert.equal((await one('SELECT received FROM requests WHERE id=?', parent)).received, amount)
+  })
+}
+
+for (const known of [true, false]) test('legacy connection stays payable without another disclosure, opening known: ' + known, async () => {
+  const { id, s, donor } = await linked()
+  await db.prepare('UPDATE parts SET accountOpenedAt=? WHERE id=?').bind(known ? now - day : null, id).run()
+  now += day
+  await cron()
+  const gift = (await view(donor)).giving[0]
+  assert.equal(gift.legacyTransfer, true)
+  assert.equal(gift.accountOpenedAt, undefined)
+  assert.equal((await view(s)).mine[0].parts[0].legacyTransfer, undefined)
+  await act(donor, 'send', id)
+  await act(s, 'receive', id)
+  assert.equal((await part(id)).state, 'done')
+  assert.equal((await part(id)).transferExpiresAt, null)
+})
+
+test('older connections without a deadline keep working', async () => {
+  const { s, donor, id } = await linked()
+  await db.prepare('UPDATE parts SET accountOpenedAt=? WHERE id=?').bind(now - day, id).run()
+  now += day
+  await cron()
+  assert.equal((await part(id)).state, 'authorized')
+  const r = await act(donor, 'reveal', id)
+  assert.equal(r.account, account); assert.equal(r.transferExpiresAt, undefined)
+  await act(donor, 'send', id); await act(s, 'receive', id)
+  assert.equal((await part(id)).state, 'done')
+})
+
+test('accounts stay out of lists, statistics, notices and logs', async () => {
+  const { s, donor, id } = await linked()
+  const outsider = guest(), rev = (await part(id)).rev
+  await api(outsider, 'reveal', { id, rev }, 403)
+  await api(s, 'reveal', { id, rev }, 403)
+  await api('owner', 'reveal', { id, rev }, 401)
+  const opened = await raw(donor, 'reveal', { id, rev })
+  assert.match(opened.cache, /no-store/)
+  now += limit
+  await answer(outsider, id, 'none', 403)
+  await answer(outsider, id, 'paid', 403)
+  for (const who of [donor, s, outsider, 'owner']) {
+    const text = JSON.stringify(await view(who))
+    for (const secret of secrets) assert(!text.includes(secret), who + ' dashboard')
+    if (who !== 'owner') assert(!text.includes('openedAt') && !text.includes('accountOpenedAt'))
+  }
+  assert.equal((await view(outsider)).lapsed.length, 0)
+  const events = JSON.stringify((await db.prepare('SELECT * FROM match_events').all()).results)
+  const history = JSON.stringify((await db.prepare('SELECT * FROM transfer_timeouts').all()).results)
+  for (const secret of secrets) assert(!events.includes(secret) && !history.includes(secret))
+})
+
+;(async () => {
+  db = await mf.getD1Database('DB')
+  for (const f of fs.readdirSync(root + '/drizzle').filter(f => f.endsWith('.sql')).sort())
+    await db.batch(fs.readFileSync(root + '/drizzle/' + f, 'utf8').split('--> statement-breakpoint').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)))
+  await api('owner', 'save', { name: '모의 총회', date: '2026-12-28', place: '모의 장소', contact: '모의 문의처', cap: 100000, accepting: 1, funding: 1, stage: 'settle', rev: 0 })
+  const only = process.argv[2], failed = []
+  for (const [name, run] of cases) {
+    if (only && !name.includes(only)) continue
+    try { await run(); checks++; console.log('✓', name) }
+    catch (e) { failed.push(name); console.error('✗', name, '\n', e.stack.split('\n').slice(0, 5).join('\n')) }
+  }
+  const output = logs.join('')
+  for (const secret of secrets) assert(!output.includes(secret), 'server log contains private data')
+  assert.equal(external, 0)
+  console.log(checks + ' transfer deadline checks passed')
+  if (failed.length) process.exitCode = 1
+})().catch(e => { console.error(e); process.exitCode = 1 }).finally(() => mf.dispose())

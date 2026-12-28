@@ -276,7 +276,10 @@ async function exercise(mode) {
     const reveal = { action: 'reveal', ...ref(authorized) }
     await blocked(student, reveal)
     await blocked(admin, reveal)
-    assert.deepEqual(await practice(donor, reveal), payment)
+    const { status, accountViewedAt, transferExpiresAt, serverNow, remainingSeconds, canReportTransfer, ...opened } = await practice(donor, reveal)
+    assert.deepEqual(opened, payment)
+    assert.deepEqual([status, transferExpiresAt - accountViewedAt, canReportTransfer], ['authorized', 600000, true])
+    assert(serverNow >= accountViewedAt && remainingSeconds > 590 && remainingSeconds <= 600)
     assert.equal((await practice(admin)).stats.total, 0)
     await blocked(student, { action: 'send', ...ref(authorized) })
     await practice(donor, { action: 'send', ...ref(authorized) })

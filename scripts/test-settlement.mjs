@@ -17,7 +17,7 @@ function source(name) {
   return urls.get(name)
 }
 const {ledger, totals, filterLedger, defaultFilter, koreaStamp} = await import(source('ledger'))
-const {missingDetails,intakeChanges,inReview,archiveTasks,proofSize}=await import(source('operations'))
+const {missingDetails,intakeChanges,inReview,archiveTasks,proofSize,matchStatus}=await import(source('operations'))
 const {empty,defaults}=await import(source('data'))
 const {settlementWorkbook} = await import(source('settlement-export'))
 const {canReleaseUnopened,canCloseUnconfirmed}=await import(source('unresponsive'))
@@ -398,4 +398,21 @@ test('분할 신청에서 송금 알림, 수령 완료, 후원 대기를 중복 
  assert.deepEqual(amounts({...claim,parts:[parts[0],{state:'authorized',amount:2000},{state:'offered',amount:3000}]}),
   {received:3000,authorized:2000,offered:3000,waiting:4300})
  assert.deepEqual(amounts({state:'done',amount:12300,received:0}),{received:12300})
+})
+
+test('every won stays in one place while a share is under review',()=>{
+ const part=(state,amount)=>({id:state,state,amount,created:1,changed:1,rev:1})
+ const r={id:'C',state:'ready',amount:50000,received:20000,created:1,changed:1,rev:1,parts:[part('done',20000),part('sent',15000),part('overdue',15000)]}
+ const entry=ledger(r)
+ assert.deepEqual([entry.received,entry.active,entry.waiting,entry.mismatch],[20000,30000,0,false])
+ assert.equal(claimAmounts(r).reduce((n,l)=>n+l.amount,0),50000)
+ const open=ledger({...r,parts:r.parts.slice(0,2)})
+ assert.equal(open.waiting,15000)
+ const frozen=ledger({...r,frozen:true,parts:r.parts.slice(0,2)})
+ assert.deepEqual([frozen.waiting,frozen.blocked,frozen.mismatch],[0,15000,false])
+ assert.equal(donationPolicy([part('overdue',1)]).blocked,'overdue')
+ // A running ten-minute deadline is not also reported as a 30-minute delay.
+ const old={...part('authorized',1),changed:0}
+ assert.equal(matchStatus(old,36e5).late,true)
+ assert.equal(matchStatus({...old,transferExpiresAt:37e5},36e5).late,false)
 })

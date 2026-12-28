@@ -1,5 +1,6 @@
 'use client'
 
+import {transferMinutes} from './transfer-policy'
 import {useState, type FormEvent} from 'react'
 import {CheckCircle2, CircleAlert} from 'lucide-react'
 import {Field, type Run} from './Ride'
@@ -78,7 +79,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     </Field>
     <Field label="후원 연결 후 학생 동의 기한 (분)">
      <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
-     <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용하며 학생이 동의하기 전까지만 자동 해제됩니다.</span>
+     <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용합니다. 학생이 동의하기 전까지의 시간이며, 계좌 확인 후 송금 제한시간 {transferMinutes}분과는 별개입니다.</span>
     </Field>
    </div>
    <div className="op-contact">

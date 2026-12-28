@@ -46,6 +46,7 @@ export function Entry({row,run,review,log}:{row:LedgerRow;run:Run;review:Props['
         </div>)}
       </div>}
       {row.mismatch?<p className="error">연결별 금액과 신청 기록이 일치하지 않아 대조할 수 없습니다. 신청 내역을 확인하세요.</p>
+        :r.frozen?<p className="small">종료된 연결의 송금 신고를 먼저 확인해 주세요. 확인이 끝나면 수령액을 대조할 수 있어요.</p>
         :eligible?<div className="row">
           <span className="small">학생 수령액 <b>{won(received)}</b></span>
           <button type="button" className={'btn '+(checked?'soft':'main')} onClick={reconcile}>

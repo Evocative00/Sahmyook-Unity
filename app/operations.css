@@ -8,7 +8,7 @@
 }
 .ops-filters {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 9px;
 }
 .ops-filters button {
@@ -87,6 +87,7 @@
 @media (max-width: 660px) {
   .ops-filters {grid-template-columns: repeat(2,minmax(0,1fr))}
   .ops-filters button {padding: 11px}
+  .ops-filters button:last-child:nth-child(odd) {grid-column: 1/-1}
   .ops-time {align-items: flex-start; flex-direction: column}
   .ops-time p {flex-basis: auto}
   .ops-time strong {order: -1}

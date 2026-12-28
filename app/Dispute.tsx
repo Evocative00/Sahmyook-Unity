@@ -31,7 +31,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
   const [error,setError]=useState('')
   const [note,setNote]=useState('')
   const title=useId(),hint=useId(),warning=useId()
-  if(r.state!=='authorized'&&r.state!=='sent')return null
+  if(!['authorized','overdue','sent'].includes(r.state))return null
   if(!open)return <button type="button" className="link dr-trigger" onClick={()=>setOpen(true)}>
     <MessageCircleWarning size={18} aria-hidden="true"/>송금·수령 문제 신고
   </button>
