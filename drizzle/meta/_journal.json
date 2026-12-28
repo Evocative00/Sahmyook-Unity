@@ -211,6 +211,13 @@
       "when": 1798430706958,
       "tag": "0029_student_payout_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798483320896,
+      "tag": "0030_receipt_limit_waiver",
+      "breakpoints": true
     }
   ]
 }

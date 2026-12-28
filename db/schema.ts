@@ -163,7 +163,7 @@ export const disputes=sqliteTable('disputes',{
  opened:integer().notNull(),reviewed:integer().notNull().default(0),closed:integer().notNull().default(0),
  studentAnswer:text().notNull().default(''),donorAnswer:text().notNull().default(''),
  studentAt:integer().notNull().default(0),donorAt:integer().notNull().default(0),
- resolution:text().notNull().default('')
+ resolution:text().notNull().default(''),pendingLimitWaivedAt:integer()
 },t=>[
  uniqueIndex('one_live_dispute').on(t.ref).where(sql`state IN ('open','review')`),
  index('student_disputes').on(t.student,t.opened),index('donor_disputes').on(t.donor,t.opened)

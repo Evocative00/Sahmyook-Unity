@@ -24,7 +24,6 @@ import {KtxCheckin} from './KtxCheckin'
 import type {ApplicationGuard} from './ApplicationLeave'
 import {Guide} from './Guide'
 import {DonateForm,donationStatus} from './DonateForm'
-import {pendingReceiptLimit} from './donation-policy'
 import {usePaymentGuard} from './use-payment-guard'
 import {ClaimAmounts} from './ClaimAmounts'
 import {byStudentAction} from './claim-amounts'
@@ -85,7 +84,7 @@ function additionalClaim(d:Dashboard,access:ReturnType<typeof eligibility>){
 function Home({data,offset}:{data:Dashboard;offset:number}){
  const c=data.config,t=data.stats,stage=c.stage as Phase
  const access=eligibility(data),extra=additionalClaim(data,access)
- const {pending,blocked,reason}=donationStatus(data)
+ const {pending,pendingLabel,blocked,reason}=donationStatus(data)
  const activeTrips=data.taxi.slots.filter(s=>s.state==='open'&&(s.opensAt||0)<=data.serverNow&&(s.closesAt||s.departure)>data.serverNow).length
  const [headline,ending]=({pre:['오는 길부터','집에 닿을 때까지'],event:['총회에 오는 길','교통비를 나눠요'],return:['같은 방향이라면','함께 돌아가요'],settle:['학생들의 귀갓길에','힘을 보태 주세요'],closed:['함께해 주셔서','감사합니다']} as const)[stage]
  const first=data.restriction?['#me','교통비 신청 제한 안내','사유를 확인하고 이의를 신청할 수 있어요'] as const
@@ -95,7 +94,7 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
   :access.complete||stage==='closed'||stage==='settle'?['#me','내 참여 내역','신청과 후원 상태를 확인해요'] as const
   :stage==='pre'&&!c.accepting&&data.mail.open&&data.enrollment.state!=='approved'?['#verify','학생 사전 인증','학교 메일과 수윙스가 필요해요'] as const
   :['#apply','교통비 신청하기','낸 교통비와 영수증을 등록해요'] as const
- const second=pending&&!reason?['#give','다른 학생 후원하기','수령 확인 대기 '+pending+'건 · 최대 '+pendingReceiptLimit+'건'] as const
+ const second=pending&&!reason?['#give','다른 학생 후원하기',pendingLabel] as const
   :stage==='closed'||(blocked||pending)&&first[0]==='#me'?['#guide','이용 안내','지원 기준과 문의처를 확인해요'] as const
   :blocked||pending?['#me','내 후원 확인',blocked==='hold'?'처리 중인 신고를 확인해요':blocked==='limit'?'수령 확인을 기다리고 있어요':'진행 중인 내역을 확인해요'] as const
   :['#give','교통비 후원하기','한도를 정하면 한 건과 연결돼요'] as const
@@ -290,11 +289,11 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
  const awaitingRecord=missing&&focus.kind==='submitted'&&!endedNotice
  const access=eligibility(d),extra=additionalClaim(d,access)
  const ended=awaitingRecord?<Note>새 내역을 불러오지 못했어요. 다시 신청하기 전에 새로고침해 주세요.</Note>:missing&&<Note>{showCode(focus.ref)} · {won(endedNotice?endedNotice.amount:focus.amount)} 연결은 종료됐어요. {focus.role==='donor'?'이 건으로는 송금하지 마세요.':'교통비 신청에서 현재 잔액을 확인하세요.'}</Note>
- const {pending,blocked,reason}=donationStatus(d)
+ const {pending,pendingLabel,blocked,reason}=donationStatus(d)
  const pastGiftsOnly=!d.giving.length&&!lapsed&&d.inbox.some(n=>n.role==='donor')
  const giving=<section className="stack" id="my-giving" tabIndex={-1}>
   <div className="row"><h2>{signed?'내가 보낸 후원':'내 후원'}</h2>
-   {pending>0&&<span className="tag" role="status">수령 확인 대기 {pending}건 · 최대 {pendingReceiptLimit}건</span>}
+   {pending>0&&<span className="tag" role="status">{pendingLabel}</span>}
   </div>
   {!awaitingRecord&&!reason&&<a className="btn main" href="#give"><Heart aria-hidden="true"/>{pending?'다른 학생 후원하기':'다시 후원하기'}</a>}
   {reason&&(pending>0||blocked==='hold')&&<Note>{reason}</Note>}

@@ -128,6 +128,10 @@ function claimCheckin(items:ReturnType<typeof parseScan>){
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
 const availability="SELECT r.id,r.created,r.student,r.payout,r.heldAccount,r.payoutUntil,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')+" AND "+unrestricted('r.student')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
+// A member's waiver is attached to a closed delay report. Only the server
+// resolves it, and the allocation query and D1 trigger both check it at write time.
+const receiptWaiver=`EXISTS(SELECT 1 FROM disputes w WHERE w.donor=? AND w.donor LIKE 'student:%'
+ AND w.role='donor' AND w.state='restored' AND w.closed>0 AND w.pendingLimitWaivedAt>=w.closed)`
 async function imageResponse(path:string){
  const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
  return new Response(img.body,{headers:{...headers,'Content-Type':path.endsWith('.png')?'image/png':'image/jpeg','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}})
@@ -193,6 +197,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  let inquiryId:string|undefined
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
+ let pendingReceiptExempt:true|undefined
  let disputes:Record<string,unknown>[]|undefined,matchVersion=0,lapsed:TransferTimeout[]|undefined
  let disputeHistory:ReturnType<typeof buildDisputeHistory>|undefined
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
@@ -226,7 +231,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
     WHERE e.kind='receiptInquiry' AND e.student=? AND e.donor IS NULL AND e.studentRead=0
       AND p.donor<>e.student AND e.at>=p.changed
     ORDER BY e.at DESC LIMIT 1`,user))
+  const checkWaiver=personal&&user?.startsWith('student:')
+  if(checkWaiver)queries.push(sql('SELECT '+receiptWaiver+' AS exempt',user))
   const snapshot=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(checkWaiver&&snapshot.pop()!.results[0]?.exempt)pendingReceiptExempt=true
   if(personal){
    const id=snapshot.pop()!.results[0]?.id
    if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))inquiryId=id
@@ -415,7 +423,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  }
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,restrictions,restriction,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
+ return json({config:displayConfig,restrictions,restriction,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,pendingReceiptExempt,lapsed})
  }catch(e){return error(e)}
 }
 
@@ -749,6 +757,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    '학생 확인 후 후원 안내를 확인해 주세요.')
   if(instantOnly)check(b.directConsent===true&&version!==null,'송금 안내를 확인하고 후원 화면을 새로고침해 주세요.')
   const ceiling=version===null||practice?1:pendingReceiptLimit
+  const checkWaiver=!practice&&version!==null&&req.headers.has('x-ride-session')&&user!.startsWith('student:')
   const modeFilter=instantOnly||practice?'':` AND NOT ${renewalRequired} AND ${confirmOnly?'':'NOT '}${confirmationEligible}`
   const candidate=`WITH prior AS (
      SELECT p.state,p.parent,r.student FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=?
@@ -759,13 +768,13 @@ export async function performAction(req:Request,practice?:PracticeRole){
       AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?)
       AND (? IS NULL OR ?=(SELECT COUNT(*) FROM match_events WHERE donor=? AND kind='matched'))
       AND NOT EXISTS(SELECT 1 FROM prior WHERE state IN ('offered','authorized','overdue','hold'))
-      AND (SELECT COUNT(*) FROM prior WHERE state='sent')<?
+      AND ((SELECT COUNT(*) FROM prior WHERE state='sent')<?${checkWaiver?' OR '+receiptWaiver:''})
       AND NOT EXISTS(SELECT 1 FROM prior WHERE student=candidate.student AND state IN ('sent','unconfirmed'))
       AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done')
         AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.donor=? AND t.parent=candidate.id))
       ${instantOnly?'AND payout IS NOT NULL AND heldAccount IS NULL AND payoutUntil>'+serverTime:''}
     ORDER BY created,id LIMIT 1`
-  const args=[user,user,user,max,+split,cfg.rev,version,version,user,ceiling,practice?1:0,user]
+  const args=[user,user,user,max,+split,cfg.rev,version,version,user,ceiling,...(checkWaiver?[user]:[]),practice?1:0,user]
   if(instantOnly)args.push(created)
   const row=await assignOffer({candidate,args,partId,user:user!,max,sender,cheer:cheer||null,created,expiresAt,
    instantOnly,direct:!practice&&b.directConsent===true,guestNetwork:user!.startsWith('guest:')?req.headers.get('cf-connecting-ip'):null})
@@ -773,7 +782,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(row!=='retry','동시에 여러 후원이 연결됐어요. 내역을 확인한 뒤 다시 시도해 주세요.',409)
   if(!row){
    const {results}=await sql("SELECT state FROM parts WHERE donor=? UNION ALL SELECT state FROM requests WHERE donor=?",user,user).all<Pick<RecordView,'state'>>()
-   const {blocked,pending}=donationPolicy(results)
+   const exempt=checkWaiver&&!!await sql('SELECT '+receiptWaiver+' AS exempt',user).first('exempt')
+   const {blocked,pending}=donationPolicy(results,exempt)
    if(blocked==='hold')throw new Alert('신고 확인 중에는 새 후원을 연결할 수 없습니다. 내역에서 답변을 확인해 주세요.',409)
    if(blocked==='overdue')throw new Alert('송금 제한시간이 끝난 후원이 있습니다. 내역에서 송금 여부를 먼저 알려 주세요.',409)
    if(blocked==='active')throw new Alert('학생 동의나 송금을 기다리는 후원이 있습니다. 내역을 먼저 확인해 주세요.',409)
