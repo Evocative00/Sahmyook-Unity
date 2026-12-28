@@ -465,6 +465,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
     headers['x-ride-enrollment']=enrollmentFormat
     headers['x-ride-photo-invite']='1'
     headers['x-ride-inquiry']='1'
+    headers['x-ride-donor-notice']='1'
    }
    if(!consolePage)headers['x-ride-receipt-notices']='1'
    if(scope&&!consolePage)headers['x-ride-summary']=scope==='access'?'access':'public'
@@ -690,7 +691,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
- {!consolePage&&!loading&&d.mail.verified&&d.mail.school&&d.receiptInquiry&&
+ {!consolePage&&!loading&&d.mail.verified&&d.receiptInquiry&&(d.mail.school||d.receiptInquiry.kind==='donorDelay')&&
   <ReceiptInquiry key={d.receiptInquiry.id} inquiry={d.receiptInquiry} contact={d.config.contact} busy={busy} run={run}/>}
  {reminder&&<aside className="payout payout-invite" aria-label="후원금 수령 확인 안내">
    <strong>{reminder.kind==='receiptFinal'?'마지막 수령 확인 안내':'후원금 입금을 확인해 주세요'}</strong>
