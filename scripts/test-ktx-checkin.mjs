@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {gestureExample} from '../app/ktx-gesture.ts'
 import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 import {liveCameraFrame,missionFrame} from '../app/ktx-camera.ts'
@@ -57,6 +59,23 @@ test('기존에 발급한 미션 번호에도 같은 손동작을 안내한다',
  const poses=[/엄지.*따봉/,/브이/,/세 개/,/주먹/,/손바닥/]
  assert.equal(ktxGestures.length,poses.length)
  poses.forEach((pose,i)=>assert.match(ktxGestures[i],pose))
+})
+test('학생 미션의 손동작 예시와 운영진 검토 항목은 같은 저장 번호를 사용한다',()=>{
+ const expected=[['thumb','따봉'],['v','브이(V)'],['three','손가락 세 개'],['fist','주먹'],['palm','손바닥']]
+ assert.equal(ktxGestures.length,expected.length)
+ const drawings=new Set()
+ expected.forEach(([name,pose],index)=>{
+  const example=gestureExample(index)
+  assert.equal(example.label,ktxGestures[index])
+  assert.equal(example.pose,pose)
+  assert.equal(example.src,'/checkin-'+name+'.svg')
+  const svg=readFileSync(new URL('../public'+example.src,import.meta.url),'utf8')
+  assert.match(svg,/<svg\b/)
+  drawings.add(svg)
+ })
+ assert.equal(drawings.size,expected.length)
+ assert.equal(gestureExample(-1),null)
+ assert.equal(gestureExample(5),null)
 })
 test('촬영 중인 카메라의 재생 가능한 화면만 사용하고 중단·일시 정지·다른 영상은 거부한다',()=>{
  const track={readyState:'live',muted:false,enabled:true}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320"><defs><linearGradient id="sy-wall" x1="0" x2=".1" y1="0" y2="1"><stop stop-color="#414f73"/><stop offset="1" stop-color="#9eafce"/></linearGradient>
+  <linearGradient id="sy-drape"><stop stop-color="#132d61"/><stop offset=".55" stop-color="#2b528f"/><stop offset="1" stop-color="#183a71"/></linearGradient>
+  <pattern id="sy-curtains" width="22" height="280" patternUnits="userSpaceOnUse"><path fill="url(#sy-drape)" d="M0 0h22v280H0z"/></pattern>
+  </defs>
+   <path fill="url(#sy-wall)" d="M0 0h480v320H0z"/>
+   <path fill="#242e49" d="M0 0h480v51H0z"/>
+   <path fill="url(#sy-curtains)" d="M0 42h480v211H0z"/>
+   <rect x="63" y="85" width="350" height="137" fill="#c1d7fb" rx="3"/>
+   <path fill="#eaf4ff" d="M63 85h350v137H63z"/>
+   <path d="M63 161q54 0 120 44t203-14l27-7v38H63Z" fill="#afcdfa"/>
+   <path d="M63 178q63 49 165 22t185 13v9H63Z" fill="#4384e6"/>
+   <g fill="#132f63" text-anchor="middle" font-family="Malgun Gothic, sans-serif" font-size="29" letter-spacing="-1" font-weight="800">
+    <text x="237" y="125" font-size="15" letter-spacing="2.2">삼육대학교</text>
+    <text x="237" y="164">학생총회</text>
+   </g>
+   <g fill="#f9e0af"><ellipse cx="94" cy="42" rx="14" ry="4"/><ellipse cx="240" cy="42" rx="14" ry="4"/><ellipse cx="386" cy="42" rx="14" ry="4"/></g>
+   <path fill="#f6efcd" opacity=".15" d="M80 44h28l44 170H11ZM225 44h30l58 170H164Zm147 0h28l72 170H323Z"/>
+   <path fill="#9b654b" d="M0 251h480v69H0z"/><path fill="#d9ad80" d="M0 249h480v19H0z"/>
+   <path fill="#593426" d="M0 270h480v7H0z"/>
+   <path fill="#573930" d="M100 206h62v46h-62z"/><path fill="#996053" d="M94 197h75v11H94z"/>
+   <circle cx="131" cy="220" r="8" fill="#f7e8c8"/><path stroke="#18335d" fill="none" stroke-width="3" d="M115 197q0-15 9-16"/>
+   <path fill="#192842" d="M-5 320v-17q3-14 20-14h44q19 0 19 16v15m8 0v-17q3-14 20-14h44q19 0 19 16v15m8 0v-17q3-14 20-14h44q19 0 19 16v15m8 0v-17q3-14 20-14h44q19 0 19 16v15m8 0v-17q3-14 20-14h44q19 0 19 16v15"/>
+  </svg>

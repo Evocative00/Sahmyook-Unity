@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 192" width="156" height="192">
+  <title>손가락 세 개 펴기</title>
+  <defs>
+    <linearGradient id="sy-skin" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#ffebba"/><stop offset=".54" stop-color="#ffcf92"/><stop offset="1" stop-color="#f7a261"/></linearGradient>
+    <linearGradient id="sy-sleeve" x1="0" y1="0" x2="1" y2=".5"><stop stop-color="#539cff"/><stop offset=".75" stop-color="#266df0"/><stop offset="1" stop-color="#164eca"/></linearGradient>
+    <path id="hand" d="M58 161q1-11-9-20c-15-12-22-33-15-50q2-4 6-7L12 38C2 22 22 10 33 26L62 72 58 19C57 2 80 1 81 18L86 70 104 26C111 10 132 18 126 35L109 79C123 75 137 86 135 103l-4 18q-3 12-13 21-9 8-8 19Z"/>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <use href="#hand" fill="#fff" stroke="#fff" stroke-width="12"/>
+    <use href="#hand" fill="url(#sy-skin)" stroke="#bd652f" stroke-width="2.3"/>
+    <path d="M45 80 17 35q-2-5 2-8M68 68 64 19q0-5 4-6M93 70l17-42q2-5 6-5" fill="none" stroke="#fff1cd" stroke-width="5"/>
+    <path d="M74 107q11-3 20-18l20 29-8 5q-10-5-10-14-3 3-11 6" fill="#e58b47" opacity=".68"/>
+    <path d="M132 92q-5-11-15-11-8 0-13 9l-8 13q-5 11 5 16 9 5 16-4l7-10" fill="url(#sy-skin)" stroke="#be672e" stroke-width="2.5"/>
+    <path d="M33 97q2-13 18-14l39 2q15 0 14 11c0 12-13 14-35 12q15 8 15 25" fill="url(#sy-skin)" stroke="#b55d2a" stroke-width="2.8"/>
+    <path d="M40 97q3-9 14-8l36 2" fill="none" stroke="#ffedc4" stroke-width="4"/>
+    <path d="M54 162q-4-8 7-8h50q9 0 9 9l4 36H46Z" stroke="#fff" stroke-width="11" fill="#fff"/>
+    <path d="M52 164q-1-10 7-10h54q8 0 7 10l4 35H46Z" fill="url(#sy-sleeve)" stroke="#144cb2" stroke-width="2.4"/>
+    <path d="M52 170h67m-56-11v7m10-7v7m10-7v7m10-7v7m10-7v7m10-7v7" stroke="#174ab4" stroke-width="2" opacity=".7"/>
+  </g>
+</svg>

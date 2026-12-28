@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 192" width="156" height="192">
+  <title>주먹 쥐기</title>
+  <defs>
+    <linearGradient id="sy-skin" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#ffebba"/><stop offset=".54" stop-color="#ffcf92"/><stop offset="1" stop-color="#f7a261"/></linearGradient>
+    <linearGradient id="sy-sleeve" x1="0" y1="0" x2="1" y2=".5"><stop stop-color="#539cff"/><stop offset=".75" stop-color="#266df0"/><stop offset="1" stop-color="#164eca"/></linearGradient>
+    <path id="hand" d="M58 161q1-11-9-19c-16-13-24-33-23-50q0-7 4-12l2-22c2-17 20-20 26-8 5-15 24-15 28 0 8-11 24-6 25 8 11-7 24 0 24 13v31q0 22-14 36-11 10-11 23Z"/>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <use href="#hand" fill="#fff" stroke="#fff" stroke-width="12"/>
+    <use href="#hand" fill="url(#sy-skin)" stroke="#bd652f" stroke-width="2.3"/>
+    <path d="M31 88Q35 106 52 99q16 16 31 4c7 8 18 9 27 2q15 7 22-7l-5-23-88-3Z" fill="#df8440" opacity=".64"/>
+    <path d="M31 79l1-21c2-17 20-20 26-8l-1 32" stroke="#b55d2a" stroke-width="2.5" fill="url(#sy-skin)"/>
+    <path d="M58 50c5-15 24-15 28 0v38q-1 14-15 14T57 87Z" stroke="#b55d2a" stroke-width="2.5" fill="url(#sy-skin)"/>
+    <path d="M86 50c8-11 24-6 25 8l1 33q-1 13-13 13t-13-14Z" stroke="#b55d2a" stroke-width="2.5" fill="url(#sy-skin)"/>
+    <path d="M111 58c11-7 24 0 24 13v16q0 14-12 14-10 0-11-10Z" stroke="#b55d2a" stroke-width="2.5" fill="url(#sy-skin)"/>
+    <path d="M39 68l1-10q0-5 5-6M65 68l1-14q0-5 5-7M93 71V58q0-5 4-6m21 25v-9q0-4 3-5" fill="none" stroke="#fff1cd" stroke-width="4.5"/>
+    <path d="M27 90q3-15 21-16l30-1q13 0 12 12c-1 11-15 15-31 15 15 6 26 17 29 31" fill="url(#sy-skin)" stroke="#b55d2a" stroke-width="2.8"/>
+    <path d="M33 91q3-11 16-11l26-1" fill="none" stroke="#ffedc4" stroke-width="4"/>
+    <path d="M54 162q-4-8 7-8h50q9 0 9 9l4 36H46Z" stroke="#fff" stroke-width="11" fill="#fff"/>
+    <path d="M52 164q-1-10 7-10h54q8 0 7 10l4 35H46Z" fill="url(#sy-sleeve)" stroke="#144cb2" stroke-width="2.4"/>
+    <path d="M52 170h67m-56-11v7m10-7v7m10-7v7m10-7v7m10-7v7m10-7v7" stroke="#174ab4" stroke-width="2" opacity=".7"/>
+  </g>
+</svg>
