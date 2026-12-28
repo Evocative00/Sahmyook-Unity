@@ -46,7 +46,11 @@ function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asse
 const sameProof="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.scan IS NOT NULL AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.digest') IN (?,?)"
 // Keep this in sync with guard_claim_budget and eligibility(). A partial close is
 // final. Unconfirmed funds can still be corrected, so reserve the full amount.
-const usedSql="SELECT COALESCE(SUM(CASE WHEN state='partial' THEN received ELSE amount END),0) used FROM requests WHERE student=? AND state NOT IN ('rejected','cancelled')"
+// Include group bills and even claims with zero received so a parking claim
+// is mutually exclusive with all non-void claims, independently of the cap.
+const usedSql=`SELECT COALESCE(SUM(CASE WHEN state='partial' THEN received ELSE amount END),0) used,
+ COUNT(*) claimCount, COUNT(CASE WHEN json_extract(scan,'$[0].receipt.kind')='parking' THEN 1 END) parkingCount
+ FROM requests WHERE student=? AND state NOT IN ('rejected','cancelled')`
 const duplicate="이미 접수된 영수증입니다. 내 신청을 먼저 확인하세요. 잘못 차단됐다면 운영 문의처로 알려 주세요."
 const stale="다른 작업으로 상태가 바뀌었습니다. 새로고침 후 확인해 주세요.";
 function str(v:unknown,max=100,required=true) {
@@ -106,9 +110,10 @@ async function cleanup(r:Entry){
 // checkinEvent existed only KTX and coach receipts needed a mission.
 function claimCheckin(items:ReturnType<typeof parseScan>){
  const coach=items.some(m=>m.receipt?.kind==='coach')
+ const parking=items.some(m=>m.receipt?.kind==='parking')
  const marked=items.some(m=>m.checkinEvent!==undefined)
- if(!marked&&!coach&&!items.some(m=>m.receipt?.kind==='ktx'))return
- const valid=!marked||items.every(m=>m.receipt&&
+ if(!marked&&!coach&&!parking&&!items.some(m=>m.receipt?.kind==='ktx'))return
+ const valid=(!marked&&!parking)||items.every(m=>m.receipt&&
   (m.receipt.kind==='kakao'?m.checkinEvent===undefined:m.checkinEvent===ktxEvent))
  return {coach,valid}
 }
@@ -237,8 +242,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const state=r.state==='unconfirmed'&&children.some(p=>p.state==='hold')?'ready':r.state
    const history=operator||r.student===user?past.get(r.id):undefined
    const info:RecordView={...review(r),timeouts:history,frozen:history?.some(t=>t.lateAt&&!t.lateClosedAt)||undefined,state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
+   const marks=!practice&&(operator||r.student===user)?parseScan(r.scan):[]
+   if(marks.some(m=>m.receipt?.kind==='parking'))info.parking=true
    if(!practice&&r.state==='pending'&&(operator||r.student===user)){
-    const marks=parseScan(r.scan),mission=claimCheckin(marks)
+    const mission=claimCheckin(marks)
     if(operator){
      const receipts=marks.map(m=>m.receipt)
      if(receipts.length&&receipts.every(item=>item!==undefined))info.receipts=receipts
@@ -508,7 +515,12 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(!(inbound&&outbound)&&b.photos?.length===1,'확정된 동행의 한 방향에 해당하는 택시 영수증 한 장만 첨부하세요.')
    check(await sql('SELECT 1 WHERE '+billGate,...billArgs).first(),'조원 모두 재학 인증을 마친 뒤 해당 방향의 출발을 확정한 대표자만 정산할 수 있습니다.',403)
   }
-  // The unique indexes are the final authority on overlapping submissions.
+  const usage=()=>sql(usedSql,user).first<{used:number;claimCount:number;parkingCount:number}>()
+  const previous=await usage()
+  const exclusive='교내 주차비는 한 번만 신청할 수 있고 개인 교통비나 조별 택시비와 함께 신청할 수 없어요.'
+  check(previous&&!previous.parkingCount,exclusive,409)
+  const used=previous.used
+  // The unique indexes are the final authority on overlapping directions.
   // A joint round trip occupies both directions. The guided practice has one bill.
   const conflict=()=>settlement?
    sql("SELECT 1 FROM requests WHERE settlement=? AND state NOT IN ('rejected','cancelled')",settlement).first():
@@ -517,14 +529,17 @@ export async function performAction(req:Request,practice?:PracticeRole){
      user,practice?1:0,inbound,outbound).first()
   const alreadyClaimed=settlement?'이미 접수한 조별 택시비입니다. 내역을 확인해 주세요.':
    '이미 신청한 방향이 포함돼 있어요. 내역에서 확인하고 아직 신청하지 않은 방향만 제출해 주세요.'
+  if(!practice&&Array.isArray(b.receipts)&&b.receipts[0]?.kind==='parking')check(!previous.claimCount,exclusive,409)
   check(!await conflict(),alreadyClaimed,409)
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
   const claim=practice?{items:[]}:checkClaimReceipts(b.receipts,{photoCount:b.photos.length,group:!!settlement,eventDate:cfg.date,inbound,outbound})
   if('error' in claim)throw new Alert(claim.error)
   const needsCheckin=!practice&&requiresCheckin(cfg.date,claim.items.map(item=>item.receipt))
   if(needsCheckin)check(cfg.ktxMode===ktxPhotoMode,'현장 인증이 닫혀 있어 카카오 T 택시비만 신청할 수 있어요.',409)
+  const parking=claim.items[0]?.receipt.kind==='parking'
+  const photoSubmitted="EXISTS(SELECT 1 FROM ktx_missions WHERE student=? AND event=? AND state IN ('pending','approved') AND submitted IS NOT NULL)"
+  if(parking)check(await sql('SELECT 1 WHERE '+photoSubmitted,user,ktxEvent).first(),'교내 주차비는 총회 현장 사진을 먼저 제출해 주세요. 사진 검토 중에도 신청할 수 있어요.',409)
   const expected=b.expectedUsed===undefined?null:integer(b.expectedUsed)
-  const used=Number(await sql(usedSql,user).first<number>('used'))
   const changedLimit='다른 신청으로 남은 지원 한도가 바뀌었어요. 최신 금액을 확인하고 다시 제출해 주세요.'
   check(expected===null||expected===used,changedLimit,409)
   check(cfg.cap>used,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
@@ -554,22 +569,27 @@ export async function performAction(req:Request,practice?:PracticeRole){
     await upload.add(buf)
    }
    const gate=eligibleStudent('?')+(settlement?' AND '+billGate:'')+
-    (needsCheckin?' AND settings.date=? AND settings.ktxMode=?':'')
+    (needsCheckin?' AND settings.date=? AND settings.ktxMode=?':'')+
+    (parking?' AND '+photoSubmitted:'')
    const args=[user,...billArgs]
    if(needsCheckin)args.push(ktxEvent,ktxPhotoMode)
+   if(parking)args.push(user,ktxEvent)
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
    // spend the same budget. New clients must reconfirm an updated preview.
    const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan,email,payout,payoutUntil,heldAccount)
     SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,?,?,?,?,? FROM settings CROSS JOIN (${usedSql})
     WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
+      AND ${parking?'claimCount':'parkingCount'}=0
       AND ${gate} AND NOT EXISTS(${sameProof})${ride?' AND NOT EXISTS('+sameRide+')':''}`,
     id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,grant?.payout??null,grant?.payoutUntil??null,null,
     user,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
    if(!res.meta.changes){
     if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
+    const latest=await usage()
+    if(parking?latest?.claimCount:latest?.parkingCount)throw new Alert(exclusive,409)
     if(await conflict())throw new Alert(alreadyClaimed,409)
-    throw new Alert(Number(await sql(usedSql,user).first('used'))!==used?changedLimit:stale,409)
+    throw new Alert(latest?.used!==used?changedLimit:stale,409)
    }
   }catch(e){await upload.cancel();throw e}
   if(!practice)await notify(a)
@@ -710,8 +730,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
      }
      if(!practice&&marks.some(m=>m.receipt?.kind==='coach'||m.receipt?.kind==='transit'))
       check(b.busConfirmed===true&&b.generalConfirmed===true&&b.riskConfirmed===true,'판독 결과와 대중교통 증빙 원본을 대조해 주세요.',409)
+     if(marks.some(m=>m.receipt?.kind==='parking'))
+      check(b.parkingConfirmed===true,'교내 주차비 결제처, 행사일, 실결제액과 중복 여부를 확인해 주세요.',409)
      if(!practice&&cfg.date===ktxEvent&&marks.some(m=>m.receipt?.kind==='other'))
-      check(b.generalConfirmed===true,'기타 증빙에 KTX·시외·고속버스 또는 택시가 포함되지 않았는지 확인해 주세요.',409)
+      check(b.generalConfirmed===true,'기타 증빙에 KTX·시외·고속버스·택시·주차비가 포함되지 않았는지 확인해 주세요.',409)
      const {warnings,overlapsTaxi}=await approvalRisk(id)
      overlap=Number(overlapsTaxi)
      // A previous admin tab can confirm other warnings without having seen

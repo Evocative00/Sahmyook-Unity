@@ -3,7 +3,7 @@ import {newKtxDraft,type ReceiptPic} from './receipt-files.ts'
 import type {Direction} from './kakao-rules.ts'
 
 export type Leg=GuidedFare&{photo?:ReceiptPic;departure?:{date:string;time:string}}
-export const legNames={ktx:'KTX',kakao:'카카오 T 택시',other:'기타 철도 등',transit:'시내버스·지하철',coach:'시외·고속버스'}
+export const legNames={ktx:'KTX',kakao:'카카오 T 택시',other:'기타 철도 등',transit:'시내버스·지하철',coach:'시외·고속버스',parking:'교내 주차비'}
 export const directionNames={inbound:'오는 길',outbound:'귀갓길'}
 
 // Keep each photo next to its fare. Only derive the two API totals at the boundary.
@@ -14,6 +14,10 @@ export function guidedTotals(legs:Leg[],limit:number){
  for(const {direction,photo,fare,mode,returnFare,departure} of legs){
   if(!direction){problem='이동 방향을 선택해 주세요.';continue}
   if(!photo){problem='영수증을 첨부해 주세요.';continue}
+  if(mode==='parking'&&(legs.length!==1||direction!=='outbound'||returnFare!==undefined)){
+   problem='교내 주차비는 결제 내역 한 건만 따로 신청해 주세요.';continue
+  }
+  if(photo.parking&&mode!=='parking'){problem='주차비 증빙은 교내 주차비에서 신청해 주세요.';continue}
   const amount=parseFare(fare)
   if(!amount)problem=amount===null?'1~1,000,000원 사이의 정수로 입력해 주세요.':'본인이 낸 금액을 입력해 주세요.'
   paid[direction]+=amount||0
@@ -22,7 +26,8 @@ export function guidedTotals(legs:Leg[],limit:number){
   if(both&&(direction!=='inbound'||!second))problem='왕복으로 신청하려면 오는 길과 귀갓길 금액을 각각 입력해 주세요.'
   paid.outbound+=second
   if(paid.inbound>1000000||paid.outbound>1000000)problem='한 방향의 교통비 합계는 1,000,000원까지 입력할 수 있어요.'
-  if(mode==='ktx'&&photo.ktx)photos.push({...photo,ktx:{...photo.ktx,direction,fare}})
+  if(mode==='parking'&&!photo.ktx&&!photo.taxi&&!photo.bus)photos.push({...photo,parking:true})
+  else if(mode==='ktx'&&photo.ktx)photos.push({...photo,ktx:{...photo.ktx,direction,fare}})
   else if(mode==='kakao'&&photo.taxi)photos.push({...photo,taxi:{...photo.taxi,direction}})
   else if((mode==='transit'||mode==='coach')&&!photo.ktx&&!photo.taxi){
    photos.push({...photo,bus:{kind:mode,direction:both?'both':direction,
@@ -37,6 +42,7 @@ export function guidedTotals(legs:Leg[],limit:number){
 }
 
 export function changeDirection(leg:Leg,direction:Direction):Leg{
+ if(leg.mode==='parking')return leg
  if(direction===leg.direction&&leg.returnFare===undefined)return leg
  const photo=leg.photo
  // Departure and arrival are different fields even on the same day.
@@ -48,7 +54,7 @@ export function changeDirection(leg:Leg,direction:Direction):Leg{
 export function draftAmounts(legs:Leg[],previous:GuidedFare[]=[]):GuidedFare[]{
  const draft=legs.map(({mode,direction,fare,returnFare})=>({mode,direction,fare,...(returnFare!==undefined?{returnFare}:{})}))
  // Re-attaching the first photo must not erase the second amount from an interrupted claim.
- if(draft.length===1&&previous[1]&&previous[0].mode===draft[0].mode&&previous[0].direction===draft[0].direction)
+ if(draft.length===1&&draft[0].mode!=='parking'&&previous[1]&&previous[0].mode===draft[0].mode&&previous[0].direction===draft[0].direction)
   draft.push(previous[1])
  return draft
 }

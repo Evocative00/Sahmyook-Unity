@@ -75,7 +75,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     }}/></Field>
     <Field label="장소"><input name="place" required={opening} maxLength={100} placeholder="행사 장소" value={draft.place} onChange={e=>change('place',e.target.value)}/></Field>
     <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/>
-     <span className="muted">오는 길·귀갓길·대표 택시비를 합산합니다. 이미 배정한 개인별 금액보다 낮게 설정할 수 없습니다.</span>
+     <span className="muted">오는 길·귀갓길·대표 택시비를 합산합니다. {draft.date===ktxEvent&&'교내 주차비는 같은 한도에서 1건만 신청할 수 있고 다른 교통비나 대표 정산과 중복할 수 없습니다. '}이미 배정한 개인별 금액보다 낮게 설정할 수 없습니다.</span>
     </Field>
     <Field label="구버전 후원 연결의 학생 동의 기한 (분)">
      <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
@@ -106,10 +106,10 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     <input type="checkbox" aria-label="총회 현장 인증 사진 제출과 인증 대상 신청 허용" checked={ktxEnabled}
      onChange={e=>{setKtxOn(e.target.checked);setReviewed(false)}}/>
    </label>
-   <p className="small">시내버스·지하철, 시외·고속버스, KTX, 기타 철도 등이 포함된 신청에 적용돼요. 개인·공동 모두 카카오 T 택시비만 신청하면 사진이 필요 없어요.</p>
+   <p className="small">교내 주차비, 시내버스·지하철, 시외·고속버스, KTX, 기타 철도 등이 포함된 신청에 적용돼요. 개인·공동 모두 카카오 T 택시비만 신청하면 사진이 필요 없어요.</p>
    {ktxEnabled?<div className="stack">
     <p>교통비 접수 여부와 관계없이 {ktxHours}에 사진을 받아요. 한 번 승인하면 오는 길과 귀갓길에 모두 적용돼요.</p>
-    <p className="small">사진을 내기 전에도 교통비를 신청할 수 있어요. 사진 승인 전까지는 함께 신청한 택시비를 포함해 전액이 보류돼요.</p>
+    <p className="small">교내 주차비는 현장 사진을 제출한 뒤에만 신청할 수 있어요. 다른 교통비는 사진 제출 전에도 신청할 수 있어요. 사진 승인 전까지는 함께 신청한 택시비를 포함해 전액이 보류돼요.</p>
     {missingKtxContact&&<p role="alert" className="error">총회 현장 인증에 필요한 공개 문의처를 위에 입력하세요.</p>}
     <details><summary>학생에게 표시되는 사진 처리 안내</summary><p className="small">{ktxConsent}</p></details>
     {reviewRequired&&<label className="agree">

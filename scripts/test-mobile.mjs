@@ -18,6 +18,26 @@ const leader = {verified: true, settlement: {id: 'group', leader: true}}
 
 const train = {mode:'ktx',direction:'inbound',fare:'21,400',photo:{src:'a',ktx:{station:'서울',date:'2026-12-28',time:'13:35'}}}
 const cab = {mode:'kakao',direction:'inbound',fare:'12,300',photo:{src:'b',taxi:{file:{},direction:'inbound'}}}
+test('주차비와 양방향 개인·대표 정산은 서로 배타적이며 취소·반려 후 다시 신청할 수 있다',()=>{
+ const config={cap:20000,date:'2026-12-28',ktxMode:'photo-v1'}
+ const access=mine=>eligibility(dashboard({mine,taxi:leader,config}))
+ assert(access([]).canParking)
+ assert(!eligibility(dashboard({config:{...config,ktxMode:''}})).canParking)
+ assert(!eligibility(dashboard({config:{...config,date:'2026-12-27'}})).canParking)
+ for(const state of ['pending','ready','done','partial','unconfirmed']){
+  const entry={state,amount:7000,outbound:7000}
+  const locked=access([{...entry,parking:true}])
+  assert(locked.complete&&locked.hasParking&&!locked.canGroup&&!locked.canParking&&!locked.canSelf&&!locked.canInbound&&!locked.canOutbound)
+  for(const existing of [entry,{...entry,inbound:7000,outbound:0},{...entry,settlement:'group'}])assert(!access([existing]).canParking)
+ }
+ for(const state of ['rejected','cancelled']){
+  const released=access([{state,parking:true,outbound:7000,amount:7000}])
+  assert(!released.complete&&released.canGroup&&released.canSelf&&released.canParking)
+ }
+ const leg={mode:'parking',direction:'outbound',photo:{src:'p'},fare:'7,500'}
+ assert.deepEqual(guidedTotals([leg],6000),{inbound:0,outbound:7500,total:7500,amount:6000,photos:[{src:'p',parking:true}],problem:''})
+ for(const legs of [[leg,train],[cab,leg],[leg,leg],[{...leg,direction:'inbound'}],[{...leg,returnFare:'100'}]])assert(guidedTotals(legs,20000).problem)
+})
 test('KTX와 택시의 첨부 순서에 관계없이 운임을 구분하고 합계에 한도를 적용한다', () => {
   for(const order of [[train,cab],[cab,train]]){
     const claim=guidedTotals(order,30000)

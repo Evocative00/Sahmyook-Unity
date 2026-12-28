@@ -2,7 +2,7 @@
 
 import {useState} from 'react'
 import {Check,EyeOff} from 'lucide-react'
-import {ktxEvent} from './ktx'
+import {ktxEvent,ktxStationNames} from './ktx'
 import {maskSteps,receiptSamples,sampleDate,sampleTime,taxiExample,type ReceiptSample} from './receipt-guide'
 import './receipt-guide.css'
 
@@ -84,8 +84,9 @@ export function ReceiptGuide({group,eventDate,ktxEnabled,initialOutbound}:{group
     {receiptSamples.map(s=><button key={s.id} type="button" aria-pressed={s.id===sample.id} onClick={()=>pick(s)}>{s.tab}</button>)}
    </div>}
    {group||sample.id==='taxi'?<TaxiSample group={group} eventDate={eventDate} initialOutbound={initialOutbound}/>:<Sample s={sample}/>}
-   {!group&&eventDate===ktxEvent&&sample.id==='rail'&&(ktxEnabled?<p><b>KTX는 전용 항목을 선택하세요.</b> 열차 종류와 승하차역, 서울역·용산역의 도착 또는 출발 일시, 실결제액이 보이는 코레일 이용 증빙을 올려 주세요. QR 코드와 바코드도 가려 주세요. 미션 사진은 ‘총회 현장 인증’에서 직접 찍어 제출하세요.</p>
+   {!group&&eventDate===ktxEvent&&sample.id==='rail'&&(ktxEnabled?<p><b>KTX는 전용 항목을 선택하세요.</b> 열차 종류와 승하차역, {ktxStationNames}의 도착 또는 출발 일시, 실결제액이 보이는 코레일 이용 증빙을 올려 주세요. QR 코드와 바코드도 가려 주세요. 미션 사진은 ‘총회 현장 인증’에서 직접 찍어 제출하세요.</p>
     :<p>현재 KTX 신청과 현장 인증은 중지되어 있어요. 일반 철도 영수증에 KTX 운임을 포함하지 마세요.</p>)}
+   {ktxEnabled&&<p><b>교내 주차비</b>는 1인 1건만 신청할 수 있어요. 개인 교통비나 조별 택시비와 중복 신청할 수 없어요.</p>}
    <div className="rx-how">
     <h4>개인정보를 가리는 방법</h4>
     <ol>{maskSteps.map(t=><li key={t}>{t}</li>)}</ol>

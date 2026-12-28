@@ -1,11 +1,12 @@
 import {isCampusLabel} from './kakao-campus.ts'
 import {evaluateKakao,tripKey,validDate,validTime,type Direction,type KakaoTrip} from './kakao-rules.ts'
 import {readBus,type BusClaim,type BusReview} from './bus-claim.ts'
-import {ktxAt,readKtx,type KtxReceipt} from './ktx.ts'
+import {ktxAt,ktxEvent,readKtx,type KtxReceipt} from './ktx.ts'
 
-export type ClaimReceipt=BusClaim|{kind:'other'}|{kind:'kakao';direction:Direction;trip?:KakaoTrip;manual?:true}|KtxReceipt
+type ParkingReceipt={kind:'parking';amount:number}
+export type ClaimReceipt=BusClaim|{kind:'other'}|{kind:'kakao';direction:Direction;trip?:KakaoTrip;manual?:true}|KtxReceipt|ParkingReceipt
 /** Operator-only fields. Never persist the raw taxi trip, OCR, file name or street addresses. */
-export type ReceiptReview=BusReview|{kind:'other'}|{kind:'kakao';direction:Direction;reasons:string[]}|KtxReceipt
+export type ReceiptReview=BusReview|{kind:'other'}|{kind:'kakao';direction:Direction;reasons:string[]}|KtxReceipt|ParkingReceipt
 export type CheckedReceipt={receipt:ReceiptReview;comparison?:string}
 type Claim={inbound:number;outbound:number;group:boolean;eventDate:string;photoCount:number}
 type Validation={items:CheckedReceipt[]}|{error:string}
@@ -45,6 +46,18 @@ export function checkClaimReceipts(raw:unknown,c:Claim):Validation{
   return {error:'사진마다 영수증 종류를 선택하세요. 이전 화면이라면 새로고침 후 다시 신청해 주세요.'}
  if(c.group&&(raw.length!==1||(c.inbound>0)===(c.outbound>0)||raw[0]?.kind!=='kakao'||raw[0].direction!==(c.inbound?'inbound':'outbound')))
   return {error:'공동 택시비는 출발을 확정한 방향의 카카오 T 택시 이용 상세 한 장으로 신청해 주세요.'}
+ // Store the single exit payment in outbound for accounting. The server
+ // excludes all other claims for the payer, including shared taxi bills.
+ if(raw.some(item=>item?.kind==='parking')){
+  if(c.eventDate!==ktxEvent)return {error:'이번 행사에는 교내 주차비를 신청할 수 없어요.'}
+  const item=raw[0]
+  if(raw.length!==1||!object(item)||Object.keys(item).some(k=>k!=='kind'&&k!=='amount'))
+   return {error:'교내 주차비는 다른 교통비와 합치지 말고 결제 내역 한 장만 제출해 주세요.'}
+  const amount=item.amount
+  if(c.inbound!==0||typeof amount!=='number'||!Number.isSafeInteger(amount)||amount<1||amount>1000000||amount!==c.outbound)
+   return {error:'교내 주차비는 할인 후 실제로 낸 금액만 한 번 입력해 주세요.'}
+  return {items:[{receipt:{kind:'parking',amount}}]}
+ }
  // Deduct train fares before checking taxi amounts, regardless of attachment order.
  const tickets:(KtxReceipt|undefined)[]=[]
  const fares={inbound:c.inbound,outbound:c.outbound}

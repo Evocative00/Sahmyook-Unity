@@ -144,7 +144,7 @@ export function RecordHead({r,personal=false,student=false}:{r:RecordView;person
   personal&&r.state==='authorized'?(student?'송금 알림 대기':r.transferExpiresAt||r.legacyTransfer?'송금 대기':'계좌 확인 전'):
   personal&&!student&&reportedLate(r)?'송금 확인 중':
   personal&&student&&r.state==='sent'?'입금 확인 필요':states[r.state]
- const fares=[r.inbound&&(r.settlement?'오는 길 택시비 실부담액 ':'오는 길 ')+won(r.inbound),r.outbound&&(r.settlement?'귀갓길 택시비 실부담액 ':'귀갓길 ')+won(r.outbound)].filter(Boolean)
+ const fares=[r.inbound&&(r.settlement?'오는 길 택시비 실부담액 ':'오는 길 ')+won(r.inbound),r.outbound&&(r.parking?'교내 주차비 실부담액 ':r.settlement?'귀갓길 택시비 실부담액 ':'귀갓길 ')+won(r.outbound)].filter(Boolean)
  return <><div className="row"><span className={'tag '+r.state}>{status}</span><span className="small">{time(r.created)} 접수</span></div>
  {personal&&r.parent?<div className="gift-value">
   <span className="small">이번 후원 금액</span><strong>{won(r.amount)}</strong>
@@ -316,7 +316,7 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
   {tab===target&&ended}
   {tab==='apply'&&<section className="stack" id="my-applications">
    <div className="row"><h2>내 교통비 신청</h2>
-    {!awaitingRecord&&d.mine.length>0&&access.approved&&<span className="small">{access.complete&&access.left?'양쪽 모두 신청 완료':'남은 한도 '+won(access.left)}</span>}
+    {!awaitingRecord&&d.mine.length>0&&access.approved&&<span className="small">{access.hasParking?'교내 주차비 신청 완료':access.complete&&access.left?'양쪽 모두 신청 완료':'남은 한도 '+won(access.left)}</span>}
    </div>
    {!awaitingRecord&&extra&&<a className="btn main" href={extra[0]}><Ticket aria-hidden="true"/>{extra[1]}</a>}
    {d.mine.length?list(d.mine,true):!awaitingRecord&&<Result link={d.config.accepting&&!alumniAccount(d)?'apply':'home'} label={d.config.accepting&&!alumniAccount(d)?'교통비 신청하기':'행사 안내 보기'}>아직 신청한 교통비가 없어요.</Result>}

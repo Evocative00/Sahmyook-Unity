@@ -74,7 +74,8 @@
  .guided-apply .gr-icon{width:32px}
  .guided-apply .ride-scan dl{font-size:.8125rem}
 }
-@media(max-width:345px){
+/* Give 청량리역 and the date room beside the select indicators. */
+@media(max-width:420px){
  .guided-apply .gr-fields{grid-template-columns:1fr 1fr}
  .guided-apply .gr-fields label:last-child{grid-column:1/-1}
 }

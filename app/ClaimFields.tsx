@@ -58,10 +58,11 @@ export function sendClaim({d,run,settlement='',inbound,outbound,report,photos,us
   const matchMail=claimMail.read(form)
   if(matchMail===null)return
   const c=d.config,{scan,receipts}=report
-  const label=settlement?(inbound?'오는 길':'귀갓길')+' 조별 택시비':inbound&&outbound?'왕복 교통비':inbound?'오는 길 교통비':'귀갓길 교통비'
+  const label=report.parking?'교내 주차비':settlement?(inbound?'오는 길':'귀갓길')+' 조별 택시비':inbound&&outbound?'왕복 교통비':inbound?'오는 길 교통비':'귀갓길 교통비'
   const message=railNotice?'신청을 접수했어요. '+railNotice:
    report.needsCheckin&&!d.ktxCheckinAt?(d.ktxMission?.state==='pending'?'신청을 접수했어요. 운영진이 현장 사진과 영수증을 확인하고 있어요.':
     '신청을 접수했어요. 후원 연결을 위해 총회 현장에서 사진 인증을 마쳐 주세요.'):
+   report.parking?'교내 주차비 신청을 접수했어요. 운영진이 결제 내역을 확인합니다.':
    report.manual?'신청을 접수했어요. 운영진이 이용 내역을 직접 확인합니다.':label+' 신청을 접수했습니다.'
   run('apply',{inbound,outbound,settlement,scan,photos,...(practiceReceipt?{}:{receipts}),configRev:c.rev,expectedUsed:used,consent:true,
    ...(payout?{payout}:{}),...(matchMail?{matchMail}:{})},message,'me')

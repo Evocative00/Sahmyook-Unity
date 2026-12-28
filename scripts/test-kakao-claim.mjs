@@ -18,8 +18,22 @@ const joint={inbound:0,outbound:12000,group:true}
 const check=(raw,changes)=>checkClaimReceipts(raw,{...fare,...changes})
 const reviews=(raw,changes)=>check(raw,changes).items.map(item=>item.receipt)
 
-test('KTX는 서울·용산 도착일 27~28일, 출발일 28~29일을 한국 시간으로 대조한다',()=>{
- for(const station of ['서울','용산']){
+test('교내 주차비는 해당 행사에서 개인별 실결제 한 건만 받는다',()=>{
+ const parking={kind:'parking',amount:12000},charge={inbound:0,outbound:12000}
+ assert.deepEqual(reviews([parking],charge),[parking])
+ for(const patch of [{group:true},{eventDate:'2026-12-29'},{inbound:1},{outbound:11999},{photoCount:2}]){
+  assert(check([parking],{...charge,...patch}).error)
+ }
+ for(const amount of [0,-1,1.5,1000001,'12000',null])assert(check([{...parking,amount}],{inbound:0,outbound:amount}).error)
+ assert(check([{...parking,vehicle:'unnecessary'}],charge).error)
+ for(const otherProof of [parking,other,inbound,fromSeoul]){
+  assert(check([parking,otherProof],round).error)
+  assert(check([otherProof,parking],round).error)
+ }
+})
+
+test('KTX는 서울·용산·청량리 도착일 27~28일, 출발일 28~29일을 한국 시간으로 대조한다',()=>{
+ for(const station of ['서울','용산','청량리']){
   for(const date of ['2026-12-27',day]){
    const ticket={...toSeoul,date,station}
    assert.deepEqual(reviews([ticket]),[ticket])
@@ -37,7 +51,7 @@ test('KTX는 서울·용산 도착일 27~28일, 출발일 28~29일을 한국 시
 })
 
 test('KTX 필수 항목과 실부담액은 직접 검증하며 위치 인증값 등 추가 필드는 받지 않는다',()=>{
- for(const patch of [{direction:'return'},{station:'수서'},{station:'광명'},{station:''},{date:null},{time:'24:00'},
+ for(const patch of [{direction:'return'},{station:'수서'},{station:'광명'},{station:''},{station:['청량리']},{date:null},{time:'24:00'},
   {time:'10:60'},{time:'4:00'},{time:'12:34:56'},{time:1234},{amount:0},{amount:-1},{amount:12.5},{amount:'12000'},
   {amount:1000001},{amount:11999},{amount:12001},{checkinAt:1},{manual:true},{raw:'private'}]){
   assert(check([{...toSeoul,...patch}]).error,JSON.stringify(patch))
@@ -50,7 +64,7 @@ test('KTX 필수 항목과 실부담액은 직접 검증하며 위치 인증값 
 })
 
 test('왕복 KTX의 사진 순서와 무관하게 상경편 도착 후에만 귀가편이 출발할 수 있다',()=>{
- const arrive={...toSeoul,date:day,time:'14:10'}
+ const arrive={...toSeoul,station:'청량리',date:day,time:'14:10'}
  const depart={...fromSeoul,date:day,time:'18:30'}
  for(const pair of [[toSeoul,fromSeoul],[depart,arrive],[arrive,outbound],[inbound,depart]]){
   assert.deepEqual(reviews(pair,round).map(r=>r.kind),pair.map(r=>r.kind))

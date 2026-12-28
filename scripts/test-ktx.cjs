@@ -93,7 +93,8 @@ async function test() {
   await db.prepare('INSERT INTO mail_service(id,secret,enabled,rev) VALUES(1,?,1,1)')
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
   for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip',
-    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay', 'railPair', 'coachPair', 'closingInvite']) {
+    'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay', 'railPair', 'coachPair', 'closingInvite',
+    'driver','driverRace','carLeader','carMember']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
@@ -353,7 +354,8 @@ async function test() {
   await approve(back, { ktxAt: at })
   assert.equal((await row(back)).state, 'ready')
 
-  const second = (await apply('after', { ...inbound, date: day, time: '13:20' })).id
+  const second = (await apply('after', { ...inbound, station: '청량리', date: day, time: '13:20' })).id
+  assert.equal((await row(second)).receipts[0].station, '청량리')
   await legacy(second)
   assert.equal((await row(second)).ktx.at, null)
   assert.match((await approve(second, { ktxAt: now }, 409)).error, /현장|미션/)
@@ -375,7 +377,8 @@ async function test() {
   assert.equal(await missionFiles(), 0)
   assert.deepEqual((await api('after')).mine[0].ktx, { at: afterAt, hold: '' })
   await approve(second, { ktxAt: afterAt })
-  const early = (await apply('after', { ...outbound, date: day, time: '14:03' })).id
+  const early = (await apply('after', { ...outbound, station: '청량리', date: day, time: '14:03' })).id
+  assert.equal((await row(early)).receipts[0].station, '청량리')
   assert.deepEqual((await row(early)).ktx, { at: afterAt, hold: '' })
   await approve(early, { ktxAt: afterAt })
   assert.equal((await row(early)).state, 'ready')
@@ -583,6 +586,64 @@ async function test() {
     assert.equal(approved.state, 'ready')
     assert.equal(approved.remaining, 2 * fare)
   }
+  // A parking receipt can arrive while the operator is reviewing the photo,
+  // but no payment can go live until both checks have succeeded.
+  const parking = {kind:'parking', amount:7000}
+  const park = (actor, status=200, patch={}) => busApply(actor,[parking],0,7000,status,patch)
+  await park('driver',409,{ktxAt:now,parkingConfirmed:true})
+  const driving = await issue('driver')
+  await park('driver',409)
+  await submit('driver',driving,await makePhoto(),hex(8))
+  const parked = (await park('driver')).id
+  await held('driver',parked,7000)
+  assert.deepEqual((await row(parked)).receipts,[parking])
+  const myParking = (await api('driver')).mine[0]
+  assert.equal(myParking.parking,true)
+  assert.equal(myParking.receipts,undefined)
+  assert.equal((await scanOf(parked))[0].checkinEvent,day)
+  const checkedParking = {parkingConfirmed:true,ktxAt:now}
+  await approve(parked,checkedParking,409)
+  await review(await queued(driving.id))
+  await approve(parked,{ktxAt:now,generalConfirmed:true},409)
+  await approve(parked,{...checkedParking,riskConfirmed:false},409)
+  await approve(parked,{...checkedParking,ktxAt:now-1},409)
+  await approve(parked,checkedParking)
+  assert.equal((await row(parked)).state,'ready')
+  assert.equal((await api('driver')).mine[0].parking,true)
+  await park('driver',409,{expectedUsed:7000})
+  for(const proof of [taxi,homeTaxi,inbound,outbound,other]){
+    const back=proof.direction==='outbound',fare=proof.amount||1500
+    assert.match((await busApply('driver',[proof],back?0:fare,back?fare:0,409,{expectedUsed:7000})).error,/주차비/)
+  }
+  for(const actor of ['leader','mixed','railPair','coachPair'])assert.match((await park(actor,409)).error,/주차비/)
+  const secondBill='000000ABC124'
+  await db.batch([
+    db.prepare("INSERT INTO taxi_settlements(id,trip,team,leader,confirmed) VALUES(?,'test-trip',2,'student:carLeader',1)").bind(secondBill),
+    db.prepare("INSERT INTO taxi_passengers(student,settlement) VALUES('student:carLeader',?),('student:carMember',?)").bind(secondBill,secondBill),
+  ])
+  const leaderPhoto=await issue('carLeader')
+  await submit('carLeader',leaderPhoto,await makePhoto(),hex(8))
+  await review(await queued(leaderPhoto.id))
+  const voided=(await park('carLeader')).id
+  await api('owner','reject',{id:voided,rev:1,note:'교내 주차 결제처 확인 필요'})
+  const retried=(await park('carLeader')).id
+  const groupBill=status=>busApply('carLeader',[homeTaxi],0,12000,status,{settlement:secondBill,expectedUsed:undefined})
+  assert.match((await groupBill(409)).error,/주차비/)
+  await api('carLeader','cancel',{id:retried,rev:1})
+  await groupBill(200)
+  assert.match((await park('carLeader',409)).error,/주차비/)
+  // Different directions and no expectedUsed: exclusion must be enforced
+  // by the insert itself even with two submissions in flight.
+  const racer=await issue('driverRace')
+  await submit('driverRace',racer,await makePhoto(),hex(8))
+  const race=await Promise.all([[parking,0,7000],[taxi,9000,0]].map(([proof,inbound,outbound])=>
+    mf.dispatchFetch('http://ktx.test/api',{method:'POST',headers:{...actors.driverRace,'x-ride':'1','content-type':'application/json','x-local-clock':String(now)},
+      body:JSON.stringify({action:'apply',consent:true,configRev:config.rev,payout,inbound,outbound,receipts:[proof],
+       photos:[dataUrl(Buffer.from('ffd8'+hex(24)+'ffd9','hex'))]})})))
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+  assert.equal((await api('driverRace')).mine.length,1)
+  await review(await queued(racer.id))
+  console.log('교내 주차비 통과 · 현장 사진 선제출, 증빙 확인, 개인·대표 정산 상호 배제, 반려·취소 후 재신청, 동시 접수')
   const waitingPhoto = (await apply('closingInvite', other)).id
   await issue('closingInvite')
   await invite(waitingPhoto)
@@ -598,7 +659,7 @@ async function test() {
   for (const view of [donor, await api()]) {
     const { ktxMode, ...publicConfig } = view.config
     assert.equal(ktxMode, policy)
-    assert.doesNotMatch(JSON.stringify({ ...view, config: publicConfig }), /"ktx|"receipts"|"station"|"gesture"|mission\//)
+    assert.doesNotMatch(JSON.stringify({ ...view, config: publicConfig }), /"ktx|"receipts"|"station"|"gesture"|"parking"|mission\//)
   }
   // The previous 20:00 cutoff no longer clips or invalidates an active mission.
   now = Date.parse(day + 'T19:59:45+09:00')
@@ -633,7 +694,7 @@ async function test() {
   await issue('retry', 400)
   assert.equal((await row(back)).state, 'ready')
   for (const { id, rev, state } of (await api('owner')).queue) {
-    if (state !== 'rejected') await api('owner', 'cancel', { id, rev })
+    if (state !== 'rejected'&&state!=='cancelled') await api('owner', 'cancel', { id, rev })
   }
   assert.equal((await bucket.list({ prefix: 'proof/' })).objects.length, 0)
   await api('owner', 'mailToggle', { open: false, rev: 1 })
