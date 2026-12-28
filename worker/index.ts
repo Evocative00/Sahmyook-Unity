@@ -55,6 +55,11 @@ export default {
       const {checkOperations}=await import('../app/api/handlers')
       return checkOperations(Date.now())
     }
+    if(controller.cron==='* * * * *'){
+      const {settleTransfers}=await import('../app/transfer-server')
+      await settleTransfers(5)
+      return
+    }
     if(controller.cron!=='17 * * * *')return
     await pruneDeliveryHistory(controller.scheduledTime).catch(()=>{})
     try{await maintainProofs(controller.scheduledTime)}

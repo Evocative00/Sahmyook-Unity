@@ -4,7 +4,7 @@ import {
   ArrowUpRight, Camera, CarTaxiFront, ChevronRight, CircleAlert, ClipboardCheck,
   Clock3, FileSpreadsheet, GraduationCap, HandHeart, ReceiptText, Settings2, Timer, Trash2
 } from 'lucide-react'
-import {inReview, matchStatus, missingDetails, proofSize} from './operations'
+import {inReview, transferCase, matchStatus, missingDetails, proofSize} from './operations'
 import {canCloseUnconfirmed} from './unresponsive'
 import {participantUrl} from './site.mjs'
 import {phases, won, type Dashboard, type Phase, type ProofStorage} from './data'
@@ -64,6 +64,7 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
   ].map(([key,label])=>({key,label,count:queue.filter(r=>inReview(r,key,serverNow)).length}))
   const tasks=[
     {label:'입금 문제 신고',count:data.disputes?.filter(c=>!c.closed).length,icon:CircleAlert,tab:'disputes',filter:'open',tone:'danger'},
+    {label:'송금 여부 확인 필요',count:queue.filter(r=>transferCase(r,'check')).length,icon:CircleAlert,tab:'review',filter:'check',tone:'danger'},
     {label:'정산 금액 불일치',count:summary.mismatch,icon:CircleAlert,tab:'settle',filter:'mismatch',tone:'danger'},
     {label:'학생 동의 기한 5분 이내',count:matches.filter(p=>matchStatus(p,serverNow).soon).length,icon:Timer,tab:'review',filter:'soon',tone:'warn'},
     {label:'송금·수령 대기 30분 경과',count:matches.filter(p=>matchStatus(p,serverNow).late).length,icon:Clock3,tab:'review',filter:'late',tone:'warn'},
@@ -166,7 +167,7 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
           <dd>{won(amount)}</dd>
         </div>)}
       </dl>
-      {!!(summary.blocked||summary.shortfall)&&<p className="small">배정 보류는 신고로 추가 후원이 중단된 잔액입니다. 마감 잔액은 추가 후원을 받지 않고 마감한 미배정액입니다.</p>}
+      {!!(summary.blocked||summary.shortfall)&&<p className="small">배정 보류는 신고나 송금 확인으로 추가 후원이 중단된 잔액입니다. 마감 잔액은 추가 후원을 받지 않고 마감한 미배정액입니다.</p>}
       {summary.unconfirmed>0&&<div className="row">
         <p className="small">입금 미확인액은 수령액에서 제외하고 다시 배정하지 않습니다.</p>
         <button className="link" type="button" onClick={()=>go('settle','unconfirmed')}>미확인액 확인</button>

@@ -1,9 +1,11 @@
 'use client'
 
-import {useRef,useState} from 'react'
+import {createContext,useRef,useState} from 'react'
 import {ChevronRight,Copy,ExternalLink,Headphones,MessageCircle,ShieldCheck,X} from 'lucide-react'
 import {supportContact} from './support-contact'
 import './support.css'
+
+export const SupportAddress=createContext('')
 
 // Do not navigate away from an unfinished signup or collect a screenshot.
 // An external link only ever receives the operator's public destination.
@@ -45,7 +47,7 @@ export function Support({contact,mode='panel'}:{contact:string;mode?:'menu'|'pan
    <div className="help-answers">
     <details><summary>학교 인증번호를 받지 못했어요</summary><p>학교 메일 주소와 정크 메일함을 확인하세요. 여러 번 요청했다면 가장 최근에 받은 번호를 입력해 주세요.</p></details>
     <details><summary>수윙스 화면이 인식되지 않아요</summary><p>학적기본에서 학번부터 학적상태까지 왼쪽 표 7줄을 담아 주세요. 표를 못 찾으면 직접 범위를 지정해 검토를 요청할 수 있어요. 인증 오류 신고는 검토 요청과 별개예요.</p></details>
-    <details><summary>송금이나 수령에 문제가 있어요</summary><p>추가로 송금하지 마세요. 마이페이지에서 해당 연결의 ‘송금·수령 문제 신고’를 누르고, 문의할 때는 신고 번호만 알려 주세요.</p></details>
+    <details><summary>송금이나 수령에 문제가 있어요</summary><p>추가로 송금하지 마세요. 마이페이지에서 해당 연결의 ‘송금·수령 문제 신고’를 누르고, 문의할 때는 신고 번호만 알려 주세요. 송금 제한시간이 지났다면 후원 내역에서 송금 여부를 먼저 알려 주세요.</p></details>
    </div>
   </dialog>
  </>

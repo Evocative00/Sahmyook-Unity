@@ -30,7 +30,7 @@ export function ledger(request:RecordView) {
   const approved=['pending','cancelled','rejected'].includes(state)?0:amount
   const received=state==='done'?amount:request.received||0
   const final=state==='done'||state==='partial'||state==='unconfirmed'
-  const connections=parts.length?parts:['offered','authorized','sent','hold','done','unconfirmed'].includes(state)?[request]:[]
+  const connections=parts.length?parts:['offered','authorized','overdue','sent','hold','done','unconfirmed'].includes(state)?[request]:[]
   const hold=connections.some(p=>p.state==='hold')
   let active=0, paid=0, unconfirmed=0
   for(const p of connections){
@@ -40,8 +40,10 @@ export function ledger(request:RecordView) {
   }
   // Closed, unconfirmed transfers remain assigned even while other shares are live.
   const rest=approved-received-active-unconfirmed
-  const waiting=state==='ready'&&!hold?rest:0
-  const blocked=state==='ready'&&hold?rest:0
+  // A late transfer report pauses new matching just as a dispute does.
+  const paused=hold||!!request.frozen
+  const waiting=state==='ready'&&!paused?rest:0
+  const blocked=state==='ready'&&paused?rest:0
   const shortfall=state==='partial'||state==='unconfirmed'?rest:0
   const mismatch=received!==paid || rest<0 || rest!==waiting+blocked+shortfall ||
     (final&&active!==0) || (state==='done'&&received<=0) ||
@@ -50,7 +52,7 @@ export function ledger(request:RecordView) {
   const eligible=final&&received>0&&!mismatch
   const checked=eligible&&!!reconciliation?.checked
   const unchecked=eligible&&!checked
-  const label=hold?'입금 문제 신고':state==='ready'&&active?'후원 진행 중':state==='ready'&&received?'일부 수령 · 후원 대기':states[state]
+  const label=hold?'입금 문제 신고':state==='ready'&&request.frozen?'송금 확인 필요':state==='ready'&&active?'후원 진행 중':state==='ready'&&received?'일부 수령 · 후원 대기':states[state]
   const review=mismatch?'금액 불일치':checked?'대조 완료':unchecked?'미대조':final||!approved?'대상 외':'마감 전'
   return {request,connections,approved,received,active,waiting,blocked,unconfirmed,shortfall,hold,checked,unchecked,eligible,mismatch,label,review}
 }

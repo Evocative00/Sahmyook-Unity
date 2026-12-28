@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import type {MailCapacityState} from '../data'
 import {addressId} from './mail-digest'
+import {pausedSql} from '../transfer-sql'
 import {deliveryStats,holdKey} from './delivery-server'
 import type {Kind} from './deliver-mail'
 
@@ -83,7 +84,7 @@ export async function reserveMatchMail(part:string,email:string,cipher:string){
   const gate=`WITH gate AS MATERIALIZED (SELECT CASE
     WHEN NOT EXISTS (SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id
      WHERE p.id=?1 AND p.state='offered' AND p.expiresAt>?2 AND r.state='ready' AND r.email=?3
-     AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=r.id AND h.state='hold')) THEN -1
+     AND NOT ${pausedSql('r.id')}) THEN -1
     WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket IN (?4,?5,?6,?7,'match:pause')) THEN -1
     WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?8)=1 THEN -1
     WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?9)>=8 THEN -1

@@ -99,13 +99,33 @@ export const enrollments=sqliteTable("enrollments",{
  index('alumni_queue').on(t.kind).where(sql`state='pending'`)])
 export const parts=sqliteTable("parts",{
  accountOpenedAt:integer(),
+ // Set together with the first account disclosure. NULL is exempt (older or unopened).
+ transferExpiresAt:integer(),
+ // When the donor said the transfer was made, on time or late.
+ reportedAt:integer(),
  expiresAt:integer(),id:text().primaryKey().notNull(),parent:text().notNull(),donor:text().notNull(),amount:integer().notNull(),
  state:text().notNull(),created:integer().notNull(),changed:integer().notNull(),sender:text(),payment:text(),note:text(),cheer:text(),rev:integer().notNull()
 },t=>[
   index('part_expiry').on(t.expiresAt).where(sql`state='offered'`),
+  index('part_transfer').on(t.transferExpiresAt).where(sql`state='authorized'`),
   uniqueIndex("one_part_payment").on(t.donor).where(sql`state IN ('offered','authorized')`),
   index("parent_parts").on(t.parent,t.state),
   index("parts_donor").on(t.donor)
+])
+// One permanent row per connection that passed its transfer deadline. A released
+// share is deleted from parts, so the answers and the release are kept here.
+export const transferTimeouts=sqliteTable('transfer_timeouts',{
+ id:text().primaryKey().notNull(),parent:text().notNull(),student:text().notNull(),donor:text().notNull(),
+ amount:integer().notNull(),openedAt:integer().notNull(),deadline:integer().notNull(),expiredAt:integer().notNull(),
+ studentAnswer:text().notNull().default(''),studentAt:integer().notNull().default(0),
+ donorAnswer:text().notNull().default(''),donorAt:integer().notNull().default(0),
+ releasedAt:integer().notNull().default(0),releasedBy:text().notNull().default(''),note:text().notNull().default(''),
+ // A transfer that surfaced only after the share had been offered to others.
+ lateAt:integer().notNull().default(0),lateRole:text().notNull().default(''),lateAnswer:text().notNull().default(''),
+ lateClosedAt:integer().notNull().default(0),lateResult:text().notNull().default(''),lateNote:text().notNull().default('')
+},t=>[
+ index('timeout_parent').on(t.parent),index('timeout_student').on(t.student),index('timeout_donor').on(t.donor),
+ index('timeout_late').on(t.parent).where(sql`lateAt>0 AND lateClosedAt=0`)
 ])
 export const matchEvents=sqliteTable('match_events',{
  id:text().primaryKey().notNull(),ref:text().notNull(),kind:text().notNull(),amount:integer().notNull(),at:integer().notNull(),

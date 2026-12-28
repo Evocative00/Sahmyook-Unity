@@ -9,6 +9,7 @@ export function claimAmounts(r:RecordView){
  const lines=[
   {id:'received',label:'수령 완료',amount:entry.received},
   {id:'sent',label:'입금 확인 필요',amount:sum('sent')},
+  {id:'overdue',label:'송금 여부 확인 중',amount:sum('overdue')},
   {id:'authorized',label:'송금 알림 대기',amount:sum('authorized')},
   {id:'offered',label:'동의 대기',amount:sum('offered')},
   {id:'hold',label:'신고 검토 중',amount:sum('hold')},
@@ -22,6 +23,6 @@ export function claimAmounts(r:RecordView){
 }
 
 export function byStudentAction(a:RecordView,b:RecordView){
- const priority=(state:RecordView['state'])=>state==='hold'?0:state==='sent'?1:state==='offered'?2:state==='authorized'?3:4
+ const priority=(state:RecordView['state'])=>state==='hold'?0:state==='overdue'||state==='sent'?1:state==='offered'?2:state==='authorized'?3:4
  return priority(a.state)-priority(b.state)
 }

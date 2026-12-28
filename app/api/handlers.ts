@@ -21,20 +21,24 @@ import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
+import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
+import {openLateSql,pausedSql} from '../transfer-sql'
 import {donorSummaryQuery,fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
 import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
 import {supportContact} from '../support-contact'
-import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent} from '../data';
+import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent, type TransferTimeout} from '../data';
 
 import {practiceAction,practiceIdentity,type PracticeRole} from './practice-server'
 import {failureLabels} from '../enrollment-feedback'
 import {checkIncidents,noticeAddress,readHealth} from '../health-server'
 import {feedbackToday,recordFeedback} from '../enrollment-feedback-server'
-type Entry=Omit<RecordView,'proof'|'email'|'note'> & {student:string; code:string; donor:string|null; payment:string|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number;ktxAt?:number|null}
+type Entry=Omit<RecordView,'proof'|'email'|'note'|'transferExpiresAt'|'reportedAt'> & {student:string; code:string; donor:string|null; payment:string|null; transferExpiresAt?:number|null; reportedAt?:number|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number;ktxAt?:number|null}
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
-class Alert extends Error {constructor(message:string,readonly status=400){super(message)}}
+// Consent and transfer deadlines use the server clock before anything is read or changed.
+const settleAll=async()=>(await Promise.all([settleDeadlines(),settleTransfers()])).some(Boolean)
+class Alert extends Error {constructor(message:string,readonly status=400,readonly state?:string){super(message)}}
 function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asserts v {if(!v)throw new Alert(msg,code)}
 // The duplicate check belongs to the INSERT, not a prior read. Concurrent applications cannot both pass.
 const sameProof="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.scan IS NOT NULL AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.digest') IN (?,?)"
@@ -82,11 +86,13 @@ function requirePaymentKey(){
 }
 function error(e:unknown){
  if(e instanceof ProofStorageError)return json({error:e.message},503)
- if(e instanceof Alert||e instanceof MissionError)return json({error:e.message},e.status);
+ if(e instanceof Alert)return json({error:e.message,state:e.state},e.status)
+ if(e instanceof MissionError)return json({error:e.message},e.status);
  if(e instanceof Error && /UNIQUE constraint/i.test(e.message))return json({error:'이미 접수된 신청 또는 진행 중인 연결이 있습니다. 내역을 확인해 주세요.'},409);
  return json({error:'처리하지 못했습니다. 새로고침하여 진행 상태를 먼저 확인해 주세요.'},500)
 }
-const basic=(r:Entry):RecordView=>({id:r.id,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed,expiresAt:r.state==='offered'?r.expiresAt:undefined});
+const basic=(r:Entry):RecordView=>({id:r.id,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed,expiresAt:r.state==='offered'?r.expiresAt:undefined,
+ transferExpiresAt:['authorized','overdue','sent'].includes(r.state)?r.transferExpiresAt??undefined:undefined,reportedAt:r.reportedAt??undefined});
 const paths=(r:Entry):string[]=>r.proof?JSON.parse(r.proof):[];
 const review=(r:Entry)=>({...basic(r),verifiedCode:!r.code.startsWith('direct:'),byMail:r.code.startsWith('mail:'),inbound:r.inbound,outbound:r.outbound,note:r.note||'',proof:paths(r).length});
 async function cleanup(r:Entry){
@@ -105,7 +111,7 @@ function claimCheckin(items:ReturnType<typeof parseScan>){
  return {coach,valid}
 }
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
-const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state='hold') AND "+eligibleClaim('r')
+const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
  const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
@@ -155,7 +161,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   restrictMailOrigin(req,mail)
   return json({accessOnly:true,serverNow:Date.now(),config,mail})
  }
- if(await settleDeadlines()&&!practice)publicFunding.clear()
+ if(await settleAll()&&!practice)publicFunding.clear()
  const serverNow=Date.now(),config=await settings(practice)
  const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
  const loadFunding=()=>fundingSummary(env.DB!)
@@ -166,7 +172,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
- let disputes:Record<string,unknown>[]|undefined,matchVersion=0
+ let disputes:Record<string,unknown>[]|undefined,matchVersion=0,lapsed:TransferTimeout[]|undefined
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
@@ -174,18 +180,19 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   const operatorTime=checkins?"CASE WHEN state='pending' THEN (SELECT submitted FROM ktx_missions WHERE event=? AND student=r.student AND state='approved') END AS ktxAt,":""
   const queries=operator?[
    sql("SELECT "+operatorTime+"id,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
-   sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
+   sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,p.transferExpiresAt,p.reportedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
    disputeQuery(true,user),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
    sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
-   sql("SELECT p.*,r.amount fullAmount,EXISTS(SELECT 1 FROM parts h WHERE h.parent=p.parent AND h.state='hold') paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
+   sql("SELECT p.*,r.amount fullAmount,"+pausedSql('p.parent')+" paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
    disputeQuery(false,user),
    sql(donorSummaryQuery,user,user,user)
   ]
+  queries.push(timeoutsQuery(operator,user))
   if(!practice&&operator)queries.push(missionList())
   else if(checkins&&user&&req.headers.has('x-ride-session'))queries.push(ownMission(user))
-  const [claims,shares,cases,changes,checkin]=await env.DB!.batch<Record<string,unknown>>(queries)
+  const [claims,shares,cases,changes,expired,checkin]=await env.DB!.batch<Record<string,unknown>>(queries)
   if(operator&&checkin)ktxQueue=reviewQueue(checkin.results as Parameters<typeof reviewQueue>[0])
   else if(checkin?.results[0]){
    ktxMission=publicMission(checkin.results[0] as Omit<KtxMission,'expires'>)
@@ -207,9 +214,14 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
     if(version>(latest.get(id)?.version||0))latest.set(id,{version,checked,at})
    }
   }
+  const timeouts=expired.results as unknown as TransferTimeout[]
+  const timedOut=new Map(timeouts.map(t=>[t.id,t]))
+  const past=new Map<string,TransferTimeout[]>()
+  for(const t of timeouts)if(t.releasedAt)past.set(t.parent,[...past.get(t.parent)||[],t])
+  if(!operator)lapsed=timeouts.filter(t=>t.mine==='donor'&&t.releasedAt)
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
-   const v={...basic(p),accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
+   const v={...basic(p),accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,timeout:timedOut.get(p.id),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
    if(!operator&&p.donor===user)giving.push(v)
    const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
   }
@@ -219,7 +231,8 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    // A re-opened, manually closed shortfall stays frozen in storage. Show the
    // same in-review parent and zero available funds as any other paused claim.
    const state=r.state==='unconfirmed'&&children.some(p=>p.state==='hold')?'ready':r.state
-   const info:RecordView={...review(r),state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
+   const history=operator||r.student===user?past.get(r.id):undefined
+   const info:RecordView={...review(r),timeouts:history,frozen:history?.some(t=>t.lateAt&&!t.lateClosedAt)||undefined,state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    if(!practice&&r.state==='pending'&&(operator||r.student===user)){
     const marks=parseScan(r.scan),mission=claimCheckin(marks)
     if(operator){
@@ -268,12 +281,12 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion})
+ return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
  }catch(e){return error(e)}
 }
 
 const campusPath='settings/kakao-campus-v1.json'
-const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',enroll:'회원 인증 검토 요청',taxiConfirm:'동행 출발 확정',taxiAlert:'택시 동행 신고 접수'}
+const events:Record<string,string>={apply:'교통비 신청 접수',report:'송금 문제 신고',answerTransfer:'기한 이후 송금 확인 요청',reportLate:'종료된 연결의 송금 신고',enroll:'회원 인증 검토 요청',taxiConfirm:'동행 출발 확정',taxiAlert:'택시 동행 신고 접수'}
 export function checkOperations(now:number){return checkIncidents(now,unlock)}
 async function notify(action:string){
  const event=events[action];if(!event)return
@@ -377,12 +390,17 @@ export async function performAction(req:Request,practice?:PracticeRole){
   }else await sql('DELETE FROM alerts WHERE id=1').run()
   return json({ok:true})
  }
- if(await settleDeadlines()&&!practice)publicFunding.clear()
+ if(await settleAll()&&!practice)publicFunding.clear()
  if(['startDispute','answerDispute','finishDispute','reopenDispute'].includes(a))return await disputeAction(b,user,admin)
  if(a==='readNotices'){
   check(user,'개인 내역을 먼저 불러오세요.',401)
   check(Array.isArray(b.ids)&&b.ids.length>0&&b.ids.length<=40&&b.ids.every((id:unknown)=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)),'알림을 다시 선택해 주세요.')
   await markRead(user,b.ids);return json({ok:true})
+ }
+ if(transferActions.includes(a)){
+  const response=await transferAction(b,user,admin)
+  if(response.ok&&!practice&&(a==='reportLate'||a==='answerTransfer'&&b.answer==='paid'))await notify(a)
+  return response
  }
  const cfg=await settings(practice)
  const requireAdmin=()=>check(admin,'운영자만 사용할 수 있습니다.',403)
@@ -528,19 +546,21 @@ export async function performAction(req:Request,practice?:PracticeRole){
     WHERE available>0 AND student<>? AND (available<=? OR ?=1)
       AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?)
       AND (? IS NULL OR ?=(SELECT COUNT(*) FROM match_events WHERE donor=? AND kind='matched'))
-      AND NOT EXISTS(SELECT 1 FROM prior WHERE state IN ('offered','authorized','hold'))
+      AND NOT EXISTS(SELECT 1 FROM prior WHERE state IN ('offered','authorized','overdue','hold'))
       AND (SELECT COUNT(*) FROM prior WHERE state='sent')<?
       AND NOT EXISTS(SELECT 1 FROM prior WHERE student=candidate.student AND state IN ('sent','unconfirmed'))
-      AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done'))
+      AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done')
+        AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.donor=? AND t.parent=candidate.id))
     ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt`,
     user,user,partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,
-    version,version,user,ceiling,practice?1:0)
+    version,version,user,ceiling,practice?1:0,user)
   const [matched]=await env.DB!.batch([insert,matchNotice(partId)])
   const row=matched.results[0]
   if(!row){
    const {results}=await sql("SELECT state FROM parts WHERE donor=? UNION ALL SELECT state FROM requests WHERE donor=?",user,user).all<Pick<RecordView,'state'>>()
    const {blocked,pending}=donationPolicy(results)
    if(blocked==='hold')throw new Alert('신고 확인 중에는 새 후원을 연결할 수 없습니다. 내역에서 답변을 확인해 주세요.',409)
+   if(blocked==='overdue')throw new Alert('송금 제한시간이 끝난 후원이 있습니다. 내역에서 송금 여부를 먼저 알려 주세요.',409)
    if(blocked==='active')throw new Alert('학생 동의나 송금을 기다리는 후원이 있습니다. 내역을 먼저 확인해 주세요.',409)
    if(blocked==='limit')throw new Alert('수령 확인 대기가 '+pendingReceiptLimit+'건입니다. 한 건이 확인되면 다시 후원할 수 있습니다.',409)
    if(version===null?pending>0:version!==await sql("SELECT COUNT(*) n FROM match_events WHERE donor=? AND kind='matched'",user).first('n'))
@@ -573,15 +593,22 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(!await sql("SELECT 1 FROM trips WHERE state<>'ended'").first(),'먼저 모든 택시 동행 회차를 종료해 주세요.')
   check(!await sql("SELECT 1 FROM taxi_alerts WHERE seen=0").first(),'택시 동행 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM disputes WHERE closed=0").first(),'미종결 신고를 먼저 확인하세요.')
+  check(!await sql('SELECT 1 FROM transfer_timeouts WHERE lateAt>0 AND lateClosedAt=0').first(),'기한이 지난 송금 신고를 먼저 확인하세요.')
   check(!await sql("SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')").first(),'진행 중인 신청과 신고를 먼저 처리해 주세요.')
   check(!await sql("SELECT 1 FROM enrollments WHERE state='pending'").first(),'회원 인증 검토를 먼저 완료해 주세요.')
   check(!await sql("SELECT 1 FROM ktx_missions WHERE state='pending'").first(),'현장 사진 검토를 먼저 완료해 주세요.')
   check(!await retryReviewed(),'삭제 대기 중인 증빙이 남았습니다. 사진 정리 후 마감해 주세요.',409)
-  const safe=" NOT EXISTS(SELECT 1 FROM taxi_alerts WHERE seen=0) AND NOT EXISTS(SELECT 1 FROM ktx_missions WHERE image IS NOT NULL OR state='pending') AND NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['disputes','reconciliation_log','match_events','parts','ktx_missions','ktx_checkins','enrollments','suwings_review_counts','taxi_alerts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
+  const safe=" NOT EXISTS(SELECT 1 FROM transfer_timeouts WHERE lateAt>0 AND lateClosedAt=0) AND NOT EXISTS(SELECT 1 FROM taxi_alerts WHERE seen=0) AND NOT EXISTS(SELECT 1 FROM ktx_missions WHERE image IS NOT NULL OR state='pending') AND NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
+  const result=await env.DB!.batch([...['disputes','transfer_timeouts','reconciliation_log','match_events','parts','ktx_missions','ktx_checkins','enrollments','suwings_review_counts','taxi_alerts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
+  if(part&&user&&(a==='send'||a==='reveal')){
+   // A retry after a lost response must not look like a failed notification.
+   if(a==='send'&&r?.donor===user&&r.state==='sent'&&b.rev===r.rev-1)return json({ok:true,state:r.state})
+   if(r?.donor===user&&r.state==='overdue')throw new Alert(overdueText,409,'overdue')
+   if(!r&&await sql('SELECT 1 FROM transfer_timeouts WHERE id=? AND donor=? AND releasedAt>0',id,user).first())throw new Alert(lapsedText,409,'lapsed')
+  }
   check(r&&r.rev===b.rev,['accept','release'].includes(a)?'동의 시간이 지났거나 연결 상태가 바뀌었어요. 새 내역을 확인해 주세요.':stale,409)
   if(a==='releaseUnopened'){requireAdmin();return await releaseUnopened(b,r)}
   const student=!!user&&r.student===user,donor=!!user&&r.donor===user
@@ -600,6 +627,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(!part&&(r.received||0)<r.amount,'마감할 신청을 확인하세요.')
     next=await sql("SELECT 1 FROM parts WHERE parent=? AND state='unconfirmed'",id).first()?'unconfirmed':'partial'
     check(next==='unconfirmed'||(r.received||0)>0,'수령 금액을 확인하세요.')
+    check(!await sql('SELECT 1 WHERE '+openLateSql('?'),id).first(),'기한이 지난 송금 신고를 먼저 확인하세요.',409)
     break
    case 'approve':case 'reject':
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
@@ -640,22 +668,25 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(donor&&r.payment,'송금 정보를 볼 수 없습니다.',403);at('authorized')
     const tracked=r.payment.startsWith('v2:')
     const account=await unlock((tracked?'v2:':'')+id+':'+user,tracked?r.payment.slice(3):r.payment)
+    if(part){
+     const opened=await openAccount({...r,parent:r.parent!},user)
+     check(opened,'연결이 바뀌었거나 문제 확인 중입니다. 송금을 멈추고 내역을 확인해 주세요.',409)
+     return json({...account as object,...opened})
+    }
+    // Older direct connections predate split funding and have no transfer deadline.
     // The disclosure and release share a conditional write. Never return plaintext
     // on a lost race. Repeated reads keep the original timestamp and payment rev.
-    const guard=part?
-     "NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold') AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND r.state='ready' AND "+eligibleClaim('r')+")":
-     eligibleClaim('requests')
-    const revealed=await sql(`UPDATE ${part?'parts':'requests'}
+    const revealed=await sql(`UPDATE requests
       SET accountOpenedAt=CASE WHEN accountOpenedAt=0 THEN ? ELSE accountOpenedAt END
-      WHERE id=? AND rev=? AND state='authorized' AND donor=? AND payment=? AND ${guard}`,
+      WHERE id=? AND rev=? AND state='authorized' AND donor=? AND payment=? AND ${eligibleClaim('requests')}`,
       Date.now(),id,r.rev,user,r.payment).run()
     check(revealed.meta.changes,'연결이 바뀌었거나 문제 확인 중입니다. 송금을 멈추고 내역을 확인해 주세요.',409)
     return json(account)
    }
    case 'send':check(donor);at('authorized');next='sent';payment=null;break;
-   case 'receive':check(student);at('sent','authorized');next='done';payment=null;break;
+   case 'receive':check(student);at('sent','authorized','overdue');next='done';payment=null;break;
    case 'report':
-    check(student||donor||admin,'신고 권한이 없습니다.',403);at('authorized','sent')
+    check(student||donor||admin,'신고 권한이 없습니다.',403);at('authorized','overdue','sent')
     check(validReport(b),'신고 유형과 확인 항목을 선택하고 연락처·계좌·링크 없이 2~160자로 작성하세요.')
     next='hold';payment=null;break;
    case 'resolve':throw new Alert('신고 관리에서 양측의 답변을 확인하고 처리하세요.',409)
@@ -669,12 +700,16 @@ export async function performAction(req:Request,practice?:PracticeRole){
   if(a==='report')notices.push(recordDispute(b,r,student?'student':donor?'donor':'operator',changed))
   if(part){
    check(['accept','reveal','release','send','receive','report'].includes(a),'분할 후원 상태를 확인해 주세요.')
-   const guardConsent=a==='accept'?" AND NOT EXISTS(SELECT 1 FROM parts h WHERE h.parent=parts.parent AND h.state='hold') AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND "+eligibleClaim('r')+")":""
+   const guardConsent=a==='accept'?" AND NOT "+pausedSql('parts.parent')+" AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND "+eligibleClaim('r')+")":a==='send'?guardTransfer:''
    const change=owner?
-    sql("UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,accountOpenedAt=CASE WHEN state='offered' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?"+guardDeadline+guardConsent,next,changed,note,payment,sender,id,r.rev,r.state,changed):
+    sql("UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,accountOpenedAt=CASE WHEN state='offered' THEN 0 ELSE accountOpenedAt END,reportedAt=COALESCE(?,reportedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?"+guardDeadline+guardConsent,next,changed,note,payment,sender,a==='send'?changed:null,id,r.rev,r.state,changed,...(a==='send'?[changed]:[])):
     sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
    // Keep the parent summary and the per-donor transition in one transaction.
-   const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed)])
+   const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed),...(a==='receive'?[syncTimeout(id,changed)]:[])])
+   if(!result[0].meta.changes&&a==='send'&&r.transferExpiresAt&&r.transferExpiresAt<=Date.now()){
+    await settleTransfers()
+    throw new Alert(overdueText,409,'overdue')
+   }
    check(result[0].meta.changes,stale,409)
   }else{
    // The approval must still cover the same stored evidence and policy, and

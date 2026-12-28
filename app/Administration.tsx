@@ -8,7 +8,9 @@ import {BusReview,TravelCheckin} from './BusReview'
 import {MailManager} from './Mail'
 import {TaxiManager} from './Taxi'
 import {Alerts} from './Alerts'
-import {archiveTasks,inReview,matchStatus} from './operations'
+import {archiveTasks,inReview,matchStatus,transferCase,transferFilters} from './operations'
+import {TransferRelease,TransferHistory,TransferTimeline} from './TransferDesk'
+import {transferMinutes} from './transfer-policy'
 import {canReleaseUnopened} from './unresponsive'
 import {OperatorNote} from './OperatorNote'
 import './operations.css'
@@ -34,6 +36,7 @@ function Matches({data:d,filter,select}:{data:Dashboard;filter:string;select:(va
  const items:[string,string,number][]=[
   ['pending','영수증 검토',d.queue.filter(r=>r.state==='pending').length],
   ['soon','동의 만료 임박',parts.filter(r=>matchStatus(r,d.serverNow).soon).length],
+  ['check','송금 확인 필요',d.queue.filter(r=>transferCase(r,'check')).length],
   ['late','30분 경과',parts.filter(r=>matchStatus(r,d.serverNow).late).length],
   ['hold','입금 문제 신고',parts.filter(r=>r.state==='hold').length]
  ]
@@ -43,7 +46,7 @@ function Matches({data:d,filter,select}:{data:Dashboard;filter:string;select:(va
    <span>{label}</span><strong>{count}건</strong>
   </button>)}</div>
   <div className="row"><span>학생 동의 대기 <b>{parts.filter(p=>p.state==='offered').length}건</b></span><span>행사 누적 자동 해제 <b>{d.matchOps?.expired??0}건</b></span></div>
-  <p className="small">분할 후원은 연결별로 셉니다. 동의 기한이 5분 이내인 건만 만료 임박으로 표시합니다. 계좌 제공 이후에는 자동 재배정하지 않습니다.</p>
+  <p className="small">분할 후원은 연결별로 셉니다. 동의 기한이 5분 이내인 건만 만료 임박으로 표시합니다. 계좌를 처음 확인하고 {transferMinutes}분 안에 송금을 알리지 않으면 ‘송금 확인 필요’로 바뀝니다. 미송금이 확인된 금액만 다시 후원 대기로 돌아갑니다.</p>
  </div>
 }
 function MatchTime({r,now,practice}:{r:RecordView;now:number;practice:boolean}){
@@ -55,13 +58,14 @@ function MatchTime({r,now,practice}:{r:RecordView;now:number;practice:boolean}){
    <strong>{remaining===0?'기한 경과 · 해제 처리 확인 중':(soon?'만료 임박 · ':'')+remainingText(remaining)}</strong>
    <span>동의 기한 {mark(r.expiresAt!)}</span></>}
  </div>
- const event={ready:'후원 대기',authorized:'계좌 제공 동의',sent:'송금 알림',hold:'신고 접수',done:'수령 확인',partial:'일부 수령 마감',unconfirmed:'미확인 종료',cancelled:'취소',rejected:'반려'}[r.state]
+ const event={ready:'후원 대기',authorized:'계좌 제공 동의',overdue:'송금 제한시간 종료',sent:'송금 알림',hold:'신고 접수',done:'수령 확인',partial:'일부 수령 마감',unconfirmed:'미확인 종료',cancelled:'취소',rejected:'반려'}[r.state]
  const access=r.accountOpenedAt===0?'계좌 미열람':r.accountOpenedAt&&r.accountOpenedAt>0?'계좌 최초 열람 '+mark(r.accountOpenedAt):'계좌 열람 여부 불명'
  return <div className={'ops-time'+(late?' ops-due':'')}>
   <span>{event} {mark(r.changed)}</span>
   {(r.state==='authorized'||r.state==='sent')&&<strong>{Math.floor(elapsed/60000)}분 경과{late?' · 수동 확인 필요':''}</strong>}
-  {!practice&&['authorized','sent','hold','unconfirmed'].includes(r.state)&&<p>{access}</p>}
-  {!practice&&(r.state==='authorized'||r.state==='sent')&&(r.state==='authorized'&&r.accountOpenedAt===0
+  {!practice&&['authorized','overdue','sent','hold','unconfirmed'].includes(r.state)&&<p>{access}</p>}
+  <TransferTimeline r={r} now={now}/>
+  {!practice&&!r.transferExpiresAt&&(r.state==='authorized'||r.state==='sent')&&(r.state==='authorized'&&r.accountOpenedAt===0
     ?!late&&<p>학생 동의 후 30분이 지나도 계좌를 열지 않으면 운영자가 해제할 수 있습니다.</p>
     :<p>경과 시간만으로 해제할 수 없습니다. 응답이 없으면 추가 송금 중단을 안내하고 아래에서 신고해 양측에 거래 확인을 요청하세요.</p>)}
  </div>
@@ -160,7 +164,9 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    context={'연결 '+showCode(r.id)+' · '+won(r.amount)}
    description="학생 동의 후 30분 이상 계좌 미열람 상태입니다. 연결을 해제하면 계좌 정보를 삭제하고 이번 금액만 후원 대기로 돌립니다."
    onConfirm={note=>void run('releaseUnopened',{id:r.id,rev:r.rev,note,confirm:true},'미열람 연결을 해제했습니다.')}/>}
- {!practice&&['authorized','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
+ {s==='overdue'&&<TransferRelease r={r} run={run} now={now}/>}
+ {!r.parent&&<TransferHistory r={r} run={run}/>}
+ {!practice&&['authorized','overdue','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
  {s==='hold'&&desk&&<><Note>신고가 접수되어 이 연결은 보류 중입니다. 양측 답변과 처리 결과를 신고 관리에서 확인하세요.</Note>
  <button className="btn soft" type="button" onClick={()=>desk(r.id)}>신고 관리 열기</button></>}
  {s==='unconfirmed'&&!r.parts?.length&&desk&&<><Note>수령 집계와 재배정에서 제외된 금액입니다. 뒤늦게 입금 제보가 오면 신고 관리에서 재검토하세요.</Note>
@@ -203,7 +209,7 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {tab==='mail'&&<div className="stack"><MailManager data={d} run={run}/>{exceptions>0&&<EnrollmentReview data={d} run={run}/>}</div>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
  {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={choose}/>
- <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="ongoing">진행 중인 신청</option><option value="finished">수령 마감</option><option value="risk">추가 확인 {flagged}건</option><option value="cleanup">사진 삭제 재시도</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="ongoing">진행 중인 신청</option><option value="finished">수령 마감</option><option value="risk">추가 확인 {flagged}건</option><option value="cleanup">사진 삭제 재시도</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(transferFilters).map(([k,v])=><option key={k} value={k}>{v}</option>)}{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
  <input type="search" aria-label="신청 번호 검색" placeholder="신청·연결·택시 정산 번호 검색" value={query} onChange={e=>{setQuery(e.target.value);paginate(1)}}/>
  {!rows.length&&<div className="box stack">
    <p>{filter||query?'조건에 맞는 신청이 없습니다.':d.config.accepting?'아직 신청이 없습니다. 학생이 영수증을 제출하면 여기에 표시됩니다.':'교통비 신청 접수가 닫혀 있습니다.'}</p>

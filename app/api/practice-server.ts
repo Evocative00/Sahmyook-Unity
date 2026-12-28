@@ -3,9 +3,9 @@ import {env} from 'cloudflare:workers'
 // Only the authenticated practice route can choose these actors. Never take
 // a real account ID, guest key, role override or session from a form.
 const actions={
- student:['apply','accept','receive','release','cancel'],
- donor:['match','reveal','send','release'],
- admin:['start','reset','approve','reject','reconcile','closePartial','cancel','cleanup','release']
+ student:['apply','accept','receive','release','cancel','answerTransfer'],
+ donor:['match','reveal','send','release','answerTransfer'],
+ admin:['start','reset','approve','reject','reconcile','closePartial','cancel','cleanup','release','releaseTransfer']
 }
 export type PracticeRole=keyof typeof actions
 export const validRole=(role:string|null):role is PracticeRole=>!!role&&Object.hasOwn(actions,role)
@@ -35,7 +35,7 @@ async function start(){
 async function reset(){
  // This private database has no real identities, owner sessions or R2.
  const db=env.DB!
- const tables=['reconciliation_log','match_events','parts','proof_chunks','requests','enrollments','student_mail','settings']
+ const tables=['transfer_timeouts','reconciliation_log','match_events','parts','proof_chunks','requests','enrollments','student_mail','settings']
  await db.batch(tables.map(table=>db.prepare('DELETE FROM '+table+' WHERE EXISTS(SELECT 1 FROM practice_instance WHERE id=1)')))
 }
 export async function practiceAction(role:PracticeRole,action:string,b:Record<string,unknown>){

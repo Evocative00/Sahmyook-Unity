@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import {validDisputeText,disputeCategories,type Dispute,type RideNotice,type RecordView} from './data'
 import {changeNotices} from './match-server'
+import {syncTimeout} from './transfer-server'
 import {canCloseUnconfirmed,canReleaseUnopened,unopenedDelay,unansweredDelay} from './unresponsive'
 
 const q=(s:string,...args:unknown[])=>args.length?env.DB!.prepare(s).bind(...args):env.DB!.prepare(s)
@@ -146,7 +147,7 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
     q("DELETE FROM parts WHERE id=? AND state='hold' AND changes()>0",c.ref)
  const notices=unconfirmed?[notify(c,'unconfirmed',now)]:changeNotices(paid?'receive':'resolve',{...c,id:c.ref},now)
  const batch=[finish,movement,...notices]
- if(!direct)batch.push(parentUpdate(c.parent,now))
+ if(!direct)batch.push(parentUpdate(c.parent,now),syncTimeout(c.ref,now))
  const [result]=await env.DB!.batch(batch)
  return result.meta.changes?complete():fail(stale,409)
 }

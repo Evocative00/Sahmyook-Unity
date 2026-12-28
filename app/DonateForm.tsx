@@ -5,6 +5,7 @@ import {ChevronDown, Heart, Info} from 'lucide-react'
 import {Agree, Field, Result, type Run} from './Ride'
 import {privacy, won, type Dashboard} from './data'
 import {donationPolicy,pendingReceiptLimit} from './donation-policy'
+import {transferMinutes} from './transfer-policy'
 import './donate-form.css'
 
 const amounts = [5000, 10000, 20000, 50000]
@@ -13,6 +14,7 @@ const cheers = ['조심히 들어가요!', '오늘도 고생했어요!']
 export function donationStatus(d:Dashboard){
  const {pending,blocked}=donationPolicy(d.giving)
  const reason=blocked==='hold'?'신고 처리 중에는 새 후원을 연결할 수 없어요. 내역에서 해당 신고를 확인해 주세요.'
+  :blocked==='overdue'?'송금 제한시간이 끝난 후원이 있어요. 후원 내역에서 송금 여부를 먼저 알려 주세요. 추가로 송금하지 마세요.'
   :blocked==='active'?'진행 중인 후원이 있어요. 후원 내역에서 최신 상태를 확인해 주세요. 이미 이체했다면 다시 송금하지 마세요.'
   :blocked==='limit'?'수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 학생이 수령을 확인하면 다시 후원할 수 있어요.'
   :!d.config.funding?'현재 후원 연결을 받고 있지 않습니다.'
@@ -112,7 +114,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    <Agree>연습용 표시명을 가상 학생에게 보여 주는 데 동의합니다.</Agree></>
   :<><div className="donate-notice">
    <Info size={18} aria-hidden="true"/>
-   <p><b>자동 이체되지 않아요.</b> 학생이 {d.config.responseMinutes}분 안에 동의하지 않으면 연결이 풀려요. 동의 후에는 자동 해제되지 않아요. 내역에서 확인 후 위 표시명으로 본인 몫만 한 번 송금하세요.</p>
+   <p><b>자동 이체되지 않아요.</b> 학생이 {d.config.responseMinutes}분 안에 동의하지 않으면 연결이 풀려요. 동의하면 내역에서 계좌를 확인하고, <b>처음 확인한 때부터 {transferMinutes}분 이내</b>에 위 표시명으로 본인 몫만 한 번 송금한 뒤 ‘보냈어요’를 눌러 주세요. 시간이 지나면 다른 후원자에게 연결될 수 있어요.</p>
   </div>
   <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>
   <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>

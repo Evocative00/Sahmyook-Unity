@@ -10,6 +10,7 @@ import {Card,type Run} from './Ride'
 import {Review} from './Administration'
 import {Entry} from './Settlement'
 import {ServerOffset} from './OfferClock'
+import {transferMinutes} from './transfer-policy'
 import {eligibility,type FareDraft} from './application-flow'
 import {ledger} from './ledger'
 import type {Dashboard} from './data'
@@ -26,7 +27,7 @@ const steps=[
   {role:'admin',title:'영수증 검토',tip:'제출된 증빙과 신청 금액을 비교하고 승인하세요.'},
   {role:'donor',title:'후원 연결',tip:'후원 한도와 표시명을 확인하고 연결을 요청하세요. 분할 후원도 가능해요.'},
   {role:'student',title:'계좌 제공 동의',tip:'가상 계좌를 확인하고 연습 후원자에게 송금 정보를 전달하세요.'},
-  {role:'donor',title:'가상 송금 알림',tip:'송금 정보를 확인하고 실제 이체 없이 ‘보냈어요’를 누르세요.'},
+  {role:'donor',title:'가상 송금 알림',tip:'계좌를 확인하면 '+transferMinutes+'분 제한시간이 시작돼요. 실제 이체 없이 ‘보냈어요’를 누르세요.'},
   {role:'student',title:'수령 확인',tip:'연결 금액을 확인하고 ‘전액 받았어요’를 누르세요.'},
   {role:'admin',title:'정산 대조',tip:'정산 내역을 펼쳐 연결별 금액과 수령액을 비교한 뒤 대조 완료로 표시하세요.'},
   {role:'admin',title:'연습 완료',tip:'교통비 신청부터 수령액 대조까지 모두 마쳤어요. 다시 연습하려면 연습 내역을 초기화하세요.'},
@@ -43,7 +44,7 @@ function progress(admin:Dashboard){
   if(!current)return {step:0,remaining:0}
   const {connections,waiting,checked}=ledger(current)
   const active=connections.find(p=>p.state!=='done')
-  const step=current.state==='pending'?1:active?.state==='offered'?3:active?.state==='authorized'?4:
+  const step=current.state==='pending'?1:active?.state==='offered'?3:active?.state==='authorized'||active?.state==='overdue'?4:
     active?.state==='sent'?5:waiting>0?2:checked?7:6
   return {step,remaining:waiting}
 }
@@ -87,7 +88,7 @@ function RoleView({view,run}:{view:Snapshot;run:Run}){
   }
   const student=role==='student'
   const records=student?data.mine:data.giving
-  const canGive=!student&&data.stats.waiting>0&&!records.some(r=>['offered','authorized','sent','hold'].includes(r.state))
+  const canGive=!student&&data.stats.waiting>0&&!records.some(r=>['offered','authorized','overdue','sent','hold'].includes(r.state))
   return <ServerOffset.Provider value={view.offset}>
     <div className="stack">
       {student&&newClaim(data)&&<Application data={data} run={run} draft={draft} save={save}

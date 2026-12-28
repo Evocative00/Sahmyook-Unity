@@ -2,7 +2,7 @@ import type {Dashboard,RecordView} from './data'
 
 // Idle signup follows the normal one-minute interval. A submitted review still counts as active.
 const liveScreens=new Set(['apply','give','funding','taxi','me'])
-const liveStates=new Set(['pending','ready','offered','authorized','sent','hold'])
+const liveStates=new Set(['pending','ready','offered','authorized','overdue','sent','hold'])
 
 export function isPublicSummaryPage(page:string):boolean{
  return page==='home'||page==='funding'
