@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useLayoutEffect,useRef,useState,type FormEvent} from 'react'
+import {useContext,useEffect,useLayoutEffect,useRef,useState,type FormEvent} from 'react'
 import {ArrowRight,ChevronLeft,Clock3,House,Plus,Search,School,ShieldCheck,UsersRound} from 'lucide-react'
 import {MailLink} from './Mail'
 import {Support} from './Support'
@@ -11,6 +11,9 @@ import {cutoff,phase,routeName,useTripTime,when} from './taxi-time'
 import {availableChoice,flexible,hhmm,rankDepartures,studentTime,timeChoices,type RoomChoice} from './taxi-rooms'
 import {actionId,RoomConsent,RoomRow,RoomTime,showTicket,type PickRoom} from './TaxiRoomForm'
 import {openLegs,RecruitSheet} from './TaxiRecruit'
+import {TaxiWatchPicker} from './TaxiWatchPicker'
+import {TaxiWatches} from './TaxiWatches'
+import type {Vacancy} from './taxi-watch'
 import {ListPicker,type PickGroup} from './ListPicker'
 import {inTime,timeBands} from './taxi-places'
 import {catalogTime,stationMatches,stationOptions,stationQuery} from './taxi-station-choices'
@@ -149,6 +152,8 @@ function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
   return !!station&&stationMatches(station,query)
  }
  const canRecruit=verified&&openLegs(data,now).includes(leg)
+ const watches=useContext(TaxiWatches)
+ const watching=watches?.items.filter(w=>w.direction===leg)??[]
  const narrowed=!!(query||region||time||openOnly)
  const filtered=visible.filter(t=>(!region||t.region===region||directionOf(t.region||'')===region)&&inTime(t.departure,time)&&
   (!openOnly||phase(t,now)==='모집 중')&&
@@ -182,6 +187,8 @@ function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
     <a href={data.mail.verified?'#verify':'#login'}>{data.mail.verified?'인증 확인':'로그인'}</a>
    </div>}
    {canRecruit&&<button type="button" className="btn main" aria-haspopup="dialog" onClick={()=>recruit(true)}><Plus aria-hidden="true"/>{recruitText.open}</button>}
+   {watches&&verified&&(canRecruit||watching.length>0)&&<TaxiWatchPicker slots={slots} leg={leg} now={now}
+    initialQuery={stationQuery(query)} initialArea={region} watches={watching} add={watches.add} remove={watches.remove}/>}
    {recruiting&&<RecruitSheet data={data} run={run} now={now} leg={leg} initialQuery={stationQuery(query)} initialArea={region}
     close={()=>recruit(false)} done={d=>{recruit(false);go(d)}} choose={next=>{recruit(false);choose(next)}}/>}
    {visible.length>0&&<label className="trip-search"><Search size={19} aria-hidden="true"/>
@@ -221,7 +228,7 @@ function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
  </>
 }
 
-export function Taxi({data,run}:Props){
+export function Taxi({data,run,requested,consumed}:Props&{requested?:Vacancy;consumed?:()=>void}){
  const taxi=data.taxi
  const current=taxi.currents??(taxi.current?[taxi.current]:[])
  const bills=taxi.settlements??(taxi.settlement?[taxi.settlement]:[])
@@ -229,15 +236,21 @@ export function Taxi({data,run}:Props){
  const active=current.find(t=>!t.confirmed)
  const available=taxi.slots.find(s=>s.state==='open'&&cutoff(s)>now&&!bills.some(b=>b.direction===s.direction))
  // Stay on the selected leg when a live update turns a meeting into a receipt.
- const [leg,setLeg]=useState<TaxiDirection>(()=>active?.direction??bills[0]?.direction??available?.direction??'inbound')
+ const [leg,setLeg]=useState<TaxiDirection>(()=>requested?.direction??active?.direction??bills[0]?.direction??available?.direction??'inbound')
  const [choice,setChoice]=useState<RoomChoice|null>(null)
  function choose(direction:TaxiDirection,next?:RoomChoice){
   setLeg(direction)
   setChoice(next??null)
  }
+ // Opening a vacancy only enters the existing review. Membership still requires both consents.
+ useEffect(()=>{
+  if(!requested)return
+  choose(requested.direction,{mode:'join',trip:requested.trip,team:requested.team})
+  consumed?.()
+ },[requested])
  const riding=current.find(t=>t.direction===leg)
  const bill=bills.find(b=>b.direction===leg)
- useEffect(()=>{if(riding||bill)setChoice(null)},[riding,bill])
+ useEffect(()=>{if((riding||bill)&&(!requested||leg===requested.direction))setChoice(null)},[riding,bill,leg,requested])
  return <div className="taxi stack">
   <div className="trip-directions" role="group" aria-label="이동 방향">
    {(['inbound','outbound'] as const).map(d=>{

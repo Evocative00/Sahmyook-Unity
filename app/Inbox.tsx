@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useRef,useState} from 'react'
+import {useContext,useEffect,useRef,useState} from 'react'
 import {Bell,BellRing,CheckCheck,ChevronRight,Clock3,X} from 'lucide-react'
 import {showCode,won,type Dashboard,type RideNotice} from './data'
 import {photoInviteTitle} from './ktx-checkin'
@@ -7,6 +7,9 @@ import {transferMinutes} from './transfer-policy'
 import type {Run} from './Ride'
 import {storedKey} from './Receipt'
 import {currentLogin} from './student-session'
+import {TaxiWatches} from './TaxiWatches'
+import {hhmm} from './taxi-rooms'
+import {directionTag} from './taxi-text'
 import './inbox.css'
 
 const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
@@ -48,7 +51,7 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
  const dialog=useRef<HTMLDialogElement>(null)
  const active=useRef<Notification|null>(null)
  const generation=useRef(0)
- const previous=useRef<{owner:string;time:number;ids:Set<string>}|null>(null)
+ const previous=useRef<{owner:string;time:number;ids:Set<string>;rooms:Set<string>}|null>(null)
  const [enabled,enable]=useState(false)
  const [requesting,request]=useState(false)
  const [hint,tell]=useState('')
@@ -56,6 +59,9 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
  const [error,fail]=useState('')
  const notices=(data.inbox||[]).slice(0,40)
  const unread=notices.filter(n=>!n.read)
+ const watches=useContext(TaxiWatches)
+ const vacancies=watches?.rooms??[]
+ const totalUnread=unread.length+vacancies.filter(r=>!r.read).length
  const states=new Map([...data.giving,...data.mine,...data.mine.flatMap(r=>r.parts||[])].map(r=>[r.id,r.state]))
  const prompt=unread.find(n=>n.kind==='reminder'&&states.get(n.ref)==='offered')
  function open(){if(!dialog.current?.open)dialog.current?.showModal()}
@@ -73,19 +79,21 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
   // Do not replay history on mount, account changes, or reconnect.
   if(!data.serverNow){previous.current=null;return}
   const entries=data.inbox||[]
-  previous.current={owner,time:data.serverNow,ids:new Set(entries.map(n=>n.id))}
+  previous.current={owner,time:data.serverNow,ids:new Set(entries.map(n=>n.id)),rooms:new Set(vacancies.map(r=>r.id))}
   if(!enabled||!prev||prev.owner!==owner||!owner)return
-  if(!entries.some(n=>!n.read&&!prev.ids.has(n.id)&&n.at>=prev.time))return
+  const newRoom=vacancies.some(r=>!r.read&&!prev.rooms.has(r.id))
+  const newNotice=entries.some(n=>!n.read&&!prev.ids.has(n.id)&&n.at>=prev.time)
+  if(!newRoom&&!newNotice)return
   try{
    stop()
-   const message=new Notification('삼육동행',{body:'새 알림이 도착했어요. 알림함을 확인해 주세요.'})
+   const message=new Notification('삼육동행',{body:newNotice?'새 알림이 도착했어요. 알림함을 확인해 주세요.':'택시 동행에 빈자리가 생겼어요. 알림함에서 확인해 주세요.'})
    message.onclick=()=>{
     if(active.current===message&&identity()===owner){window.focus();open()}
     message.close()
    }
    active.current=message
   }catch{enable(false);tell('이 환경에서는 브라우저 알림을 표시할 수 없어요. 알림함을 이용해 주세요.')}
- },[data.inbox,data.serverNow,enabled])
+ },[data.inbox,data.serverNow,enabled,watches])
  async function toggle(){
   tell('')
   if(enabled){stop();enable(false);return}
@@ -116,13 +124,13 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
   onOpenRecord(n)
  }
  return <>
-  <button className={'inbox-bell'+(prompt?' is-urgent':'')} title={prompt?'학생 동의 마감 임박':'알림함'} aria-haspopup="dialog" aria-label={'알림함, 읽지 않은 알림 '+unread.length+'건'+(prompt?', 동의 마감 임박':'')} onClick={open}>
-   {prompt?<BellRing size={21}/>:<Bell size={21}/>}{unread.length>0&&<span aria-hidden="true">{unread.length}</span>}
+  <button className={'inbox-bell'+(prompt?' is-urgent':'')} title={prompt?'학생 동의 마감 임박':'알림함'} aria-haspopup="dialog" aria-label={'알림함, 읽지 않은 알림 '+totalUnread+'건'+(prompt?', 동의 마감 임박':'')} onClick={open}>
+   {prompt?<BellRing size={21}/>:<Bell size={21}/>}{totalUnread>0&&<span aria-hidden="true">{totalUnread}</span>}
   </button>
   <dialog className="ride-inbox" ref={dialog} aria-labelledby="ride-inbox-title" onClose={()=>fail('')}>
    <div className="inbox-head">
     <h2 id="ride-inbox-title">알림함</h2>
-    {unread.length>0&&<button disabled={saving} onClick={()=>void read(unread)}><CheckCheck size={17}/>모두 읽음</button>}
+    {totalUnread>0&&<button disabled={saving} onClick={()=>{watches?.mark();void read(unread)}}><CheckCheck size={17}/>모두 읽음</button>}
     <button aria-label="알림함 닫기" onClick={()=>dialog.current?.close()}><X size={21}/></button>
    </div>
    <div className="inbox-scroll">
@@ -132,6 +140,20 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
      <p role="status">{hint||'이 탭이 열려 있는 동안 새 알림만 보내요. 브라우저가 백그라운드에서 실행되면 알림이 늦어질 수 있어요.'}</p>
     </div>
     {error&&<p role="alert">{error}</p>}
+    {watches&&vacancies.length>0&&<ul className="tx-vacancy-list" aria-label="참여 가능한 택시 동행">
+     {vacancies.map(r=><li key={r.id} className={r.read?'':'is-new'}>
+      <button type="button" className="inbox-item" onClick={()=>{
+       if(previous.current?.owner!==identity())return
+       dialog.current?.close()
+       watches.review(r)
+      }}>
+       <span><span className="inbox-meta">택시 동행 · {directionTag[r.direction]} · {r.size}/4명</span>
+        <strong>{r.destination} {hhmm(r.departure)} 출발 · {r.team}조</strong>
+        {r.read?'방 확인하기':<em>빈자리가 있어요</em>}
+       </span><ChevronRight size={17}/>
+      </button>
+     </li>)}
+    </ul>}
     {notices.length?<><p className="inbox-note">최근 40건까지 표시해요. 알림을 누르면 내역으로 이동해요.</p>
      <ul>{notices.map(n=><li key={n.id} className={n.read?'':'is-new'}>
       <button className="inbox-item" onClick={()=>select(n)}>
@@ -141,7 +163,7 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
        </span><ChevronRight size={17}/>
       </button>
       {!n.read&&<button disabled={saving} className="inbox-read" aria-label={showCode(n.ref)+' '+label(n,states.get(n.ref))+' 읽음 처리'} onClick={()=>void read([n])}>읽음 처리</button>}
-     </li>)}</ul></>:<div className="inbox-empty"><Bell size={28}/><h3>아직 알림이 없어요</h3>
+     </li>)}</ul></>:vacancies.length?null:<div className="inbox-empty"><Bell size={28}/><h3>아직 알림이 없어요</h3>
       <p>{data.mail.verified?'내 계정의 신청과 후원 진행 상황을 여기서 확인할 수 있어요.':'비회원 후원 알림은 현재 브라우저의 조회키로 확인해요. 회원 내역은 로그인 후 확인해 주세요.'}</p></div>}
    </div>
   </dialog>
