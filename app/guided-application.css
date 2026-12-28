@@ -16,8 +16,11 @@
 .ga-choice>span:nth-child(2),.ga-bus span,.ga-step h1{flex:1;min-width:0}
 .ga-choice b{font-size:1.1875rem;letter-spacing:-.03em;display:block;font-weight:710}
 .ga-choice small{font-size:.875rem;color:#546177;display:block;margin-top:3px}
+.ga-choice .ga-exclusive{font-size:.8125rem;color:#8b4700;word-break:keep-all}
 .ga-art{width:68px;height:62px;display:grid;place-items:center;border-radius:15px;background:#ebf4ff;flex:none}
 .ga-art img{width:64px;display:block}
+.ga-art.ga-parking{background:#e4f7f3}
+.ga-art.ga-parking svg{max-width:94%;height:auto}
 .ga-car .ga-art{background:#fff6d9}
 .ga-choice>svg,.ga-bus>svg:last-child{color:#8290a2}
 .ga-bus{min-height:56px;gap:9px;width:100%;text-align:left;color:#4e5d71;font-size:.9375rem;font-weight:560;padding:0 12px;margin-top:4px}

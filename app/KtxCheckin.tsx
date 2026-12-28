@@ -36,7 +36,7 @@ function CheckinContent({data:d,run,standalone}:Props&{standalone?:boolean}){
  const mission=d.ktxMission
  if(d.ktxCheckinAt)return <section className="box ktx-checkin ktx-result" role="status">
   <CheckCircle2 size={21} aria-hidden="true"/>
-  <div><h3>총회 현장 인증 완료</h3><p>{time(d.ktxCheckinAt)} 제출 · 오는 길과 귀갓길에 모두 적용돼요.</p></div>
+  <div><h3>총회 현장 인증 완료</h3><p>{time(d.ktxCheckinAt)} 제출 · 추가로 인증할 필요가 없어요.</p></div>
  </section>
  if(mission?.state==='pending')return <Submitted submitted={mission.submitted}/>
  if(d.config.ktxMode!==ktxPhotoMode){
@@ -93,10 +93,10 @@ export function KtxEntry({data:d,onOpen,inline=false}:{data:Dashboard;onOpen:()=
  const Icon=complete?CheckCircle2:pending||active?Clock3:Camera
  const action=complete?'인증 완료':pending?'검토 중':rejected?'반려 확인':
   active?'이어서 하기':open&&!exhausted?'인증하기':status
- const hint=complete?'왕복 모두 적용돼요.':pending?'운영진이 사진을 확인하고 있어요.':
+ const hint=complete?'현장 사진이 승인됐어요.':pending?'운영진이 사진을 확인하고 있어요.':
   active?'남은 시간 '+Math.floor(seconds/60)+'분 '+String(seconds%60).padStart(2,'0')+'초':
   paused?'현재 미션 발급이 중지됐어요.':ended||exhausted?'미인증 시 운영진에게 문의해 주세요.':
-  rejected?'반려 사유를 확인해 주세요.':inline?ktxHours.replace(' (한국 시간)',''):'택시 외 교통수단은 왕복 1회'
+  rejected?'반려 사유를 확인해 주세요.':inline?ktxHours.replace(' (한국 시간)',''):'택시비만 신청하면 면제'
  const tone=complete?'done':pending?'pending':rejected||ended||exhausted?'closed':'ready'
  return <button type="button" className={'ktx-entry ktx-'+tone+(inline?' ktx-inline':'')} onClick={onOpen}>
   <span className="ktx-entry-icon"><Icon size={21} aria-hidden="true"/></span>
@@ -120,7 +120,7 @@ function Submitted({submitted}:{submitted:number|null}){
   <Clock3 size={34} aria-hidden="true"/>
   <div><b>{submitted?time(submitted)+' · ':''}사진 제출 완료</b>
    <h3>운영진 검토 중이에요</h3>
-   <p>승인되면 오는 길과 귀갓길에 모두 적용돼요.<br/>검토 결과는 마이페이지에서 확인하세요.</p>
+   <p>검토 중에도 영수증을 제출할 수 있어요.<br/>검토 결과는 마이페이지에서 확인하세요.</p>
   </div>
  </section>
 }
@@ -170,7 +170,7 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
   {!standalone?<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>총회 현장 인증</h3><span>{status}</span></div>:
    (ended||exhausted)&&<h2>{status}</h2>}
   {instructions?<MissionSteps attempts={m?.attempts??0} open={open}/>:
-   <p>{ktxHours}<br/>택시비만 신청하면 인증이 필요 없어요. 다른 교통수단은 신청 전후 한 번만 인증하면 왕복에 적용돼요.</p>}
+   <p>{ktxHours}<br/>택시비만 신청하면 인증이 필요 없어요. 교내 주차비는 신청 전에 현장 사진을 제출해 주세요.</p>}
   {m?.state==='rejected'&&<p className="ktx-reason" role="alert"><strong>사진이 반려됐어요.</strong> {m.note}</p>}
   {m?.state==='issued'&&!active&&<p role="status">미션 시간이 끝났어요. 제출하지 않은 사진은 사라져요.</p>}
   {exhausted&&<p>미션 발급 {ktxMaxAttempts}회를 모두 사용했어요.</p>}
@@ -204,7 +204,7 @@ function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
  const day=new Date(ktxWindow.start).toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Seoul'})
  return <div className="ktx-instructions">
   <h2>총회 현장에서 한 번만 인증해요</h2>
-  <p>택시만 타셨다면 인증이 필요 없어요. 다른 교통수단은 신청 전후 한 번만 인증하면 왕복에 적용돼요.</p>
+  <p>택시비만 신청하면 면제예요. 교내 주차비는 신청 전, 나머지는 신청 전후 한 번만 인증하세요.</p>
   <div className="ktx-times"><span>{day}</span><strong>{checkinRange}</strong></div>
   {!open&&<p role="status">인증 시작 전이에요. 위 시간에 미션을 받을 수 있어요.</p>}
   <ol>

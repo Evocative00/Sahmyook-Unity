@@ -42,6 +42,7 @@ export function Application(p:Props){
  const {data:d}=p
  const access=eligibility(d)
  const {complete,approved,left,canInbound,canOutbound}=access
+ if(access.hasParking)return <Result link="me" label="내 신청 확인">교내 주차비를 신청했어요. 개인 교통비나 조별 택시비를 함께 신청할 수 없어요.</Result>
  if(complete)return <Result link="me" label="내 신청 확인">{left?'오는 길과 귀갓길 모두 신청을 마쳤어요.':'개인 교통비와 조별 택시비를 합한 지원 한도를 모두 사용했어요.'}</Result>
  if(!d.config.accepting||!left)return <BeforeOpen data={d}/>
  if(!approved)return <div className="stack">
@@ -213,6 +214,7 @@ function ClaimForm({data:d,run,draft,save,bill,mark,lock,practiceReceipt,access,
    </div>}
   </div>
   <div className="fare-submit">
+   {access.canParking&&!practiceReceipt&&<p className="small">이 교통비를 신청하면 교내 주차비는 신청할 수 없어요.</p>}
    {ktxEnabled&&report.needsCheckin&&!d.ktxCheckinAt&&!railNotice&&<p className="small">먼저 신청할 수 있어요. 현장 사진과 영수증이 승인될 때까지 함께 신청한 교통비 전액이 보류돼요.</p>}
    {railNotice&&<p className="error" role="alert">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
    {practiceReceipt?<Agree key={c.rev}>예시 영수증과 금액을 연습용 신청 내역에 저장하는 데 동의합니다.</Agree>

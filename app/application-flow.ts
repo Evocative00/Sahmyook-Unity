@@ -1,9 +1,11 @@
 import type {Dashboard} from './data'
 import type {Reading} from './receipt-reader'
+import {ktxEvent} from './ktx.ts'
+import {ktxPhotoMode} from './ktx-checkin.ts'
 
 export type Fares={inbound:string;outbound:string}
 // Only fares live in Ride while navigating. No photo or consent is retained.
-export type GuidedFare={mode:'ktx'|'kakao'|'other'|'transit'|'coach';direction:keyof Fares|null;fare:string;returnFare?:string}
+export type GuidedFare={mode:'ktx'|'kakao'|'other'|'transit'|'coach'|'parking';direction:keyof Fares|null;fare:string;returnFare?:string}
 export type FareDraft={basis:string;personal?:Fares;taxi?:Record<string,Fares>;guided?:GuidedFare[]}
 
 // Publishing an urgent notice also increments the settings revision. Keep only
@@ -30,10 +32,12 @@ export function eligibility(d:Dashboard){
   if(outbound)outboundTaken=true
  }
  const approved=d.mail?.verified===true&&d.enrollment.state==='approved'
- const canApply=approved&&left>0
+ const hasParking=claims.some(r=>r.parking)
+ const canApply=approved&&left>0&&!hasParking
  const canInbound=canApply&&!inboundTaken,canOutbound=canApply&&!outboundTaken
- const complete=inboundTaken&&outboundTaken&&!groupAvailable||!left&&claims.length>0
- return {used,left,canInbound,canOutbound,canSelf:canInbound||canOutbound,canGroup:canApply&&groupAvailable,pendingBills,approved,complete}
+ const canParking=canApply&&!claims.length&&d.config.date===ktxEvent&&d.config.ktxMode===ktxPhotoMode
+ const complete=hasParking||inboundTaken&&outboundTaken&&!groupAvailable||!left&&claims.length>0
+ return {used,left,canInbound,canOutbound,canParking,hasParking,canSelf:canInbound||canOutbound,canGroup:canApply&&groupAvailable,pendingBills,approved,complete}
 }
 // Drafts can outlive a dashboard refresh or a claim filed on another device.
 export function availableFares(fares:Fares|undefined,canInbound:boolean,canOutbound:boolean):Fares{

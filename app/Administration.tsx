@@ -22,6 +22,7 @@ import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
 import {KtxMissionReview} from './KtxMissionReview'
 import {ktxEvent} from './ktx'
+import {parkingAmountNotice} from './parking'
 import {showCode,states,won,type Dashboard,type RecordView} from './data';
 import {type Run,Field,Note,RecordHead} from './Ride';
 
@@ -70,6 +71,27 @@ function MatchTime({r,now,practice}:{r:RecordView;now:number;practice:boolean}){
     :<p>경과 시간만으로 해제할 수 없습니다. 응답이 없으면 추가 송금 중단을 안내하고 아래에서 신고해 양측에 거래 확인을 요청하세요.</p>)}
  </div>
 }
+function ParkingReview({src,amount,onReady}:{src:string;amount:number;onReady:()=>void}){
+ const [failed,setFailed]=useState(false)
+ const notice=parkingAmountNotice(amount)
+ return <section className="bus-review" data-level="manual">
+  <div className="br-heading"><h3>교내 주차비 · 학생 입력 {won(amount)}</h3><strong>직접 확인</strong></div>
+  <div className="br-content">
+   {failed?<div className="br-photo">
+    <p role="alert">주차비 증빙을 불러오지 못했어요.</p>
+    <button className="link" type="button" onClick={()=>setFailed(false)}>다시 불러오기</button>
+   </div>:<a className="br-photo" href={src} target="_blank" rel="noreferrer">
+    <img loading="lazy" src={src} alt="교내 주차비 결제 증빙" onLoad={onReady} onError={()=>setFailed(true)}/>
+    <span>원본 크게 보기</span>
+   </a>}
+   <div className="br-data">
+    <p>주차 영수증이나 카드 결제 상세에서 삼육대학교 교내 주차 여부, 12월 28일 결제 시각과 할인 후 실결제액을 확인하세요.</p>
+    {notice&&<p className="br-advice"><strong>금액 재확인</strong> {notice}</p>}
+    <div className="br-advice">결제자 한 명만 1건 신청할 수 있어요. 양방향 개인 교통비 및 조별 택시비 대표 정산과 중복할 수 없어요. 주차 장소가 불분명하거나 취소·환불, 동승자 중복 신청이 확인되면 반려해 주세요.</div>
+   </div>
+  </div>
+ </section>
+}
 export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now:number,desk?:(id:string)=>void,practice?:boolean}){
  const [riskConfirmed,confirmRisk]=useState(false)
  const [photos,markLoaded]=useState<number[]>([])
@@ -79,17 +101,20 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  const kakao=r.receipts?.some(item=>item.kind==='kakao')
  const general=r.receipts?.some(item=>item.kind==='other')
  const rail=r.receipts?.some(item=>item.kind==='ktx')
+ const parking=r.receipts?.some(item=>item.kind==='parking')
  const coach=r.receipts?.some(item=>item.kind==='coach')
  const transit=r.receipts?.some(item=>item.kind==='transit')
  const bus=coach||transit
  // The server marks applications covered by this event’s photo requirement.
  // Transit and other claims received under the previous rules have no such marker.
- const needsMission=!!r.ktx||rail||coach
+ const needsMission=!!r.ktx||rail||coach||parking
  const held=needsMission&&(!r.ktx?.at||!!r.ktx.hold)
- const incomplete=(bus||needsMission)&&(!r.receipts?.length||r.receipts.length!==r.proof)
- const waitingPhoto=bus&&r.receipts?.some((item,i)=>(item.kind==='transit'||item.kind==='coach')&&!photos.includes(i))
+ const incomplete=(bus||needsMission)&&(!r.receipts?.length||r.receipts.length!==r.proof||parking&&r.proof!==1)
+ const waitingPhoto=r.receipts?.some((item,i)=>(item.kind==='transit'||item.kind==='coach'||item.kind==='parking')&&!photos.includes(i))
+ const photoReady=(i:number)=>markLoaded(list=>list.includes(i)?list:[...list,i])
  const warnings=(r.risk||[]).filter(t=>{
   if(bus&&t===busCheck||kakao&&t===kakaoCheck)return false
+  if(parking&&t==='직접 판독 필요')return false
   // A single mismatched fare is already called out beside the scanned amount.
   const item=r.receipts?.[0]
   if(t==='신청액과 영수증 금액 대조 필요'&&r.proof===1&&r.receipts?.length===1&&
@@ -106,14 +131,14 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    if(confirm(won(r.amount)+' · '+r.id+amounts+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
   }}>{label}</button>
  const s=r.state;
- return <article className={bus?'box stack br-claim':'box stack'}><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
+ return <article className={bus||parking?'box stack br-claim':'box stack'}><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
  <MatchTime r={r} now={now} practice={practice}/>
  {s==='pending'&&needsMission&&<TravelCheckin submitted={r.ktx?.at?mark(r.ktx.at):''}
   hold={held?r.ktx?.hold||'총회 현장 인증 상태를 확인하세요.':''} combined={(r.receipts?.length||0)>1} checked={riskConfirmed}/>}
  {s==='pending'&&(!kakao&&!bus&&!needsMission||warnings.length>0)&&<div className={'proof-check'+(warnings.length?' flagged':'')}>
   <strong>{warnings.length?'추가 확인이 필요한 신청':'영수증 검토'}</strong>
   {warnings.length?<><ul>{warnings.map(t=><li key={t}>{t}</li>)}</ul>
-   <p className="small">비슷한 양식도 표시될 수 있습니다. 실제 결제 시각·금액과 이동 구간을 비교해 주세요.</p>
+   <p className="small">비슷한 양식도 표시될 수 있습니다. 실제 결제 시각·금액과 {parking?'주차 장소를':'이동 구간을'} 비교해 주세요.</p>
    </>:<p className="small">자동으로 표시된 항목이 없습니다. 결제 완료 여부와 금액을 직접 확인하세요.</p>}
  </div>}
  {!!r.riskCheckedAt&&<span className="small">추가 확인 후 승인 · {mark(r.riskCheckedAt)}</span>}
@@ -128,7 +153,9 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s==='pending'&&<>
  {incomplete&&<p role="alert" className="error">증빙 수가 일치하지 않습니다. 새로고침 후 확인하세요.</p>}
  {r.receipts?.length&&r.receipts.length===r.proof?r.receipts.map((item,i)=>item.kind==='transit'||item.kind==='coach'
-  ?<BusReview key={i} item={item} index={i} src={proof(i)} onReady={()=>markLoaded(list=>list.includes(i)?list:[...list,i])}/>:<section key={i} className="stack">
+  ?<BusReview key={i} item={item} index={i} src={proof(i)} onReady={()=>photoReady(i)}/>
+  :item.kind==='parking'?<ParkingReview key={i} amount={item.amount} src={proof(i)} onReady={()=>photoReady(i)}/>
+  :<section key={i} className="stack">
   {item.kind==='kakao'?<div className={'proof-check'+(item.reasons.length?' flagged':'')}>
    <h3>증빙 {i+1} · 카카오 T 택시 이용 상세</h3>
    <p>{item.direction==='inbound'?'오는 길 · 학교 도착 확인':'귀갓길 · 학교 출발 확인'} · 해당 방향 합계 {won(r[item.direction]||0)}</p>
@@ -141,7 +168,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    <p className="small">코레일 영수증의 열차 종류, 구간, 일시와 실결제액을 학생이 입력한 내용과 대조하세요. 현장 사진 승인 후에는 출발 전에도 승인할 수 있어요. 결제가 확인되지 않거나 취소·환불된 표는 반려해 주세요.</p>
   </div>:<div className="proof-check">
    <h3>증빙 {i+1} · {needsMission?'기타 철도 등':'일반 교통'}</h3>
-   <p className="small">KTX, 시외·고속버스 또는 택시가 포함됐다면 반려하고 해당 교통수단으로 다시 신청하도록 안내해 주세요.</p>
+   <p className="small">KTX, 시외·고속버스, 택시 또는 교내 주차비가 포함됐다면 반려하고 해당 항목으로 다시 신청하도록 안내해 주세요.</p>
   </div>}
   <div className="proofs">{original(i)}</div>
  </section>):<div className="proofs">{Array.from({length:r.proof||0},(_,i)=>original(i))}</div>}
@@ -149,15 +176,16 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
  {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
  {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held||incomplete||waitingPhoto} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
-  <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':<>
+  <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':parking?
+   '삼육대 교내 주차 증빙에서 행사일과 결제 시각, 할인 후 실부담액을 대조하고 취소·환불이나 중복 지원이 없음을 확인했습니다.':<>
    {rail&&'KTX 영수증의 이용 일시와 역을 신청 내역과 대조했습니다. '}
    {coach&&'시외·고속버스 승차권의 출발 일시와 구간을 신청 내역과 대조했습니다. '}
    {transit&&'교통카드 이용 일자·이동 방향과 환승 내역을 대조했습니다. '}
-   {general&&'기타 교통 증빙에 KTX, 시외·고속버스 또는 택시가 없음을 확인했습니다. '}
+   {general&&'기타 교통 증빙에 KTX, 시외·고속버스, 택시 또는 교내 주차비가 없음을 확인했습니다. '}
    {kakao&&'카카오 T 이용 상세에서 행사일, 학교 위치와 이동 방향을 대조했습니다. '}
    원본의 결제 내역·실부담액과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.
   </>}</span></label>}
- {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:(general||bus)&&riskConfirmed,...(bus?{busConfirmed:riskConfirmed}:{})})}{action('reject','반려',{},true)}</div>}
+ {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:(general||bus)&&riskConfirmed,...(bus?{busConfirmed:riskConfirmed}:{}),...(parking&&riskConfirmed?{parkingConfirmed:true}:{})})}{action('reject','반려',{},true)}</div>}
  {s==='ready'&&!r.frozen&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
  {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"

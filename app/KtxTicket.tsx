@@ -2,7 +2,7 @@
 
 import {parseFare} from './application-flow'
 import {won} from './data'
-import {ktxDates} from './ktx'
+import {ktxDates,ktxStations} from './ktx'
 import {newKtxDraft,type KtxDraft} from './receipt-files'
 import './ktx-ticket.css'
 
@@ -26,7 +26,8 @@ export function KtxTicket({ticket,number,both,busy,split,total,update}:Props){
   <div className="ktx-fields">
    <label className="field">{side}역
     <select required value={station} onChange={e=>update({...ticket,station:e.target.value as KtxDraft['station']})}>
-     <option value="">역 선택</option><option value="서울">서울역</option><option value="용산">용산역</option>
+     <option value="">역 선택</option>
+     {ktxStations.map(name=><option key={name} value={name}>{name}역</option>)}
     </select>
    </label>
    <label className="field">{side}일

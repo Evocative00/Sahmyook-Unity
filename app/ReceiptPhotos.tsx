@@ -3,7 +3,7 @@
 import {useEffect,useId,useRef,useState,type ReactNode,type ChangeEvent} from 'react'
 import {Camera,Check,Images,RefreshCw,Trash2,X,ZoomIn} from 'lucide-react'
 import type {Direction} from './kakao-rules'
-import {ktxEvent} from './ktx'
+import {ktxEvent,ktxStationNames} from './ktx'
 import {KtxTicket} from './KtxTicket'
 import {photo} from './Ride'
 import {ReceiptGuide} from './ReceiptGuide'
@@ -114,7 +114,7 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
       <span role="status">{busy?'사진 처리 중…':photos.length+' / '+limit+'장'}</span>
     </div>
     {!practiceReceipt&&!group&&!photos.length&&<p className="receipt-policy">택시비는 카카오 T ‘택시 이용 상세’ 캡처만 받습니다.{canAddKtx&&' KTX는 ‘KTX’를 선택해 방향별로 한 장씩 첨부하세요.'}</p>}
-    {ktxEnabled&&(ktx||ticket)&&<p className="receipt-policy">오는 길은 12월 27~28일 서울역·용산역 도착, 귀갓길은 28~29일 두 역 중 한 곳에서 출발하는 KTX를 지원해요. 현장 미션 사진은 영수증과 별도로 신청 전후 한 번만 인증하세요.</p>}
+    {ktxEnabled&&(ktx||ticket)&&<p className="receipt-policy">{ktxStationNames} 기준으로 오는 길은 12월 27~28일 도착, 귀갓길은 28~29일 출발하는 KTX를 지원해요. 현장 미션 사진은 영수증과 별도로 신청 전후 한 번만 인증하세요.</p>}
     {photos.length>0&&<ul className="receipt-files">
       {photos.map((pic,i)=><Attached key={i} pic={pic} number={i+1} busy={busy} remove={()=>remove(i)}
         replace={practiceReceipt||pic.ktx&&!ktxEnabled?undefined:e=>void select(e,i)}>
@@ -145,7 +145,7 @@ export function ReceiptPhotos({photos,group,onChange,busy,onBusy,practiceReceipt
       <p id={hint}>{taxi?<>{group&&<b>카카오 T ‘택시 이용 상세’ 캡처만 받습니다.<br/></b>}
        {both?'학교명':direction==='inbound'?'도착지의 학교명':'출발지의 학교명'}과 이용 일시, 결제 금액을 남겨 주세요.<br/>집 주소, 기사명, 차량·카드번호는 가려 주세요.</>
        :ktx?<>KTX 이용 일시, 출발·도착역, 실결제액이 보이는 운임 영수증을 올려 주세요.<br/>이름, 예약·좌석·카드번호, QR·바코드는 가려 주세요.</>
-       :<>{eventDate===ktxEvent&&'KTX·버스·지하철·택시는 교통수단 선택 화면에서 따로 신청해 주세요. '}날짜·시간·교통수단·결제액이 보이게 해 주세요.<br/>이름, 상세 주소, 카드번호는 가려 주세요.</>}</p>
+       :<>{eventDate===ktxEvent&&'KTX·버스·지하철·택시·교내 주차비는 교통수단 선택 화면에서 해당 항목을 선택해 주세요. '}날짜·시간·교통수단·결제액이 보이게 해 주세요.<br/>이름, 상세 주소, 카드번호는 가려 주세요.</>}</p>
       <div className={'receipt-choices'+(taxi?' taxi-picker':'')}>
        {!taxi&&<label><Camera size={20} aria-hidden="true"/>직접 촬영
         <input type="file" capture="environment" accept="image/*" disabled={busy} aria-describedby={hint} onChange={e=>void select(e)}/>

@@ -16,7 +16,7 @@ import {assessKakaoTrip,checkClaimReceipts} from './kakao-claim'
 import {won} from './data'
 
 type Result=Reading & {trip?:KakaoTrip;bus?:BusReading;rows?:TransitRow[];wrongMode?:boolean;railDetected?:boolean}
-type Source={src:string;file?:File;busFile?:File;busKind?:BusKind}
+type Source={src:string;file?:File;busFile?:File;busKind?:BusKind;parking?:boolean}
 const messages:Record<string,string>={
   unpaid:'결제 실패·취소 표시가 보여요. 실제 결제가 끝난 영수증인지 확인하세요.',
   estimate:'예상 요금 또는 호출 화면으로 보여요. 이용 완료 영수증을 올려 주세요.',
@@ -26,8 +26,11 @@ const messages:Record<string,string>={
   duplicate:'비슷한 사진이 두 장이에요. 같은 영수증을 두 번 올렸는지 확인하세요.',
 }
 
-async function scanPhoto({src,file,busKind,busFile}:Source,signal:AbortSignal,date:string):Promise<Result>{
+async function scanPhoto({src,file,busKind,busFile,parking}:Source,signal:AbortSignal,date:string):Promise<Result>{
  const hash=await receiptHash(src).catch(()=>'')
+ // A payment detail can have a processor's name and multiple totals. Keep
+ // the similarity hint but leave the venue and net charge to the reviewer.
+ if(parking)return {hash,flags:[],amounts:[]}
  if(file){
   // Read the selected screenshot before JPEG resizing. Only normalized fields
   // and the same masked photo shown in the preview may leave the browser.
@@ -51,10 +54,11 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
  const first=pics[0]?.src,second=pics[1]?.src,a=pics[0]?.taxi?.file,b=pics[1]?.taxi?.file
  const firstKind=pics[0]?.bus?.kind,secondKind=pics[1]?.bus?.kind
  const firstBus=pics[0]?.busFile,secondBus=pics[1]?.busFile
+ const parking=pics[0]?.parking===true
  const images=useMemo(()=>[
-  ...(first?[{src:first,file:a,busKind:firstKind,busFile:firstBus}]:[]),
+  ...(first?[{src:first,file:a,busKind:firstKind,busFile:firstBus,parking}]:[]),
   ...(second?[{src:second,file:b,busKind:secondKind,busFile:secondBus}]:[]),
- ],[first,second,a,b,firstKind,secondKind,firstBus,secondBus,date])
+ ],[first,second,a,b,firstKind,secondKind,firstBus,secondBus,parking,date])
  const [result,setResult]=useState<{images:Source[];readings:Result[]}>()
  const [progress,setProgress]=useState(0)
  const interrupt=useRef<AbortController|null>(null)
@@ -96,6 +100,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   otherPaid.outbound+=pic.bus.outbound
  }
  const receipts=pics.map((p,i)=>{
+  if(p.parking)return {kind:'parking' as const,amount:outbound}
   if(p.ktx){
    const {direction,station,date,time}=p.ktx
    return {kind:'ktx' as const,direction,station,date,time,amount:railPaid[direction]}
@@ -116,7 +121,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   if(pics.length===2&&pics.every(photo=>photo.taxi?.direction===direction))reasons.push('같은 방향의 택시 두 건을 운영진이 함께 확인해요.')
   return reasons
  })
- const manual=issues.some(list=>list.length)||hasBus&&scan.some(s=>s.flags.includes('duplicate'))
+ const manual=parking||issues.some(list=>list.length)||hasBus&&scan.some(s=>s.flags.includes('duplicate'))
  const missingDirection=taxi&&pics.every(p=>p.taxi)&&(
   inbound>0&&!pics.some(p=>p.taxi?.direction==='inbound')?'오는 길':
   outbound>0&&!pics.some(p=>p.taxi?.direction==='outbound')?'귀갓길':'')
@@ -125,7 +130,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
  const needsCheckin=!practice&&requiresCheckin(date,receipts)
  const unavailable=!ktxEnabled&&(needsCheckin||ktx||coach||wrongRail)
  const wrongMode=wrongTaxi||wrongRail||unavailable
- const checked=ktx||hasBus?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null
+ const checked=ktx||hasBus||parking?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null
  const problem=unavailable?'총회 현장 인증이 중지되어 지금은 택시비만 신청할 수 있어요.':
   wrongTaxi?'택시 영수증이 보입니다. 해당 사진을 삭제하고 ‘카카오 T 택시’를 선택해 다시 첨부해 주세요.':
   wrongMode?'KTX 영수증이 보여요. 해당 사진을 삭제하고 ‘KTX’를 선택해 다시 첨부해 주세요.':
@@ -133,7 +138,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   pics.some(p=>p.taxi?.direction==='inbound'&&!inbound)?'오는 길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   pics.some(p=>p.taxi?.direction==='outbound'&&!outbound)?'귀갓길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   missingDirection?missingDirection+' 영수증을 추가하거나 신청 금액을 확인해 주세요.':''
- return {scan,receipts,readings,busy,taxi,ktx,coach,buses,hasBus,needsCheckin,railPaid,manual,issues,problem,progress,wrongMode,
+ return {scan,receipts,readings,busy,taxi,ktx,coach,buses,hasBus,parking,needsCheckin,railPaid,manual,issues,problem,progress,wrongMode,
   stop:()=>interrupt.current?.abort(),suggestion:taxi||ktx||hasBus||wrongMode?0:suggestedFare(readings)}
 }
 
@@ -162,6 +167,7 @@ export function Scan({report}:{report:Report}){
  const {busy,scan,receipts,progress,stop}=report
  if(!receipts.length)return null
  if(report.wrongMode)return <p className="error" role="alert">{report.problem}</p>
+ if(report.parking)return busy?<p className="small" role="status">주차비 증빙을 준비하고 있어요.</p>:null
  const notes=[...new Set(scan.flatMap((r,i)=>receipts[i].kind!=='kakao'?r.flags:r.flags.filter(f=>f==='duplicate')))]
  if(!busy&&!notes.length&&report.taxi)return null
  return <div className="note" role="status" aria-live="polite">

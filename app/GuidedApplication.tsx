@@ -13,6 +13,7 @@ import {fareBasis,fareHistory,formatFare,parseFare} from './application-flow'
 import {changeDirection,directionNames,draftAmounts,guidedTotals,legNames,type Leg} from './guided-flow'
 import {won} from './data'
 import {ktxEvent} from './ktx'
+import {parkingAmountNotice} from './parking'
 import {ktxPhotoMode} from './ktx-checkin'
 import type {Direction} from './kakao-rules'
 import {receiptLimit,type ReceiptPic} from './receipt-files'
@@ -21,6 +22,25 @@ import './guided-application.css'
 type Props=OpenProps&{lock:(v:boolean)=>void;mark:(v:boolean)=>void;onOrdinary:()=>void}
 type Mode=Leg['mode']
 const directions:Direction[]=['inbound','outbound']
+
+function ParkingArt(){
+ return <span className="ga-art ga-parking" aria-hidden="true">
+  <svg width="60" height="48" viewBox="0 0 100 80" fill="none">
+   <ellipse cx="50" cy="70" rx="44" ry="6" fill="#154a68" opacity=".15"/>
+   <rect x="74" y="34" width="5" height="36" rx="2" fill="#7990aa"/>
+   <rect x="58" y="4" width="37" height="37" rx="9" fill="#12539f"/>
+   <rect x="58" y="2" width="37" height="36" rx="9" fill="#2478e6"/>
+   <path d="M72 30V11h6a6 6 0 0 1 0 12h-6" stroke="white" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round"/>
+   <path d="M12 54h12v14a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4zm40 0h12v14a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z" fill="#27374b"/>
+   <path d="M8 56q0-8 7-12l7-14q2-4 8-4h17q6 0 8 4l7 14q7 4 7 12v5q0 5-6 5H14q-6 0-6-5Z" fill="#25a699"/>
+   <path d="M15 44l7-14q2-4 8-4h17q6 0 8 4l7 14 4 6H11Z" fill="#54d2be"/>
+   <path d="M21 43l5-10q1-2 4-2h17q3 0 4 2l5 10Z" fill="#234563"/>
+   <path d="m31 32-6 10h8l7-10Z" fill="#5a7d9d"/>
+   <path d="M13 53h11l3 5H14Zm51 0H53l-3 5h13Z" fill="#fff8cd"/>
+   <rect x="29" y="59" width="19" height="5" rx="2" fill="#e3fff8"/>
+  </svg>
+ </span>
+}
 
 function Home({p,ktxEnabled,start,openMission}:{p:Props;ktxEnabled:boolean;start:(mode:Mode)=>void;openMission:()=>void}){
  const {data:d,access,refresh,onOrdinary}=p
@@ -35,7 +55,7 @@ function Home({p,ktxEnabled,start,openMission}:{p:Props;ktxEnabled:boolean;start
    {ktxEnabled&&<KtxEntry data={d} onOpen={openMission}/>}
   </div>
   <section className="ga-pick">
-   <h2>어떤 교통수단을 이용했나요?</h2>
+   <h2>어떤 비용을 신청할까요?</h2>
    {ktxEnabled&&<button type="button" className="ga-choice" onClick={()=>start('ktx')}>
     <span className="ga-art"><img src="/apply-train.svg" alt=""/></span>
     <span><b>KTX</b><small>코레일 운임 영수증</small></span><ChevronRight size={20} aria-hidden="true"/>
@@ -53,6 +73,13 @@ function Home({p,ktxEnabled,start,openMission}:{p:Props;ktxEnabled:boolean;start
     <span className="ga-art ga-coach"><img src="/apply-coach.svg" alt=""/></span>
     <span><b>시외·고속버스</b><small>승차권 영수증</small></span><ChevronRight size={20} aria-hidden="true"/>
    </button>}
+   {ktxEnabled&&access.canParking&&<button type="button" className="ga-choice" onClick={()=>start('parking')}>
+    <ParkingArt/>
+    <span><b>교내 주차비</b><small>주차 영수증 또는 카드 결제 상세</small>
+     <small className="ga-exclusive">개인 교통비·조별 택시 정산과 중복 불가</small>
+    </span><ChevronRight size={20} aria-hidden="true"/>
+   </button>}
+   {ktxEnabled&&!access.canParking&&<p className="ga-hint">이미 개인 교통비나 조별 택시비 대표 정산을 신청해 교내 주차비는 신청할 수 없어요.</p>}
    {!paused&&<button type="button" className="ga-bus" onClick={onOrdinary}><TrainFront size={19} aria-hidden="true"/><span>기타 철도 등</span><ChevronRight size={18} aria-hidden="true"/></button>}
   </section>
   <p className="ga-info"><Info size={17} aria-hidden="true"/>같은 방향의 영수증은 한 번에 함께 올려 주세요.</p>
@@ -66,11 +93,12 @@ function legDetail(item:Leg,review:boolean){
  if(item.mode==='coach')return (item.departure?.date.slice(5).replace('-','월 ')||'')+'일 '+item.departure?.time+' 출발'+(review?' · 운영진 확인':'')
  if(item.mode==='transit')return item.returnFare!==undefined?'오는 길 '+won(parseFare(item.fare)||0)+' · 귀갓길 '+won(parseFare(item.returnFare)||0):review?'교통카드 내역 검토 요청':'교통카드 내역 판독 완료'
  if(item.mode==='kakao')return review?'운영진 검토 요청':'카카오 T 이용 내역 판독 완료'
+ if(item.mode==='parking')return '삼육대학교 주차비 결제 내역 1건'
  return '영수증 첨부 완료'
 }
 
 export function GuidedApplication(p:Props){
- const {data:d,access:{canInbound,canOutbound,left,used},draft,save,mark,lock,guard,run}=p
+ const {data:d,access:{canInbound,canOutbound,canParking,left,used},draft,save,mark,lock,guard,run}=p
  const c=d.config,ktxEnabled=c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
  const paused=c.date===ktxEvent&&!ktxEnabled
  const basis=fareBasis(c),saved=draft?.basis===basis?draft:undefined
@@ -87,6 +115,9 @@ export function GuidedApplication(p:Props){
  const dialog=useRef<HTMLDialogElement>(null)
  const editor=useRef<HTMLDivElement>(null)
  const item=legs[index]
+ const parking=item?.mode==='parking'
+ const parkingNotice=parking?parkingAmountNotice(parseFare(item.fare)||0):''
+ const parkingBlocked=parking&&(!canParking||!ktxEnabled||(!d.ktxCheckinAt&&d.ktxMission?.state!=='pending'))
  const both=item?.mode==='transit'&&item.returnFare!==undefined
  const roundTrip=item?.mode==='transit'&&canInbound&&canOutbound
  const long=item?.mode==='ktx'||item?.mode==='coach'
@@ -98,10 +129,10 @@ export function GuidedApplication(p:Props){
  const problem=current.problem||report.problem
  const hasReceipt=!!photos.length||processing
  const hasAmount=legs.some(l=>!!l.fare||!!l.returnFare)
- const canAdd=legs.length<receiptLimit(false)
+ const canAdd=!parking&&legs.length<receiptLimit(false)
  const allowed=(dir:Direction)=>dir==='inbound'?canInbound:canOutbound
  const firstDirection=canInbound&&canOutbound?null:canInbound?'inbound':'outbound'
- const page=mission?'mission':review?'review':item?'edit'+index:'home'
+ const page=mission?'mission':parkingBlocked?'parking-checkin':review?'review':item?'edit'+index:'home'
 
  useLayoutEffect(()=>{
   window.scrollTo({top:0,behavior:'instant'})
@@ -120,9 +151,10 @@ export function GuidedApplication(p:Props){
  function start(mode:Mode){
   dialog.current?.close();previousLeg.current=null
   if(!canAdd||paused&&mode!=='kakao'||(mode==='ktx'||mode==='coach')&&!ktxEnabled)return
+  if(mode==='parking'?(!ktxEnabled||!canParking||legs.length>0):(!canInbound&&!canOutbound))return
   const prev=saved?.guided?.[legs.length]
-  const restore=prev&&prev.mode===mode&&prev.direction&&allowed(prev.direction)&&(prev.returnFare===undefined||canOutbound)&&(prev.fare||prev.returnFare)?prev:undefined
-  const direction=legs.some(l=>l.mode===mode)&&(mode==='ktx'||mode==='coach')?(legs[0].direction==='inbound'?'outbound':'inbound'):firstDirection
+  const restore=prev&&prev.mode===mode&&prev.direction&&(mode==='parking'||allowed(prev.direction))&&(prev.returnFare===undefined||canOutbound)&&(prev.fare||prev.returnFare)?prev:undefined
+  const direction=mode==='parking'?'outbound':legs.some(l=>l.mode===mode)&&(mode==='ktx'||mode==='coach')?(legs[0].direction==='inbound'?'outbound':'inbound'):firstDirection
   const initial=restore&&(!direction||restore.direction===direction)?restore:undefined
   setRestored(!!initial)
   setLegs([...legs,initial||{mode,direction,fare:''}])
@@ -134,8 +166,8 @@ export function GuidedApplication(p:Props){
   update(next,true);setIndex(0);setRestored(false);setReview(!!next.length)
  }
  function back(){
-  if(review){previousLeg.current=item;setReview(false);return}
-  if(previousLeg.current){
+  if(!parkingBlocked&&review){previousLeg.current=item;setReview(false);return}
+  if(!parkingBlocked&&previousLeg.current){
    if(item!==previousLeg.current&&!window.confirm('이번 수정 내용을 취소하고 신청 내역으로 돌아갈까요?'))return
    edit(previousLeg.current);previousLeg.current=null;setReview(true);return
   }
@@ -154,7 +186,7 @@ export function GuidedApplication(p:Props){
  }
  function changeFare(fare:string){edit({...item,fare});setRestored(false)}
  function validate(){
-  if(processing||report.busy)return false
+  if(processing||report.busy||parkingBlocked)return false
   setAttempt(true)
   if(!problem&&amount>0)return true
   const el=editor.current?.querySelector<HTMLElement>('.gr-fields :invalid,.bus-depart :invalid')||
@@ -181,20 +213,29 @@ export function GuidedApplication(p:Props){
  return <>
   {(hasAmount||hasReceipt)&&<ApplicationLeave guard={guard} hasReceipt={hasReceipt} hasAmount={hasAmount}/>}
   {mission?<KtxCheckin data={d} run={run} onBack={()=>setMission(false)}/>:<div className="box guided-apply" ref={editor}>
-   {!item?<Home p={p} ktxEnabled={ktxEnabled} start={start} openMission={openMission}/>:review?
+   {!item?<Home p={p} ktxEnabled={ktxEnabled} start={start} openMission={openMission}/>:parkingBlocked?<section>
+    {heading('교내 주차비 신청')}
+    {canParking&&ktxEnabled?<><h2>현장 사진을 먼저 제출해 주세요</h2>
+     <p className="ga-hint">사진을 제출하면 검토 중에도 주차 영수증이나 카드 결제 내역을 올릴 수 있어요. 현장 사진과 영수증이 모두 승인되면 후원 대기로 넘어가요.</p>
+     <KtxEntry data={d} inline onOpen={openMission}/>
+    </>:<p className="error">현재 교내 주차비를 신청할 수 없어요. 신청 내역과 접수 상태를 확인해 주세요.</p>}
+   </section>:review?
     <form className="ga-review" onSubmit={submit} noValidate>
      {heading('신청 내역 확인')}
      <h2>이 금액으로 신청할까요?</h2>
      {legs.map((leg,i)=><div className="ga-summary" key={i}>
-      <div className="ga-row"><b>{legNames[leg.mode]} · {leg.returnFare!==undefined?'왕복':directionNames[leg.direction!]}</b><b>{won((parseFare(leg.fare)||0)+(parseFare(leg.returnFare||'')||0))}</b></div>
+      <div className="ga-row"><b>{legNames[leg.mode]}{leg.mode!=='parking'&&' · '+(leg.returnFare!==undefined?'왕복':directionNames[leg.direction!])}</b><b>{won((parseFare(leg.fare)||0)+(parseFare(leg.returnFare||'')||0))}</b></div>
       <div className="ga-row"><p>{legDetail(leg,!!report.issues[i]?.length)}</p>
        <button type="button" onClick={()=>{previousLeg.current=leg;setIndex(i);setReview(false);setRestored(false)}}>수정</button>
       </div>
      </div>)}
      {addButton}
      <div className="ga-cap"><span>신청 금액{total>left&&<small>합계 {won(total)} 중 한도 적용</small>}</span><strong>{won(amount)}</strong></div>
-     <p className="ga-hint">{amount===left?'한도를 모두 사용해 다른 방향은 추가로 신청할 수 없어요.':'신청 후 남는 한도는 '+won(left-amount)+'이에요.'}</p>
-     <p className="ga-hint">방향별로 한 번만 신청할 수 있어요.{canAdd&&' 같은 방향의 영수증은 지금 함께 올려 주세요.'}</p>
+     {!parking&&<p className="ga-hint">{amount===left?'한도를 모두 사용해 다른 방향은 추가로 신청할 수 없어요.':'신청 후 남는 한도는 '+won(left-amount)+'이에요.'}</p>}
+     {parking?<><p className="ga-warn">교내 주차비를 신청하면 다른 개인 교통비와 조별 택시비 대표 정산은 신청할 수 없어요.</p>
+      <p className="ga-hint">차량 한 대당 결제한 분만 한 번 신청할 수 있어요. 할인·환불액과 동승자에게 받은 돈은 빼 주세요.</p></>:
+      <><p className="ga-hint">방향별로 한 번만 신청할 수 있어요.{canAdd&&' 같은 방향의 영수증은 지금 함께 올려 주세요.'}</p>
+       {canParking&&<p className="ga-hint">이 교통비를 신청하면 교내 주차비는 따로 신청할 수 없어요.</p>}</>}
      {report.needsCheckin&&ktxEnabled&&<>
       <KtxEntry data={d} inline onOpen={openMission}/>
       {!d.ktxCheckinAt&&!railNotice&&<p className="ga-hint">{report.taxi?
@@ -203,7 +244,7 @@ export function GuidedApplication(p:Props){
        '먼저 신청해도 돼요. 후원 연결을 받으려면 총회 현장에서 사진 인증을 마쳐 주세요.'}</p>}
      </>}
      {railNotice&&<p role="alert" className="error">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
-     {report.manual&&<p className="ga-warn">제출 후 운영진이 이용 내역을 직접 확인해요.</p>}
+     {report.manual&&!parking&&<p className="ga-warn">제출 후 운영진이 이용 내역을 직접 확인해요.</p>}
      {(report.busy||report.wrongMode)&&<Scan report={report}/>}
      {notice}
      <div key={c.rev+'-'+used} onChange={e=>{if(e.target instanceof HTMLInputElement&&e.target.name==='consent')setAgreed(e.target.checked)}}>
@@ -216,6 +257,7 @@ export function GuidedApplication(p:Props){
     </form>:
     <>
      {heading(item.mode==='ktx'?'KTX 교통비 신청':item.mode==='kakao'?'카카오 T 택시비 신청':legNames[item.mode]+' 신청')}
+     {!parking&&<>
      <div className="ga-label">이동 방향{legs.length>1&&<small>영수증 {index+1} / 2</small>}</div>
      <div role="group" aria-label="이동 방향" className={roundTrip?"ga-switch ga-three":"ga-switch"}>
       {directions.map(dir=><button key={dir} type="button" aria-pressed={!both&&dir===item.direction}
@@ -230,6 +272,7 @@ export function GuidedApplication(p:Props){
      </div>
      {firstDirection&&<p className="ga-hint">{canInbound?'귀갓길':'오는 길'}은 이미 신청했어요.</p>}
      {both&&<p className="ga-hint">한 장에 양쪽 내역이 있을 때만 선택하세요. 사진이 다르면 한 장씩 추가해 주세요.</p>}
+     </>}
      {nonTaxi&&paused&&!item.photo&&<p className="error">총회 현장 인증이 중지되어 지금은 택시비만 신청할 수 있어요.</p>}
      <GuidedReceipt mode={item.mode} direction={item.direction} photos={photos} index={index} onChange={updatePhotos}
       busy={processing} onBusy={v=>{setBusy(v);lock(v)}} eventDate={c.date} ktxEnabled={ktxEnabled} report={report}
@@ -244,10 +287,11 @@ export function GuidedApplication(p:Props){
          before={dir==='inbound'?item.fare:item.returnFare||''} update={value=>{if(dir==='inbound')changeFare(value);else{edit({...item,returnFare:value});setRestored(false)}}}/>원</span>
        </label>)}
       </div>:<label className="ga-price">
-       <span className="ga-label">내가 낸 금액<small>{directionNames[item.direction]} · {legNames[item.mode]}</small></span>
+       <span className="ga-label">내가 낸 금액<small>{parking?'할인·환불·동승자 분담금 제외':directionNames[item.direction]+' · '+legNames[item.mode]}</small></span>
        <span className="ga-amount"><FareInput key={index} name={item.direction} label="내가 낸 금액" changes={history[index]}
         before={item.fare} update={changeFare}/>원</span>
       </label>}
+      {parkingNotice&&<p className="ga-warn" role="status">{parkingNotice}</p>}
       {restored&&<p className="ga-hint">이 탭에서 작성하던 금액이에요. 영수증과 맞는지 확인해 주세요.</p>}
      </>}
      {notice}
@@ -259,9 +303,9 @@ export function GuidedApplication(p:Props){
       </button>
       {addButton}
      </>}
-     {!canAdd&&<button type="button" className="ga-add" disabled={processing} onClick={remove}>이 영수증 빼기</button>}
+     {!parking&&!canAdd&&<button type="button" className="ga-add" disabled={processing} onClick={remove}>이 영수증 빼기</button>}
     </>}
-   <dialog className="ga-dialog" ref={dialog} aria-labelledby="ga-more-title">
+   {!parking&&<dialog className="ga-dialog" ref={dialog} aria-labelledby="ga-more-title">
     <div className="ga-row"><h2 id="ga-more-title">두 번째 영수증 선택</h2>
      <button type="button" aria-label="닫기" onClick={()=>dialog.current?.close()}><X size={22} aria-hidden="true"/></button></div>
     <p>같은 방향의 다른 교통수단이나 반대 방향의 영수증을 추가할 수 있어요.</p>
@@ -270,7 +314,7 @@ export function GuidedApplication(p:Props){
     {!paused&&<button type="button" className="btn soft" onClick={()=>start('transit')}>시내버스·지하철</button>}
     {ktxEnabled&&(item?.mode!=='coach'||canInbound&&canOutbound)&&<button type="button" className="btn soft" onClick={()=>start('coach')}>시외·고속버스</button>}
     {!paused&&<button type="button" className="btn soft" onClick={()=>start('other')}>기타 철도 등</button>}
-   </dialog>
+   </dialog>}
   </div>}
  </>
 }
