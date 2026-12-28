@@ -22,11 +22,15 @@ body:has(.assembly-notice[open]){overflow:hidden}
 .assembly-notice .actions button:hover{filter:brightness(.96)}
 .assembly-notice .actions button:focus-visible{outline:3px solid #092c6b;outline-offset:2px}
 
-.assembly-notice.assembly-live{width:min(520px,calc(100vw - 32px))}
+.assembly-notice:is(.assembly-live,.assembly-finished){width:min(520px,calc(100vw - 32px))}
 /* The original footer has an outdated start time. Keep the slogan and show live details below. */
 .assembly-poster{position:relative;aspect-ratio:1280/655;overflow:hidden;background:#060d5e;color:white}
 .assembly-poster img{display:block;width:100%;height:auto;max-height:none}
 .assembly-poster .assembly-dismiss{top:4px;right:4px}
+.assembly-thanks{padding:clamp(18px,5vw,24px);text-align:center;word-break:keep-all}
+.assembly-notice .assembly-thanks h2{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:clamp(1.18rem,5.5vw,1.42rem)}
+.assembly-thanks h2 svg{color:var(--blue)}
+.assembly-thanks p{margin:10px 0 0;color:var(--body);font-size:clamp(.875rem,3.85vw,1rem);line-height:1.6}
 .assembly-live h2{display:flex;align-items:center;gap:10px;margin:20px 24px 0;font-size:1.24rem}
 .assembly-live h2::before{content:"";width:9px;height:9px;border-radius:50%;background:#059669;box-shadow:0 0 0 4px #d9f8ec}
 .assembly-live .facts{padding-top:14px;gap:9px 11px;font-size:clamp(.9rem,3.65vw,1rem);word-break:keep-all}

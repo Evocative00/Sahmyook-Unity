@@ -1,3 +1,4 @@
+import {CircleCheck} from 'lucide-react'
 import {assemblyHours,assemblyStart,type assemblyPhase} from './assembly-time'
 import {checkinClosesAt,checkinRange} from './ktx-checkin'
 import './assembly-notice.css'
@@ -26,10 +27,12 @@ function AssemblyBus(){
 type Props={photos:boolean;phase:NonNullable<ReturnType<typeof assemblyPhase>>;onHide:()=>void;onClose:()=>void}
 export function AssemblyCard({photos,phase,onHide,onClose}:Props){
  const extended=phase==='extended'
+ const finished=phase==='finished'
+ const poster=extended||finished
  const startLabel=new Date(assemblyStart).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'numeric',hour12:true})
  return <>
-  <div className={extended?'assembly-poster':'sky'}>
-   {extended?<img src="/assembly-slogan-2026.png" width="1280" height="746" alt="2026 삼육대학교 학생총회 · 삼육으로 단결하여 세상을 이롭게"/>:<div className="kicker">
+  <div className={poster?'assembly-poster':'sky'}>
+   {poster?<img src="/assembly-slogan-2026.png" width="1280" height="746" alt="2026 삼육대학교 학생총회 · 삼육으로 단결하여 세상을 이롭게"/>:<div className="kicker">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
      <path d="M3 6.3h18v4a2.35 2.35 0 0 0 0 4v3.6H3v-3.6a2.35 2.35 0 0 0 0-4Z"/><path d="M14 6.5v2m0 2.7v2m0 2.7v2"/>
     </svg>
@@ -40,13 +43,17 @@ export function AssemblyCard({photos,phase,onHide,onClose}:Props){
      <path d="m6 6 12 12M6 18 18 6"/>
     </svg>
    </button>
-   {!extended&&<>
+   {!poster&&<>
    <h2 id="assembly-title">{phase==='started'
     ?<>지금 <em>학생총회</em>가<br/>열리고 있어요</>
     :<>오늘 <em>{startLabel},</em><br/>학생총회에서 만나요</>}</h2>
    <AssemblyBus/>
    </>}
   </div>
+  {finished?<div className="assembly-thanks">
+   <h2 id="assembly-title"><CircleCheck aria-hidden="true" size={23}/>학생총회가 끝났어요</h2>
+   <p id="assembly-where">늦은 시간까지 함께해 주셔서 감사합니다.<br/>집까지 안전하게 돌아가세요.</p>
+  </div>:<>
   {extended&&<h2 id="assembly-title">학생총회 진행 중</h2>}
   <div className="facts" id="assembly-where">
    {!extended&&<>
@@ -66,6 +73,7 @@ export function AssemblyCard({photos,phase,onHide,onClose}:Props){
     <span>현장 사진 인증 {extended?checkinClosesAt+'까지':checkinRange}</span>
    </>}
   </div>
+  </>}
   <div className="actions">
    <button type="button" className="assembly-hide" onClick={onHide}>24시간 보지 않기</button>
    <button type="button" className="assembly-close" onClick={onClose}>닫기</button>
