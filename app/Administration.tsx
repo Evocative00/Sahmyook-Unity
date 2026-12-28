@@ -13,6 +13,7 @@ import {TransferRelease,TransferHistory,TransferTimeline} from './TransferDesk'
 import {transferMinutes} from './transfer-policy'
 import {canReleaseUnopened} from './unresponsive'
 import {OperatorNote} from './OperatorNote'
+import {SafetyReview,IndependentReview,RestrictionDesk,RestrictStudent,DecisionHistory,validReviewNote} from './FraudDesk'
 import './operations.css'
 import {OperationsHome} from './OperationsHome'
 import {Settlement} from './Settlement'
@@ -92,10 +93,18 @@ function ParkingReview({src,amount,onReady}:{src:string;amount:number;onReady:()
   </div>
  </section>
 }
-export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now:number,desk?:(id:string)=>void,practice?:boolean}){
+export function Review({r,run,now,desk,practice=false,queue}:{r:RecordView,run:Run,now:number,desk?:(id:string)=>void,practice?:boolean,queue?:Map<string,RecordView>}){
  const [riskConfirmed,confirmRisk]=useState(false)
+ const [reason,setReason]=useState('')
+ const [independent,confirmIndependent]=useState(false)
+ const [duplicate,markDuplicate]=useState(false)
+ const [references,editRefs]=useState<string[]>([])
+ const reviewedRefs=r.hasReceiptRef?.map((_,i)=>references[i]?.trim().toUpperCase()||'')||[]
+ const invalidRefs=reviewedRefs.some((value,i)=>!!value&&(!/^[A-Z0-9]{6,12}$/.test(value)||reviewedRefs.indexOf(value)!==i))
  const [photos,markLoaded]=useState<number[]>([])
  const [note,setNote]=useState('')
+ const checkNeeded=!practice&&!!(r.safetyHold||r.reviewToken)
+ const fraudBlocked=!practice&&(invalidRefs||r.restricted||duplicate||checkNeeded&&(!r.reviewToken||!independent||!validReviewNote(reason)))
  const unconfirmed=r.parts?.length?ledger(r).unconfirmed:0
  const proof=(i:number)=>(practice?'/api/practice?role=admin&':'/api?')+'proof='+encodeURIComponent(r.id)+'&n='+i
  const kakao=r.receipts?.some(item=>item.kind==='kakao')
@@ -125,7 +134,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  const confirmRequired=needsMission||bus||general||kakao||!!r.risk?.length
  const original=(i:number)=><a href={proof(i)} target="_blank" rel="noreferrer" key={i}><img alt={'증빙 '+(i+1)} src={proof(i)} loading="lazy"/></a>
  const action=(action:string,label:string,extra={},danger=false)=><button type="button"
-  disabled={action==='approve'&&(held||incomplete||waitingPhoto||confirmRequired&&!riskConfirmed)||action==='reject'&&!note.trim()}
+  disabled={action==='approve'&&(fraudBlocked||held||incomplete||waitingPhoto||confirmRequired&&!riskConfirmed)||action==='reject'&&(!note.trim()||duplicate&&!validReviewNote(note))}
   className={'btn '+(danger?'soft':'main')} onClick={()=>{
    const amounts=action==='closePartial'&&unconfirmed?'\n수령 '+won(r.received||0)+'만 집계하고 미확인액 '+won(unconfirmed)+'은 다시 배정하지 않습니다.':''
    if(confirm(won(r.amount)+' · '+r.id+amounts+'\n'+label+' 처리할까요?'))run(action,{id:r.id,rev:r.rev,note,...extra},'처리했습니다.')
@@ -133,6 +142,9 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  const s=r.state;
  return <article className={bus||parking?'box stack br-claim':'box stack'}><RecordHead r={r}/>{!r.parent&&<p className="small">{r.settlement?'택시 대표자 정산':r.byMail?'학생 사전 인증':'이전 방식의 신청'}</p>}
  <MatchTime r={r} now={now} practice={practice}/>
+ {!practice&&r.restricted&&!r.parent&&<p className="fraud-alert">신청 제한 중 · 새 승인과 후원 연결을 중단했습니다. 기존 송금과 수령 확인은 계속할 수 있습니다.</p>}
+ {s==='pending'&&!practice&&queue&&<SafetyReview record={r} queue={queue}/>}
+ {s!=='pending'&&!practice&&queue&&<DecisionHistory record={r} hasRecordHead/>}
  {s==='pending'&&needsMission&&<TravelCheckin submitted={r.ktx?.at?mark(r.ktx.at):''}
   hold={held?r.ktx?.hold||'총회 현장 인증 상태를 확인하세요.':''} combined={(r.receipts?.length||0)>1} checked={riskConfirmed}/>}
  {s==='pending'&&(!kakao&&!bus&&!needsMission||warnings.length>0)&&<div className={'proof-check'+(warnings.length?' flagged':'')}>
@@ -174,8 +186,25 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  </section>):<div className="proofs">{Array.from({length:r.proof||0},(_,i)=>original(i))}</div>}
  <p className="small">사진을 누르면 원본 크기로 열립니다. 검토가 끝나면 증빙을 삭제합니다.</p></>}
  {s!=='pending'&&!!r.proof&&action('cleanup','증빙 삭제 재시도')}
- {s==='pending'&&<Field label="반려 사유 (반려할 때만 필수)"><input maxLength={160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
- {s==='pending'&&confirmRequired&&<label className="agree proof-ack"><input type="checkbox" disabled={held||incomplete||waitingPhoto} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
+ {s==='pending'&&!practice&&!r.restricted&&!duplicate&&!!r.hasReceiptRef?.length&&(!checkNeeded||r.reviewToken)&&
+  <details className="fraud-details" open={checkNeeded||undefined}>
+   <summary>원본의 결제 승인번호 대조</summary>
+   <p className="small">사진에 거래별 승인번호가 보이면 입력하세요. 신청자가 입력한 번호와 다르거나 이미 사용된 번호면 승인되지 않습니다. 카드번호·예약번호는 입력하지 마세요. 번호가 없으면 이용 일시·금액·구간을 직접 대조하세요.</p>
+   {r.hasReceiptRef.map((present,i)=><label key={i} className="field">
+    <span>증빙 {i+1} · {present?'학생 입력값과 대조':'중복 확인용 번호 추가'}</span>
+    <input type="text" value={references[i]||''} autoComplete="off" spellCheck={false} maxLength={12} placeholder="영문·숫자 6~12자리 (선택)"
+     onChange={e=>{const value=e.target.value;editRefs(prev=>{const next=[...prev];next[i]=value;return next});confirmRisk(false);confirmIndependent(false)}}/>
+   </label>)}
+   {invalidRefs&&<span className="small error">영문·숫자 6~12자 승인번호를 중복 없이 입력하세요.</span>}
+  </details>}
+ {s==='pending'&&checkNeeded&&!r.reviewToken&&<p className="error">결제 건을 별도로 구분할 수 없어 승인할 수 없습니다. 중복 여부를 확인하세요. 기존 승인 건에 번호가 없다면 재신청만으로 처리할 수 없으니 운영 문의로 안내하세요.</p>}
+ {s==='pending'&&checkNeeded&&r.reviewToken&&!r.restricted&&!duplicate&&<IndependentReview reason={reason} change={setReason} confirmed={independent} check={confirmIndependent}/>}
+ {s==='pending'&&<Field label={duplicate?'중복 반려 사유 · 5~150자':'반려 사유 (반려할 때만 필수)'}><input maxLength={duplicate?150:160} value={note} placeholder="신청자에게 보여줄 내용 · 개인정보 제외" onChange={e=>setNote(e.target.value)}/></Field>}
+ {s==='pending'&&!practice&&queue&&<label className="agree"><input type="checkbox" checked={duplicate} onChange={e=>{markDuplicate(e.target.checked);confirmIndependent(false)}}/>
+  <span>동일 결제 건으로 확인되어 중복 신청으로 반려합니다. 신청자에게 다른 학생의 정보는 공개하지 마세요.</span>
+ </label>}
+ {s==='pending'&&duplicate&&!validReviewNote(note)&&<span className="small error">이름, 계좌, 연락처, 승인번호, 링크 없이 5~150자로 사유를 적어 주세요.</span>}
+ {s==='pending'&&confirmRequired&&!duplicate&&!r.restricted&&(!checkNeeded||r.reviewToken)&&<label className="agree proof-ack"><input type="checkbox" disabled={held||incomplete||waitingPhoto} checked={riskConfirmed} onChange={e=>confirmRisk(e.target.checked)}/>
   <span>{practice?'연습용 증빙의 금액과 추가 확인 항목을 검토했습니다.':parking?
    '삼육대 교내 주차 증빙에서 행사일과 결제 시각, 할인 후 실부담액을 대조하고 취소·환불이나 중복 지원이 없음을 확인했습니다.':<>
    {rail&&'KTX 영수증의 이용 일시와 역을 신청 내역과 대조했습니다. '}
@@ -185,7 +214,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    {kakao&&'카카오 T 이용 상세에서 행사일, 학교 위치와 이동 방향을 대조했습니다. '}
    원본의 결제 내역·실부담액과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.
   </>}</span></label>}
- {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:(general||bus)&&riskConfirmed,...(bus?{busConfirmed:riskConfirmed}:{}),...(parking&&riskConfirmed?{parkingConfirmed:true}:{})})}{action('reject','반려',{},true)}</div>}
+ {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,...(reviewedRefs.some(Boolean)?{reviewedRefs}:{}),taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:(general||bus)&&riskConfirmed,...(bus?{busConfirmed:riskConfirmed}:{}),...(parking&&riskConfirmed?{parkingConfirmed:true}:{}),...(checkNeeded?{fraudReview:{token:r.reviewToken,reason:reason.normalize('NFKC').trim(),independent}}:{})})}{action('reject',duplicate?'중복 반려':'반려',duplicate?{duplicate:true}:{},true)}</div>}
  {s==='ready'&&!r.frozen&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
  {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"
@@ -205,6 +234,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  <button className="btn soft" type="button" onClick={()=>desk(r.id)}>신고 관리 열기</button></>}
  {s==='unconfirmed'&&!r.parts?.length&&desk&&<><Note>수령 집계와 재배정에서 제외된 금액입니다. 뒤늦게 입금 제보가 오면 신고 관리에서 재검토하세요.</Note>
  <button className="btn soft" type="button" onClick={()=>desk(r.id)}>미확인 종료 내역 보기</button></>}
+ {!practice&&queue&&<RestrictStudent record={r} run={run}/>}
  </article>
 }
 export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;run:Run;practiceAvailable?:boolean}){
@@ -230,7 +260,9 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
   window.scrollTo(0,0)
  }
  const choose=(option:string)=>{setFilter(option);paginate(1)}
- const rows=d.queue.filter(r=>matchesId(r,query)&&inReview(r,filter,d.serverNow))
+ const queue=new Map(d.queue.map(r=>[r.id,r]))
+ const guarded=(r:RecordView)=>r.state==='pending'&&!!(r.safetyHold||r.reviewToken)
+ const rows=d.queue.filter(r=>matchesId(r,query)&&(filter==='safety'?guarded(r):inReview(r,filter,d.serverNow)))
  const pages=Math.max(1,Math.ceil(rows.length/20)),current=Math.min(pages,reviewPage)
  return <>
  <div className={'tabs op-tabs'+(showMissions?' with-ktx':'')} role="group" aria-label="운영 관리 메뉴">{tabs.map(([k,v,n])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>go(k)}>{v}{!!n&&<span>{n}</span>}</button>)}</div>
@@ -243,13 +275,14 @@ export function Administration({data:d,run,practiceAvailable}:{data:Dashboard;ru
  {tab==='mail'&&<div className="stack"><MailManager data={d} run={run}/>{exceptions>0&&<EnrollmentReview data={d} run={run}/>}</div>}
  {tab==='taxi'&&<TaxiManager data={d} run={run}/>}
  {tab==='review'&&<section className="stack"><Matches data={d} filter={filter} select={choose}/>
- <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="ongoing">진행 중인 신청</option><option value="finished">수령 마감</option><option value="risk">추가 확인 {flagged}건</option><option value="cleanup">사진 삭제 재시도</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(transferFilters).map(([k,v])=><option key={k} value={k}>{v}</option>)}{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+ <RestrictionDesk data={d} run={run} review={id=>go('review','',id)}/>
+ <div className="row"><h2>신청 {rows.length}건</h2><select aria-label="신청 상태" value={filter} onChange={e=>choose(e.target.value)}><option value="">전체 상태</option><option value="ongoing">진행 중인 신청</option><option value="finished">수령 마감</option><option value="safety">결제 대조 {d.queue.filter(guarded).length}건</option><option value="risk">추가 확인 {flagged}건</option><option value="cleanup">사진 삭제 재시도</option><option value="soon">동의 만료 임박</option><option value="late">30분 경과</option>{Object.entries(transferFilters).map(([k,v])=><option key={k} value={k}>{v}</option>)}{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
  <input type="search" aria-label="신청 번호 검색" placeholder="신청·연결·택시 정산 번호 검색" value={query} onChange={e=>{setQuery(e.target.value);paginate(1)}}/>
  {!rows.length&&<div className="box stack">
    <p>{filter||query?'조건에 맞는 신청이 없습니다.':d.config.accepting?'아직 신청이 없습니다. 학생이 영수증을 제출하면 여기에 표시됩니다.':'교통비 신청 접수가 닫혀 있습니다.'}</p>
    {filter||query?<button type="button" className="btn soft" onClick={()=>go('review')}>전체 신청 보기</button>:!d.config.accepting&&<button type="button" className="btn soft" onClick={()=>go('settings')}>행사 설정으로 이동</button>}
  </div>}
- {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev+JSON.stringify(r.risk)+JSON.stringify(r.ktx)} r={r} run={run} now={d.serverNow} desk={id=>go('disputes','ref:'+id)}/>)}
+ {rows.slice((current-1)*20,current*20).map(r=><Review key={r.id+r.rev+JSON.stringify([r.risk,r.ktx,r.reviewToken,r.restricted,r.safetyHold])} r={r} run={run} now={d.serverNow} desk={id=>go('disputes','ref:'+id)} queue={d.admin?queue:undefined}/>)}
  {pages>1&&<div className="row"><button className="btn soft" type="button" disabled={current===1} onClick={()=>paginate(current-1)}>이전</button><span>{current} / {pages} 페이지</span><button className="btn soft" type="button" disabled={current===pages} onClick={()=>paginate(current+1)}>다음</button></div>}</section>}
  {tab==='end'&&<section className="box stack"><h2>마감 후 개인정보 삭제</h2><p>누적 수령 확인 {d.stats.done}건 · 총 {won(d.stats.total)}</p>
  <div className="total"><span>미대조 {checks.unchecked}건 · {won(checks.uncheckedAmount)}{checks.mismatch>0?' · 금액 불일치 '+checks.mismatch+'건':''}</span>

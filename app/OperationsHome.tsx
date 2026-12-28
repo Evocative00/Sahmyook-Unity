@@ -69,6 +69,8 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
     {label:'학생 동의 기한 5분 이내',count:matches.filter(p=>matchStatus(p,serverNow).soon).length,icon:Timer,tab:'review',filter:'soon',tone:'warn'},
     {label:'송금·수령 대기 30분 경과',count:matches.filter(p=>matchStatus(p,serverNow).late).length,icon:Clock3,tab:'review',filter:'late',tone:'warn'},
     {label:'현장 인증 사진 검토',count:data.ktxQueue?.length,icon:Camera,tab:'missions'},
+    {label:'신청 제한 이의 접수',count:data.restrictions?.filter(r=>r.appeal).length,icon:CircleAlert,tab:'review',tone:'warn'},
+    {label:'중복·결제 금액 대조',count:queue.filter(r=>r.state==='pending'&&(r.safetyHold||r.reviewToken)).length,icon:ReceiptText,tab:'review',filter:'safety',tone:'warn'},
     {label:'영수증 추가 확인',count:queue.filter(r=>r.risk?.length).length,icon:ReceiptText,tab:'review',filter:'risk'},
     {label:'회원 인증 추가 확인',count:enrollment.queue?.filter(r=>r.state==='pending').length,icon:GraduationCap,tab:'mail'},
     {label:'영수증 삭제 재시도',count:queue.filter(r=>inReview(r,'cleanup',serverNow)).length,icon:Trash2,tab:'review',filter:'cleanup',tone:'warn'},

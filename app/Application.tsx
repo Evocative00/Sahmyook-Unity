@@ -5,7 +5,7 @@ import {ArrowRight,Check,ChevronRight,ShieldCheck,Ticket} from 'lucide-react'
 import {Agree,Result,formatDate,type Run} from './Ride'
 import {MailLink} from './Mail'
 import {Scan,TaxiResult,useReceiptScan} from './Scan'
-import {ClaimConsent,FareInput,railWarning,sendClaim} from './ClaimFields'
+import {ClaimConsent,FareInput,railWarning,ReceiptReferences,sendClaim} from './ClaimFields'
 import {useClaimMail} from './MatchMail'
 import {GuidedApplication} from './GuidedApplication'
 import {KtxCheckin} from './KtxCheckin'
@@ -119,13 +119,18 @@ function ClaimForm({data:d,run,draft,save,bill,mark,lock,practiceReceipt,access,
  const hasReceipt=processing||pics.length>0
  const photos=useMemo(()=>pics.map(pic=>pic.src),[pics])
  const [photoRev,changePhoto]=useState(0)
+ const [split,setSplit]=useState(emptyFares)
  const [attempt,tried]=useState(false),[consentError,showConsentError]=useState(false)
  const proof=useRef<HTMLDivElement>(null)
  const inbound=parseFare(fares.inbound),outbound=parseFare(fares.outbound)
  const valid=inbound!==null&&outbound!==null
  const sum=valid?inbound+outbound:0,amount=Math.min(left,sum)
  const ktxEnabled=!group&&!practiceReceipt&&c.date===ktxEvent&&c.ktxMode===ktxPhotoMode
- const report=useReceiptScan(pics,inbound||0,outbound||0,c.date,ktxEnabled,!!practiceReceipt)
+ const first={
+  inbound:split.inbound.trim()?parseFare(split.inbound)??undefined:undefined,
+  outbound:split.outbound.trim()?parseFare(split.outbound)??undefined:undefined,
+ }
+ const report=useReceiptScan(pics,inbound||0,outbound||0,c.date,ktxEnabled,!!practiceReceipt,first)
  const {busy:reading,suggestion}=report
  const railNotice=railWarning(d,ktxEnabled,report)
  const totals={inbound:inbound||0,outbound:outbound||0}
@@ -138,6 +143,7 @@ function ClaimForm({data:d,run,draft,save,bill,mark,lock,practiceReceipt,access,
   save({...saved,basis,...(bill?{taxi:{...saved?.taxi,[bill.id]:next}}:{personal:next})})
  }
  function updatePhotos(next:ReceiptPic[]){
+  if(next.length!==pics.length||next.some((p,i)=>p.src!==pics[i].src||p.taxi?.direction!==pics[i].taxi?.direction))setSplit(emptyFares)
   mark(!!next.length);setPics(next);changePhoto(v=>v+1)
   if(practiceReceipt&&canOutbound&&next.length&&!fares.inbound&&!fares.outbound)edit({inbound:'',outbound:'12,300'})
  }
@@ -199,6 +205,22 @@ function ClaimForm({data:d,run,draft,save,bill,mark,lock,practiceReceipt,access,
     both={both} direction={direction} totals={totals} eventDate={c.date} ktxEnabled={ktxEnabled} result={(dir,i)=><TaxiResult report={report} index={i}
      amount={totals[dir]-report.railPaid[dir]} rail={report.railPaid[dir]}
      apply={n=>edit({...fares,[dir]:formatFare(String(n))})}/>}/>
+   {!!report.shared.length&&<div className="fare-split">
+    <strong>영수증별 금액</strong>
+    <p className="small">합계 중 첫 번째 사진에 해당하는 금액을 입력하세요. 해당 방향에 낸 금액이 없으면 0을 입력하세요.</p>
+    {report.shared.map(dir=>{
+     const n=first[dir]
+     return <label key={dir} className="fare-entry">
+      <span>영수증 1 · {dir==='inbound'?'오는 길':'귀갓길'}</span>
+      <span><input name={'split-'+dir} type="text" autoComplete="off" inputMode="numeric" value={split[dir]} maxLength={16}
+       aria-invalid={!!split[dir]&&(n===undefined||n>totals[dir])}
+       onChange={e=>setSplit({...split,[dir]:e.target.value})}/><b>원</b></span>
+      <small aria-live="polite">영수증 2 · {n===undefined||n>totals[dir]?'합계에서 자동 계산':won(totals[dir]-n)}</small>
+     </label>
+    })}
+   </div>}
+   {!practiceReceipt&&<ReceiptReferences key={photoRev} report={report}/>}
+   {report.amountMismatch&&<p className="small">사진에서 읽은 금액과 다른 영수증이 있어요. 실부담액이 맞으면 그대로 제출하세요. 운영진이 확인해요.</p>}
    {!practiceReceipt&&<details className="fare-help"><summary>교통비 신청 기준과 조별 택시비 안내</summary>
     <p>영수증에서 확인할 수 있는 금액 중 직접 부담한 교통비만 신청해 주세요.</p>
     <p>공동 택시비는 출발을 확정한 조 대표가 방향별로 한 번씩 신청해요. 개인 교통비와 한도를 함께 써요.</p>

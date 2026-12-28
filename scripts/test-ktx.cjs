@@ -136,7 +136,18 @@ async function test() {
     SELECT lower(hex(randomblob(16))),id,'photoInvite',amount,?,student FROM requests WHERE id=?`).bind(now, id).run()
   const photoNotices = async actor => (await api(actor, undefined, {}, 200, { 'x-ride-photo-invite': '1' }))
     .inbox.filter(n => n.kind === 'photoInvite').map(n => n.ref)
-  const approve = (id, patch, status) => api('owner', 'approve', { id, rev: 1, riskConfirmed: true, ...patch }, status)
+  const approve = async (id, patch, status = 200) => {
+    const fields = { id, rev: 1, riskConfirmed: true, ...patch }
+    const claim = await row(id)
+    if (claim.safetyHold) {
+      // Separate passengers may have paid the same fare on the same departure.
+      // Satisfy the review gate even on negative tests so they still check the mission and ticket rules.
+      assert(claim.reviewToken)
+      if (status === 200) await api('owner', 'approve', fields, 409)
+      fields.fraudReview = { token: claim.reviewToken, independent: true, reason: '별도 모의 승차권 결제 내역 대조 완료' }
+    }
+    return api('owner', 'approve', fields, status)
+  }
   const busApply = (actor, receipts, inbound, outbound, status = 200, patch = {}) => api(actor, 'apply', {
     configRev: config.rev, consent: true, payout, expectedUsed: 0, inbound, outbound, receipts,
     photos: receipts.map(() => dataUrl(Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex'))),

@@ -106,7 +106,7 @@ export function transportLabels(text:string){
 }
 
 export function interpretReceipt(text:string,hash:string):Reading{
-  // Retain possible monetary amounts in memory only. The UI sends just hash and flags.
+  // Keep candidate lists in memory. The claim form can submit one unambiguous amount for review.
   const lines=text.normalize('NFKC').split(/\r?\n/).map(s=>s.replace(/\s+/g,''))
   const compact=lines.join('')
   const flags:string[]=[]

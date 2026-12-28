@@ -63,6 +63,18 @@ const admin = 'organizer';
     const { fixture } = require('./suwings-fixture.cjs');
     const proof = { number: '2023987654', suwings: fixture(undefined, 'unclear').toString('base64'), consent: true, hint: 'match' };
     const org = () => send(admin), mine = async () => (await send('stu')).mine;
+    // Synthetic bills intentionally share a perceptual hash. A flagged claim must
+    // still reject the old one-click approval before a separate review succeeds.
+    async function approveReviewed(fields) {
+        const pending = (await org()).queue.find(r => r.id === fields.id);
+        assert.equal(pending.rev, fields.rev);
+        if (!pending.safetyHold) return send(admin, 'approve', fields);
+        assert(pending.reviewToken);
+        await send(admin, 'approve', fields, 409);
+        return send(admin, 'approve', { ...fields, fraudReview: {
+            token: pending.reviewToken, independent: true, reason: '서로 다른 모의 결제 내역 확인',
+        } });
+    }
     async function checkMemberCounts({ alumni = 0, statusReviews = 0, ...states } = {}) {
         const { enrollment, mail } = await org();
         const breakdown = { automatic: 0, manual: 0, unsubmitted: 0, studentPending: 0, alumniPending: 0, rejected: 0, legacy: 0, ...states };
@@ -538,7 +550,7 @@ const admin = 'organizer';
         await reviewLegacyDiploma(lead);
         const second = await send(lead, 'apply', fare(74));
         const entry = (await org()).queue.find(r => r.id === second.id);
-        await send(admin, 'approve', { ...ref(entry), riskConfirmed: true });
+        await approveReviewed({ ...ref(entry), riskConfirmed: true });
         // A reviewed request can still be cancelled. The representative must be able to reapply.
         const reviewed = (await org()).queue.find(r => r.id === second.id);
         assert.equal(reviewed.state, 'ready');
@@ -547,7 +559,7 @@ const admin = 'organizer';
         await reviewLegacyDiploma(lead);
         await send(mate, 'apply', fare(74), 403);
         const retry = await send(lead, 'apply', fare(74));
-        await send(admin, 'approve', { id: retry.id, rev: 1, riskConfirmed: true });
+        await approveReviewed({ id: retry.id, rev: 1, riskConfirmed: true });
         const claim = async () => (await send(lead)).mine.find(r => r.id === retry.id);
         const donor = 'taxi-donor' + offset;
         const contribution = await send(donor, 'match', { ...match, max: payout });
@@ -652,10 +664,12 @@ const admin = 'organizer';
         await send('stu', 'apply', { ...taxiReq, receipts }, 400);
     }
     await send('stu', 'apply', { ...taxiReq, photos: [jpeg(53), jpeg(54)], receipts: [manualTaxi, other] }, 400);
-    const personal = await send('stu', 'apply', bill);
+    const personal = await send('stu', 'apply', { ...bill, receiptRefs: ['TX390175'] });
     const priorReview = (await org()).queue.find(row => row.id === personal.id);
     assert.equal(priorReview.taxiOverlap, false);
     await send('phone', 'apply', { ...taxiReq, photos: bill.photos, scan: [] }, 409);
+    // A new group photo cannot reuse the approval reference from the individual request.
+    await send('phone', 'apply', { ...taxiReq, receiptRefs: ['TX390175'] }, 409);
     const group = await send('stu', 'apply', taxiReq);
     await send('stu', 'apply', taxiReq, 409);
     assert.equal((await mine()).find(x => x.id === group.id).amount, 26000);
@@ -689,7 +703,7 @@ const admin = 'organizer';
     await send(admin, 'approve', { ...ref(pending), riskConfirmed: true }, 403);
     await markEligible(true);
     assert.equal((await publicSummary('')).stats.waiting,0);
-    await send(admin, 'approve', { ...ref(pending), riskConfirmed: true, taxiOverlap: pending.taxiOverlap });
+    await approveReviewed({ ...ref(pending), riskConfirmed: true, taxiOverlap: pending.taxiOverlap });
     assert.equal((await publicSummary('')).stats.waiting,1);
     await send(admin, 'reject', { id: group.id, rev: 1, note: '테스트 종료' });
     await checkBoard([4000]);
@@ -769,7 +783,7 @@ const admin = 'organizer';
     await send('friend', 'apply', { ...bill, scan: [] }, 409);
     await send('friend', 'apply', { ...bill, photos: [jpeg(54)] });
     const another = (await org()).queue.find(x => x.state === 'pending');
-    await send(admin, 'approve', { ...ref(another), riskConfirmed: true });
+    await approveReviewed({ ...ref(another), riskConfirmed: true });
     const alum = await send('grad', 'match', { ...match, max: 1000 });
     assert.equal((await send('friend')).mine[0].parts.find(p => p.id === alum.id).alumni, true);
     assert.equal((await send('grad')).giving[0].alumni, true);
@@ -1002,7 +1016,7 @@ const admin = 'organizer';
         const initial = await org();
         assert.equal(initial.matchOps.expired, 0);
         const request = await send(student, 'apply', { ...bill, photos: [jpeg(55)], configRev: initial.config.rev });
-        await send(admin, 'approve', { id: request.id, rev: 1, riskConfirmed: true });
+        await approveReviewed({ id: request.id, rev: 1, riskConfirmed: true });
         const claim = async () => (await send(student)).mine.find(r => r.id === request.id);
         const share = async id => (await claim()).parts.find(p => p.id === id);
         const changeWindow = async responseMinutes => {
@@ -1116,7 +1130,7 @@ const admin = 'organizer';
         for (const [i, inbound] of amounts.entries()) {
             await verifyStudent('band' + i);
             const { id } = await send('band' + i, 'apply', { ...bill, photos: [jpeg(60 + i)], configRev, inbound, outbound: 0 });
-            await send(admin, 'approve', { id, rev: 1, riskConfirmed: true });
+            await approveReviewed({ id, rev: 1, riskConfirmed: true });
             created.push(id);
         }
         await checkBoard(amounts, [], [4000, 3000]);
@@ -1305,7 +1319,7 @@ const admin = 'organizer';
         const configRev = (await org()).config.rev;
         const { id } = await send(who, 'apply', { ...bill, settlement, inbound: settlement ? 0 : amount,
             outbound: settlement ? amount : 0, photos: [jpeg(photo)], receipts: [settlement ? manualTaxi : other], configRev });
-        await send(admin, 'approve', { id, rev: 1, riskConfirmed: true });
+        await approveReviewed({ id, rev: 1, riskConfirmed: true });
         return async () => (await org()).queue.find(r => r.id === id);
     }
     const unconfirmed = c => ({ ...disputeRef(c), result: 'unconfirmed', contacted: true, confirm: true,
@@ -1587,7 +1601,7 @@ const admin = 'organizer';
             ({ ...bill, photos: [jpeg(photo)], inbound, outbound, expectedUsed, configRev });
         const claim = async id => (await org()).queue.find(row => row.id === id);
         const cancel = async id => send(phone, 'cancel', ref(await claim(id)));
-        const approve = async id => send(admin, 'approve', { ...ref(await claim(id)), riskConfirmed: true });
+        const approve = async id => approveReviewed({ ...ref(await claim(id)), riskConfirmed: true });
         const bucket = await mf.getR2Bucket('BUCKET');
         const proofs = async () => (await bucket.list({ prefix: 'proof/' })).objects.length;
         const initialProofs = await proofs();
@@ -1916,7 +1930,7 @@ const admin = 'organizer';
             assert.match(pending.risk[0], /합승.*중복/);
             await send(admin, 'approve', ref(pending), 409);
             await send(admin, 'approve', { ...ref(pending), riskConfirmed: true }, 409);
-            await send(admin, 'approve', { ...ref(pending), riskConfirmed: true, taxiOverlap: pending.taxiOverlap });
+            await approveReviewed({ ...ref(pending), riskConfirmed: true, taxiOverlap: pending.taxiOverlap });
             assert((await row()).riskCheckedAt > 0);
             await send(who, 'cancel', ref(await row()));
         }
@@ -1971,7 +1985,7 @@ const admin = 'organizer';
             await send(admin, 'approve', { ...ref(pending), riskConfirmed: 'true' }, 409);
             assert.equal((await row()).state, 'pending');
             assert.equal(await proofs(), before + form.photos.length);
-            await send(admin, 'approve', { ...ref(pending), riskConfirmed: true });
+            await approveReviewed({ ...ref(pending), riskConfirmed: true });
             const approved = await row();
             assert.equal(approved.state, 'ready');
             assert(approved.riskCheckedAt > 0);
