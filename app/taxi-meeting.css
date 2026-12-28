@@ -13,6 +13,25 @@
 .tx-pass .btn{margin-top:4px;background:white;color:#135ac4;min-height:45px;padding:10px}
 .tx-next{display:grid;gap:4px}
 .tx-next p,.tx-board p,.tx-late p,.tx-help p{font-size:.9375rem}
+/* 참여 확인 : 도착 : 나가기 = 1 : 1 : .8. Bases are in rem, so enlarged text wraps instead of being cut. */
+.tx-act{display:grid;gap:8px}
+.tx-act-row{display:flex;flex-wrap:wrap;gap:8px}
+.tx-act-row .btn{flex:1 1 5.3rem;min-height:50px;padding:10px 6px;gap:4px;font-size:1rem;white-space:nowrap}
+.tx-act-row .tx-leave{flex:.8 1 4.2rem}
+.tx-act-row .btn svg{width:17px;height:17px;flex:none}
+.tx-act-row .done{background:var(--mint);color:var(--green)}
+.tx-act-row .btn.main,.tx-act-row .btn.soft{border:1px solid transparent}
+.btn.tx-leave{background:white;color:var(--red);border:1px solid #f3cdd1}
+@media(hover:hover){.btn.tx-leave:not(:disabled):hover{background:#fdf1f2}}
+.tx-dialog{width:min(92vw,400px);padding:24px 22px 20px;border:0;border-radius:20px;color:var(--ink);overscroll-behavior:contain}
+.tx-dialog::backdrop{background:#191f2880}
+.tx-dialog p{margin-top:8px}
+.tx-dialog-trip{padding:12px 14px;background:var(--light);border-radius:12px;font-size:.9375rem}
+.tx-dialog-trip b{display:block;color:var(--ink)}
+.tx-dialog .danger{color:var(--red)}
+.tx-dialog .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:8px;margin-top:18px}
+.tx-dialog .btn{padding-inline:8px;font-size:1rem}
+.tx-dialog>.btn{width:100%;margin-top:18px}
 .tx-group{border-block:1px solid var(--line);padding:18px 0}
 .tx-roster{list-style:none;margin:12px 0 18px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .tx-roster li{display:flex;align-items:center;gap:10px;background:#f7f9fb;border-radius:14px;padding:12px}
@@ -34,7 +53,6 @@
 .tx-late{background:#f7f9fb;display:grid;gap:8px}
 .tx-late .btn{background:white;border:1px solid var(--line)}
 .tx-actions{gap:6px 16px}
-.tx-actions .danger{margin-left:auto}
 .tx-actions .link,.tx-board .link,.tx-late .link{min-height:44px}
 .tx-help{padding:0;border-top:1px solid var(--line)}
 .tx-help summary{min-height:48px;padding:12px 0}
@@ -52,6 +70,7 @@
 .tx-sign p{margin-top:10px}
 html:has(.tx-sign[open]){overflow:hidden}
 @media(max-width:615px){
+ .tx-act-row .tx-wide{display:none}
  .tx-roster{grid-template-columns:minmax(0,1fr)}
  .tx-roster li{padding:10px 14px}
  .tx-pass{padding:16px}
@@ -61,6 +80,7 @@ html:has(.tx-sign[open]){overflow:hidden}
  .tx-options button{font-size:.875rem;padding-inline:12px}
 }
 @media(max-width:370px){
+ .tx-act-row .btn{font-size:.9375rem;padding-inline:4px}
  .tx-options button{padding-inline:10px}
  .tx-route{font-size:1rem}
  .tx-pass{padding:14px}

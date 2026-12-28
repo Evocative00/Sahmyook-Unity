@@ -18,12 +18,35 @@
 .trip-search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);pointer-events:none}
 .trip-search input[type=search]{padding-left:43px;color:var(--ink)}
 .trip-areas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:10px}
-.trip-areas select{min-height:46px;padding:10px 33px 10px 12px;text-overflow:ellipsis}
+.trip-areas>button:only-of-type{grid-column:1/-1}
+.pick-value{display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:48px;padding:10px 12px;border-radius:12px;background:var(--light);color:var(--ink);text-align:left}
+.pick-value span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-value svg{flex:none;color:var(--muted)}
+.pick-value svg:last-child{transition:transform .15s}
+.pick-value[aria-expanded=true]{background:white;box-shadow:inset 0 0 0 2px var(--primary)}
+.pick-value[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.pick-value:disabled{color:var(--muted)}
+.pick-value[data-invalid]{box-shadow:inset 0 0 0 1px var(--warn)}
+.pick-list{order:1;grid-column:1/-1;max-height:min(320px,46dvh);overflow-y:auto;overscroll-behavior:contain;border:1px solid #dbe1e9;border-radius:12px;background:white}
+.pick-list b{position:sticky;top:0;display:block;padding:8px 14px;background:var(--light);font-size:.875rem;font-weight:600;color:var(--body)}
+.pick-list button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:46px;padding:10px 14px;color:var(--navy);font-weight:500;font-variant-numeric:tabular-nums;text-align:left}
+.pick-list button+button{border-top:1px solid var(--line)}
+.pick-list button:focus-visible{outline-offset:-3px}
+.pick-list [aria-selected=true]{background:var(--mint);color:var(--green);font-weight:700}
+.pick-list svg{flex:none}
+@media(hover:hover){.pick-list button:not([aria-selected=true]):hover{background:var(--light)}}
 .trip-summary{gap:5px;margin-top:6px;font-size:1.0625rem;font-weight:700}
-.trip-summary .link{padding:3px 0;margin:-7px 0;font-size:.9375rem}
+.trip-summary{flex-wrap:wrap}
+.trip-tools{display:flex;align-items:center;gap:14px;margin-left:auto}
+.trip-tools label{display:flex;align-items:center;gap:7px;min-height:44px;font-size:.9375rem;font-weight:500;color:var(--body);cursor:pointer}
+.trip-tools input{width:18px;height:18px;margin:0;accent-color:var(--green)}
+.trip-summary .link{min-height:44px;padding:0;font-size:.9375rem}
 .trip-summary .small,.trip-hint,.trip-card .small,.room-first{font-size:.875rem}
 .trip-hint{margin-top:-7px;color:var(--muted);line-height:1.55}
 .trip-empty{border-radius:12px;padding:14px 16px;background:var(--light)}
+.trip-empty-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.trip-empty-actions .btn{flex:1 1 8rem;min-height:46px;padding:10px;font-size:.9375rem}
+.trip-empty .btn.soft{background:white}
 .trip-card{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:18px;border:1px solid #dbe1e9;border-radius:18px}
 .trip-card.inactive{background:#f9fafb}
 .trip-card .row{gap:6px}
@@ -31,9 +54,9 @@
 .trip-card h3{font-size:1.125rem}
 .trip-card h3 svg{vertical-align:-2px;color:var(--muted)}
 .trip-departure,.room-count,.room-name,.room-create,.room-back,.room-summary div{display:flex;align-items:center;gap:7px}
-.trip-departure{font-size:.9375rem;color:var(--navy);font-weight:550}
+.trip-departure{font-size:1.0625rem;color:var(--navy);font-weight:700}
 .trip-departure{flex-wrap:wrap}
-.trip-departure small{color:#1856b6;background:var(--mint);padding:2px 7px;border-radius:7px;font-size:.8125rem}
+.trip-departure small{color:#1856b6;background:var(--mint);padding:2px 7px;border-radius:7px;font-size:.8125rem;font-weight:550}
 .room-list{margin-top:8px}
 .room-row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px;background:#f7f9fb;border-radius:13px}
 .room-row+.room-row{margin-top:7px}
@@ -58,10 +81,11 @@
 .room-summary{padding:16px;display:grid;gap:5px;border-radius:15px;background:var(--mint);color:#194d97;font-weight:550}
 .room-summary strong{font-size:1.125rem;margin-bottom:3px}
 .room-time{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:16px;border:1px solid #dbe1e9;border-radius:15px}
-.room-time label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:1.0625rem;font-weight:650}
-.room-time label small{font-size:.875rem;color:var(--muted);font-weight:500}
-.room-time input[type=time]{font-size:1.375rem;font-weight:650;color:var(--navy);text-align:center;padding:10px 16px}
-.room-time input[aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--warn)}
+.time-picker{display:grid;gap:10px}
+.time-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:1.0625rem;font-weight:650}
+.time-label small{font-size:.875rem;color:var(--muted);font-weight:500}
+.time-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.time-value{min-height:56px;padding-inline:14px 12px;font-size:1.375rem;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums}
 .time-presets{display:flex;gap:8px;flex-wrap:wrap}
 .time-presets button{flex:1 1 auto;min-height:44px;padding:7px 10px;border-radius:12px;border:1px solid var(--line);font-weight:600;color:var(--body)}
 .time-presets button[aria-pressed=true]{background:var(--mint);border-color:#88b8ff;color:#1555bb}
@@ -70,6 +94,20 @@
 .trip-choice details{border-top:1px solid var(--line)}
 .trip-choice details p{margin-top:4px;font-size:.875rem}
 .trip-choice .small{font-size:.875rem}
+/* 동행 모집하기 */
+.tx-dialog.recruit{width:min(94vw,480px);max-height:92dvh;overflow-y:auto}
+.recruit .row{flex-wrap:nowrap;margin-bottom:12px}
+.recruit-close{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-8px -10px -8px 0;border-radius:12px}
+.recruit .trip-directions button:disabled{opacity:.5}
+.recruit-fixed{display:flex;justify-content:space-between;gap:12px;padding:13px 16px;border-radius:12px;background:var(--light)}
+.recruit-fixed span{color:var(--body)}
+.recruit-other{display:grid;gap:12px;padding:16px;border:1px solid #dbe1e9;border-radius:15px}
+.recruit-other legend{padding:0 6px;font-weight:650}
+.recruit .danger{color:var(--red)}
+.recruit p{margin-top:0}
+@media(max-width:560px){
+ .tx-dialog.recruit{width:100%;max-width:none;margin:auto 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
+}
 @media(max-width:480px){
  .trip-directions button{font-size:.9375rem;gap:4px}
  .trip-intro{min-height:116px;padding:18px}
