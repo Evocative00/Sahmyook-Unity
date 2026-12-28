@@ -9,6 +9,7 @@ import {ktxEvent} from './ktx'
 import {ktxPhotoMode} from './ktx-checkin'
 import {Inbox} from './Inbox'
 import {MatchMailSetting} from './MatchMail'
+import {PayoutSetting} from './Payout'
 import {hasLiveActivity,isAccessPage,readScope,refreshDelay,refreshGate,type ReadScope} from './refresh-policy'
 import {ReportForm,MyDisputes,focusDispute} from './Dispute'
 import {ledger} from './ledger'
@@ -178,7 +179,8 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {r.alumni&&<AlumniBadge>{student?'삼육대 동문 인증 후원자':'동문 인증 표시 중'}</AlumniBadge>}
  {r.cheer&&<div className="cheer"><b><Heart size={17} fill="currentColor"/>{student?'후원자가 보낸 응원':'내가 보낸 응원'}</b><p>{r.cheer}</p></div>}
  {s==='pending'&&<p>{r.ktx?.hold||'운영자가 증빙을 확인하고 있어요.'}</p>}
- {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&<p>후원자를 기다리고 있어요. 연결되면 여기서 동의를 결정할 수 있어요.</p>}
+ {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&<p>후원자를 기다리고 있어요.{!r.payoutRegistered&&' 연결되면 여기서 동의를 결정할 수 있어요.'}</p>}
+ {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&<PayoutSetting key={r.rev} r={r} run={run}/>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&typeof r.matchMail==='boolean'&&
   <MatchMailSetting key={String(r.matchMail)} id={r.id} enabled={r.matchMail} run={run}/>}
  {student&&!practice&&!r.parent&&<PastConnections r={r} run={run}/>}
@@ -186,7 +188,7 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {practice?<div className="bank"><b>수령 {won(r.received||0)} / {won(r.amount)}</b>
  {r.parts.some(p=>p.state==='unconfirmed')&&<span>입금 미확인 {won(ledger(r).unconfirmed)} · 재배정 제외</span>}
  {s==='ready'&&<span>{r.parts.some(p=>p.state==='hold')?'문제 확인 중 · 추가 연결 중지':'새 후원 가능액 '+won(r.remaining||0)}</span>}</div>:<ClaimAmounts record={r}/>}
- {s==='ready'&&!practice&&!!r.parts?.length&&<p className="small">후원자마다 계좌 제공을 결정하고, 실제 입금된 금액을 각각 확인하세요.</p>}
+ {s==='ready'&&!practice&&!!r.parts?.length&&<p className="small">후원자별로 실제 입금된 금액을 확인해 주세요.{(r.canRegisterPayout||r.payoutRegistered)&&' 지금 등록하는 계좌는 이미 연결된 후원에는 적용되지 않아요.'}</p>}
  {(practice?r.parts:[...r.parts].sort(byStudentAction)).map(p=><Card key={p.id} r={p} run={run} student={student} approved={approved} practice={practice}/>)}</>}
  {s==='partial'&&<p>추가 후원을 종료하고 실제 수령한 금액만 집계했습니다.</p>}
  {s==='offered'&&<OfferClock expiresAt={r.expiresAt||0}>
@@ -200,15 +202,18 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {press('release',student?'이번 연결 거절':'연결 취소','연결을 취소하고 신청을 후원 대기로 돌릴까요?',true)}
  </OfferClock>}
  {!practice&&(s==='authorized'||s==='sent')&&<p className="small">{s==='authorized'&&student&&!!r.transferExpiresAt&&'후원자의 송금 기한은 '+time(r.transferExpiresAt)+'까지예요. '}응답이 없거나 송금·수령에 문제가 있으면 이체를 멈추고 아래에서 신고해 주세요.</p>}
+ {!practice&&s==='authorized'&&!!r.payoutUntil&&!r.transferExpiresAt&&!r.paused&&
+  <p className="small">{student?'이 후원자는 '+time(r.payoutUntil)+'까지 미리 등록한 계좌를 열어 볼 수 있어요.':
+   '학생이 계좌를 미리 등록했어요. '+time(r.payoutUntil)+'까지 계좌를 확인해 주세요.'}</p>}
  {s==='authorized'&&!student&&<>
- {r.paused?<><Note>추가 확인 중이라 계좌 조회를 잠시 중지했습니다. 이체를 멈추고 이미 이체가 끝난 경우에만 송금 사실을 알려 주세요.</Note>
- {press('send','보냈어요','연결 '+showCode(r.id)+' · '+won(r.amount)+'\n은행 앱에서 이체를 완료했나요? 이 버튼은 송금 사실만 알립니다.')}</>:
+  {r.paused?<><Note>추가 확인 중이라 계좌 조회를 잠시 중지했습니다. {r.payoutUntil?'지금은 송금하지 마세요.':'이체를 멈추고 이미 이체가 끝난 경우에만 송금 사실을 알려 주세요.'}</Note>
+   {!r.payoutUntil&&press('send','보냈어요','연결 '+showCode(r.id)+' · '+won(r.amount)+'\n은행 앱에서 이체를 완료했나요? 이 버튼은 송금 사실만 알립니다.')}</>:
  <TransferCard key={r.rev} r={r} run={run} practice={practice} refresh={safety?.retry}/>}</>}
  {s==='overdue'&&<OverdueShare r={r} run={run} student={student}/>}
  {(s==='sent'||s==='authorized')&&student&&<>
  {practice?<Note>연습 후원자　{r.sender}<br/>{s==='authorized'?'가상 송금 알림을 기다리고 있어요.':'가상 송금 알림을 받았어요. 예시 금액을 확인하고 수령을 표시하세요.'}</Note>
- :<Note>입금자 표시명　{r.sender}<br/>{s==='authorized'?'후원자가 아직 송금을 알리지 않았습니다. 은행 앱에서 전액 입금을 직접 확인한 다음에만 완료해 주세요.':'후원자가 송금을 완료했다고 알려왔어요. 은행 앱에서 실제 입금 내역을 확인한 후 수령을 확정해 주세요.'}</Note>}
- {(!practice||s==='sent')&&press('receive','전액 받았어요',practice?won(r.amount)+'을 연습에서 수령한 것으로 표시할까요?':'은행 앱에서 '+won(r.amount)+' 전액 입금을 확인했나요? 이 후원 건의 수령을 확정합니다.')}</>}
+ :<Note>입금자 표시명　{r.sender}<br/>{r.payoutUntil?'후원자가 아직 계좌를 확인하지 않았어요.':s==='authorized'?'후원자가 아직 송금을 알리지 않았습니다. 은행 앱에서 전액 입금을 직접 확인한 다음에만 완료해 주세요.':'후원자가 송금을 완료했다고 알려왔어요. 은행 앱에서 실제 입금 내역을 확인한 후 수령을 확정해 주세요.'}</Note>}
+ {!r.payoutUntil&&(!practice||s==='sent')&&press('receive','전액 받았어요',practice?won(r.amount)+'을 연습에서 수령한 것으로 표시할까요?':'은행 앱에서 '+won(r.amount)+' 전액 입금을 확인했나요? 이 후원 건의 수령을 확정합니다.')}</>}
  {s==='sent'&&!student&&<SentShare r={r} practice={practice}/>}
  {s==='hold'&&<><Note>이 연결은 신고가 접수돼 보류 중입니다. 다시 송금하지 말고 거래 내역을 확인한 뒤 답변해 주세요.</Note><button className="btn soft" type="button" onClick={openDisputes}>신고 확인 및 답변</button></>}
  {s==='unconfirmed'&&!r.parts?.length&&<>
@@ -469,6 +474,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   const rows=[...d.mine,...d.giving,...d.mine.flatMap(r=>r.parts||[])]
   const next=rows.reduce((t,r)=>{
    if(r.state==='authorized'&&r.transferExpiresAt)return Math.min(t,Math.max(r.transferExpiresAt,d.serverNow))
+   if(r.payoutUntil&&r.payoutUntil>d.serverNow)return Math.min(t,r.payoutUntil)
    if(!r.expiresAt||r.state!=='offered')return t
    const warning=r.expiresAt-300000
    return Math.min(t,warning>d.serverNow?warning:r.expiresAt)
@@ -510,7 +516,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   }
   if(row&&action==='send')payments.publish(row,'checking')
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Ride':'1',...headers},body:JSON.stringify({...values,action})})
-  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;noticeToken?:string;cleanupPending?:boolean}
+  const j=await res.json() as {error?:string;state?:string;id?:string;session?:string;expiresAt?:number;masked?:string;noticeToken?:string;cleanupPending?:boolean;immediate?:boolean}
   if(!res.ok){
    if(row&&action==='send'){setPaymentStale(true);payments.publish(row,'verify')}
    fail(j.error||'요청을 처리하지 못했습니다.');await sync();return
@@ -525,6 +531,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    returnToForm.current=''
   }
   if(action==='apply'){applicationGuard.current?.finish();saveDraft(undefined)}
+  if(action==='match'&&j.immediate===true)message='연결됐어요. 지금 계좌를 확인하고 송금할 수 있어요.'
   if(j.id&&(action==='apply'||action==='match')){
    setFocus({ref:j.id,role:action==='apply'?'student':'donor',kind:'submitted',amount:0})
   }

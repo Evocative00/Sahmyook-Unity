@@ -27,6 +27,8 @@ export const tickets=sqliteTable("tickets",{
   code:text().primaryKey().notNull(), issued:integer().notNull()
 });
 export const requests=sqliteTable("requests",{
+  // One opt-in account for the very next match, independent of legacy direct payments.
+  payout:text(),payoutUntil:integer(),
   accountOpenedAt:integer(),
   riskCheckedAt:integer(),
   id:text().primaryKey().notNull(), student:text().notNull(), code:text().notNull().unique(),
@@ -42,7 +44,8 @@ export const requests=sqliteTable("requests",{
   index('request_expiry').on(t.expiresAt).where(sql`state='offered'`),
   index("queue").on(t.state,t.created),
   index("requests_student").on(t.student),
-  index("requests_donor").on(t.donor)
+  index("requests_donor").on(t.donor),
+  index('payout_registration_expiry').on(t.payoutUntil).where(sql`payoutUntil IS NOT NULL`)
 ]);
 export const trips=sqliteTable("trips",{
  direction:text().notNull().default('outbound'), selfService:integer().notNull().default(0),
@@ -98,6 +101,8 @@ export const enrollments=sqliteTable("enrollments",{
  uniqueIndex('one_alumni').on(t.numberKey).where(sql`state='alumni'`),
  index('alumni_queue').on(t.kind).where(sql`state='pending'`)])
 export const parts=sqliteTable("parts",{
+ // Only for prepaid details not yet opened by the assigned donor.
+ payoutUntil:integer(),
  accountOpenedAt:integer(),
  // Set together with the first account disclosure. NULL is exempt (older or unopened).
  transferExpiresAt:integer(),
@@ -110,7 +115,8 @@ export const parts=sqliteTable("parts",{
   index('part_transfer').on(t.transferExpiresAt).where(sql`state='authorized'`),
   uniqueIndex("one_part_payment").on(t.donor).where(sql`state IN ('offered','authorized')`),
   index("parent_parts").on(t.parent,t.state),
-  index("parts_donor").on(t.donor)
+  index("parts_donor").on(t.donor),
+  index('payout_unopened_expiry').on(t.payoutUntil).where(sql`payoutUntil IS NOT NULL`)
 ])
 // One permanent row per connection that passed its transfer deadline. A released
 // share is deleted from parts, so the answers and the release are kept here.
@@ -128,6 +134,8 @@ export const transferTimeouts=sqliteTable('transfer_timeouts',{
  index('timeout_late').on(t.parent).where(sql`lateAt>0 AND lateClosedAt=0`)
 ])
 export const matchEvents=sqliteTable('match_events',{
+ // Only set on a 'matched' event that used both next-v1 consents.
+ payoutConsentAt:integer(),
  id:text().primaryKey().notNull(),ref:text().notNull(),kind:text().notNull(),amount:integer().notNull(),at:integer().notNull(),
  student:text().notNull(),donor:text(),studentRead:integer().notNull().default(0),donorRead:integer().notNull().default(0)
 },t=>[

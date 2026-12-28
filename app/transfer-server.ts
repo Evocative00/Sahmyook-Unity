@@ -62,11 +62,12 @@ export async function openAccount(r:Part,user:string){
    AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND r.state='ready' AND ${eligibleClaim('r')})`
  const args=[r.id,r.rev,user,r.payment]
  const [,,read]=await env.DB!.batch<{openedAt:number|null;until:number|null}>([
-  q(`UPDATE parts SET accountOpenedAt=?,transferExpiresAt=? WHERE ${own} AND accountOpenedAt=0`,now,until,...args),
+  q(`UPDATE parts SET accountOpenedAt=?,transferExpiresAt=?,payoutUntil=NULL WHERE ${own}
+    AND accountOpenedAt=0 AND (payoutUntil IS NULL OR payoutUntil>${serverTime})`,now,until,...args,now),
   q(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor,studentRead)
    SELECT lower(hex(randomblob(16))),?,'opened',?,?,?,?,1 WHERE changes()>0`,r.id,r.amount,now,r.student,user),
   q(`SELECT accountOpenedAt openedAt,transferExpiresAt until FROM parts
-   WHERE ${own} AND (transferExpiresAt IS NULL OR transferExpiresAt>${serverTime})`,...args,now)
+   WHERE ${own} AND payoutUntil IS NULL AND (transferExpiresAt IS NULL OR transferExpiresAt>${serverTime})`,...args,now)
  ])
  const row=read.results[0]
  if(!row)return null

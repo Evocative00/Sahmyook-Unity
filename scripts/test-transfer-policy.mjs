@@ -52,6 +52,27 @@ test('Wrangler splits the migration at the same places and keeps the trigger who
  assert.equal(list.length,statements(name).length)
  assert.match(list.at(-1),/CREATE TRIGGER guard_part_total[\s\S]*\bEND\s*;?\s*$/)
 })
+test('0028 preserves all existing payments and supports old Worker writes',t=>{
+ const db=legacy(t)
+ apply(db,name)
+ const file='0028_next_donor_account.sql'
+ const {unstable_splitSqlQuery:split}=createRequire(import.meta.url)('wrangler')
+ const list=split(readFileSync(new URL(file,dir),'utf8'))
+ assert.equal(list.length,statements(file).length)
+ const snapshot=()=>JSON.stringify(['parts','requests','match_events'].map(table=>
+  db.prepare('SELECT * FROM '+table+' ORDER BY id').all().map(({payout,payoutUntil,payoutConsentAt,...r})=>{
+   assert(!payout&&!payoutUntil&&!payoutConsentAt)
+   return r
+  })))
+ const before=snapshot()
+ for(const stmt of list)db.exec(stmt)
+ assert.equal(snapshot(),before)
+ db.exec("UPDATE parts SET payoutUntil=99999,accountOpenedAt=0 WHERE id='P2'; UPDATE parts SET accountOpenedAt=2,transferExpiresAt=600002 WHERE id='P2'")
+ assert.equal(db.prepare("SELECT payoutUntil FROM parts WHERE id='P2'").get().payoutUntil,null)
+ db.exec("DELETE FROM parts WHERE id='P3'; UPDATE requests SET payout='cipher',payoutUntil=99999 WHERE id='C1'")
+ db.exec("INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev) VALUES('P5','C1','d5',2500,'offered',2,2,1)")
+ assert.equal(db.prepare("SELECT payout FROM requests WHERE id='C1'").get().payout,null)
+})
 test('existing claims, gifts, payments and opened accounts are untouched',t=>{
  const db=legacy(t),read=()=>JSON.stringify([db.prepare('SELECT * FROM requests ORDER BY id').all(),db.prepare('SELECT id,parent,donor,amount,state,created,changed,rev,payment,accountOpenedAt FROM parts ORDER BY id').all()])
  const before=read()

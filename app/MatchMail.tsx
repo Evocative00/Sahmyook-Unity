@@ -66,7 +66,7 @@ export function MatchMailSetting({id,enabled,run}:{id:string;enabled:boolean;run
     <button className="link" type="submit">{enabled?'알림 끄기':'알림 켜기'}</button>}
   </div>
   {!enabled&&<p className="small">새 후원자가 연결되면 학교 메일로 알려드려요. {retention}</p>}
-  {enabled&&<p className="small">메일이 늦거나 오지 않을 수 있으니 알림함에서도 동의 기한을 확인해 주세요.</p>}
+  {enabled&&<p className="small">메일이 늦거나 오지 않을 수 있으니 알림함에서도 연결 상태를 확인해 주세요.</p>}
   {needsAddress&&editing&&<>
    <SchoolRecipient focus/>
    <button className="btn main" type="submit">이 신청의 메일 알림 켜기</button>
