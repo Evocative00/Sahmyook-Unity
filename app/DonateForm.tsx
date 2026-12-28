@@ -12,7 +12,9 @@ const amounts = [5000, 10000, 20000, 50000]
 const cheers = ['조심히 들어가요!', '오늘도 고생했어요!']
 
 export function donationStatus(d:Dashboard){
- const {pending,blocked}=donationPolicy(d.giving)
+ const exempt=d.pendingReceiptExempt===true
+ const {pending,blocked}=donationPolicy(d.giving,exempt)
+ const pendingLabel='수령 확인 대기 '+pending+'건'+(exempt?'':' · 최대 '+pendingReceiptLimit+'건')
  const reason=blocked==='hold'?'신고 처리 중에는 새 후원을 연결할 수 없어요. 내역에서 해당 신고를 확인해 주세요.'
   :blocked==='overdue'?'송금 제한시간이 끝난 후원이 있어요. 후원 내역에서 송금 여부를 먼저 알려 주세요. 추가로 송금하지 마세요.'
   :blocked==='active'?'진행 중인 후원이 있어요. 후원 내역에서 최신 상태를 확인해 주세요. 이미 이체했다면 다시 송금하지 마세요.'
@@ -20,7 +22,7 @@ export function donationStatus(d:Dashboard){
   :!d.config.funding?'현재 후원 연결을 받고 있지 않습니다.'
   :!d.stats.waiting?'대기 중인 신청이 없습니다.'
   :d.instantWaiting===0&&!d.fundingImpact?.confirmAmount?'남은 금액은 현재 연결 대기 중이에요. 후원 가능한 신청이 생기면 여기에 표시돼요.':''
- return {pending,blocked,reason}
+ return {pending,pendingLabel,blocked,reason}
 }
 
 export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,practiceLimit?:number}){
@@ -35,7 +37,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
  const message=useRef<HTMLDetailsElement>(null)
  const submitting=useRef(false)
  const invalidCheer=/(https?:|www\.|@|\d[\d .-]{5,}\d)/i.test(cheer)
- const {pending,blocked,reason}=donationStatus(d)
+ const {pending,pendingLabel,blocked,reason}=donationStatus(d)
  if(practice&&(reason||pending))return null
  if(reason)return blocked||pending?<Result link="me" label="후원 내역 확인">{reason}</Result>
   :<Result link="guide" label="후원 방법 보기">{reason}</Result>
@@ -67,7 +69,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
  return <form className="box donate-form" onSubmit={submit}>
   {pending>0&&<div className="donate-notice" role="status">
    <Heart size={18} aria-hidden="true"/>
-   <p><b>수령 확인 대기 {pending}건 · 최대 {pendingReceiptLimit}건</b><br/>
+   <p><b>{pendingLabel}</b><br/>
     수령 확인을 기다리는 동안 다른 학생을 후원할 수 있어요. 이전 건에는 다시 송금하지 마세요.</p>
   </div>}
   {canConfirm&&canInstant&&<div className="tabs dual" role="group" aria-label="계좌 확인 방식">

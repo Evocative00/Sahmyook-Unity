@@ -1,7 +1,7 @@
 // Run after build. The simulated clock and fake money exist only inside this
 // disposable local Worker. The test never calls a real mail or payment service.
 const assert = require('node:assert/strict')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Miniflare, Response } = require('miniflare')
@@ -175,6 +175,70 @@ async function restoreSentCases() {
   assert.equal((await read(retry.ref)).state, 'hold')
   console.log('✓ New reports remain possible and automatic closing uses the original send timestamp')
 }
+async function pendingLimitWaiver() {
+  async function member() {
+    const id = 'student:' + randomUUID(), token = randomBytes(32).toString('hex')
+    const digest = createHash('sha256').update('student-session:' + token).digest('base64')
+    await db.batch([
+      q('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)', id, id, key('C'), id),
+      q('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)', digest, id, now + hour),
+      q("INSERT INTO enrollments(id,student,numberKey,state,note,hint,updated) VALUES(?,?,?,'approved','','suwings',?)",
+        key('E'), id, id, now),
+    ])
+    return { id, headers: { 'x-ride-session': token } }
+  }
+  const donor = await member(), other = await member(), student = await member()
+  // An earlier eligible balance belongs to a student who still owes this donor a response.
+  const prior = await claim({ student: student.id, amount: 2000 })
+  const first = await share(prior, { donor: donor.id })
+  const second = await share(await claim(), { donor: donor.id })
+  await claim({ direct: true, donor: donor.id })
+  for (let i = 0; i < 3; i++) await share(await claim(), { donor: other.id })
+  const available = await claim({ student: (await member()).id })
+  const ticket = key('D')
+  await q(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,state,closed)
+    VALUES(?,?,?,1000,?,?,'donor','other','학생 확인 지연',?,'restored',?)`,
+    ticket, first, prior, student.id, donor.id, now - 1000, now).run()
+  const offer = { matchVersion: 0, max: 1000, consent: true, sender: '후원자' }
+  const match = (who, args = offer) => post(who.headers, 'match', args)
+  // Simulate an older Worker without the API's matching checks.
+  const blockedInsert = async (who, parent) => {
+    const result = await q(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev)
+      VALUES(?,?,?,1000,'offered',?,?,1)`, key('P'), parent, who.id, now, now).run()
+    assert.equal(result.meta.changes, 0)
+  }
+  assert.equal((await match(donor)).status, 409)
+  await q('UPDATE disputes SET pendingLimitWaivedAt=closed-1 WHERE id=?', ticket).run()
+  assert.equal((await match(donor)).status, 409)
+  await blockedInsert(donor, available)
+  await q('UPDATE disputes SET pendingLimitWaivedAt=closed WHERE id=?', ticket).run()
+  assert.equal((await dashboard(donor.headers)).pendingReceiptExempt, true)
+  for (const who of [student.headers, other.headers, { 'x-ride-summary': 'public' }])
+    assert.equal((await dashboard(who)).pendingReceiptExempt, undefined)
+  assert.equal((await match(other, { ...offer, pendingReceiptExempt: true })).status, 409)
+  assert.equal((await match(donor, { ...offer, matchVersion: undefined })).status, 409)
+  await blockedInsert(other, available)
+  await blockedInsert(donor, prior)
+  await q("UPDATE parts SET state='hold' WHERE id=?", second).run()
+  assert.equal((await match(donor)).status, 409)
+  await blockedInsert(donor, available)
+  await q("UPDATE parts SET state='sent' WHERE id=?", second).run()
+  const fourth = await match(donor)
+  assert.equal(fourth.status, 200, fourth.error)
+  assert.equal((await read(fourth.id)).parent, available)
+  const current = await dashboard(donor.headers)
+  assert.equal(current.giving.filter(p => p.state === 'sent').length, 3)
+  assert.equal(current.giving.filter(p => p.state === 'offered').length, 1)
+  await claim({ student: (await member()).id })
+  assert.equal((await match(donor, { ...offer, matchVersion: current.matchVersion })).status, 409)
+  assert.equal((await post(donor.headers, 'release', { id: fourth.id, rev: (await read(fourth.id)).rev })).status, 200)
+  await q('UPDATE disputes SET pendingLimitWaivedAt=NULL WHERE id=?', ticket).run()
+  const revoked = await dashboard(donor.headers)
+  assert.equal(revoked.pendingReceiptExempt, undefined)
+  assert.equal((await match(donor, { ...offer, matchVersion: revoked.matchVersion })).status, 409)
+  await blockedInsert(donor, available)
+  console.log('✓ Only the designated member may pass the pending limit, preserving active, hold and same-student guards')
+}
 async function run() {
   db = await mf.getD1Database('DB')
   for (const f of fs.readdirSync(path.join(root, 'drizzle')).filter(f => f.endsWith('.sql')).sort())
@@ -346,6 +410,7 @@ async function run() {
   }
   console.log('✓ Receipt confirmation and problem report races converge without lost or duplicate payments')
   await restoreSentCases()
+  await pendingLimitWaiver()
   assert.equal(outbound, 0)
 }
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => mf.dispose())
