@@ -57,8 +57,9 @@ async function cron() {
   const res = await mf.dispatchFetch('http://receipts.test/', { headers: { 'x-test-clock': String(now), 'x-test-cron': '1' } })
   assert.equal(res.status, 200, await res.text())
 }
+const identityHeaders = who => who.token ? { 'x-ride-receipt': who.token } : who
 async function dashboard(who, legacy = false) {
-  const headers = { 'x-ride': '1', 'x-test-clock': String(now), 'x-ride-receipt': who.token }
+  const headers = { 'x-ride': '1', 'x-test-clock': String(now), ...identityHeaders(who) }
   if (!legacy) headers['x-ride-receipt-notices'] = '1'
   const response = await mf.dispatchFetch('http://receipts.test/api', { headers })
   assert.equal(response.status, 200)
@@ -67,10 +68,112 @@ async function dashboard(who, legacy = false) {
 async function post(who, action, args) {
   const res = await mf.dispatchFetch('http://receipts.test/api', {
     method: 'POST', headers: { 'x-ride': '1', 'content-type': 'application/json', 'x-test-clock': String(now),
-      'x-ride-receipt': who.token },
+      ...identityHeaders(who) },
     body: JSON.stringify({ action, ...args }),
   })
   return { status: res.status, ...await res.json() }
+}
+async function restoreSentCases() {
+  const signedIn = { 'oai-authenticated-user-id': 'operator', 'oai-authenticated-user-email': 'operator@example.test' }
+  const admin = { ...signedIn, 'x-ride-console': '1' }
+  assert.equal((await post(admin, 'save', { name: '모의 총회', date: '2090-03-13', place: '모의 장소', contact: '모의 문의처',
+    cap: 100000, accepting: 1, funding: 1, stage: 'settle', rev: 0 })).status, 200)
+  const home = async () => (await dashboard({ 'x-ride-summary': 'public' })).fundingImpact
+  const view = async (who, id) => (await dashboard(who)).disputes.find(d => d.id === id)
+  const restore = (args, who = admin) => post(who, 'restoreSentDispute', args)
+  const transfer = async ({ category = 'other', studentReport = false, answer = '', evidence = true, split = false } = {}) => {
+    const student = actor(), donor = actor(), at = now - hour
+    const received = split ? 300 : 0
+    const parent = await claim({ student: student.id, at: at - 60000, received, amount: 1000 + received })
+    if (split) await share(parent, { amount: received, state: 'done', at })
+    const ref = await share(parent, { at, donor: donor.id, deadline: at + 9 * 60000 })
+    await q('UPDATE parts SET accountOpenedAt=? WHERE id=?', at - 60000, ref).run()
+    for (const [kind, when] of [['opened', at - 60000], ['sent', at]]) {
+      if (!evidence && kind === 'sent') continue
+      await q('INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,?,1000,?,?,?)',
+        randomBytes(16).toString('hex'), ref, kind, when, student.id, donor.id).run()
+    }
+    assert.equal((await post(studentReport ? student : donor, 'report',
+      { id: ref, rev: 1, category, note: '학생 수령 확인 지연', confirm: true })).status, 200)
+    const { id, version } = await audit(ref)
+    assert.equal((await post(admin, 'startDispute', { id, version })).status, 200)
+    if (answer) assert.equal((await post(donor, 'answerDispute', { id, version: version + 1, answer, confirm: true })).status, 200)
+    const args = { id, version: (await audit(ref)).version, confirm: true, delayOnly: true }
+    return { student, donor, ref, parent, at, args }
+  }
+
+  const { student, donor, ref, parent, at, args } = await transfer({ answer: 'issue' })
+  const original = await audit(ref), held = await read(ref)
+  assert.ok((await view(admin, args.id)).canRestoreSent)
+  for (const who of [student, donor]) assert(!Object.hasOwn(await view(who, args.id), 'canRestoreSent'))
+  for (const who of [student, donor, signedIn]) assert.equal((await restore(args, who)).status, 403)
+  for (const flag of ['confirm', 'delayOnly']) assert.equal((await restore({ ...args, [flag]: false })).status, 400)
+  assert.equal((await restore({ ...args, version: args.version - 1 })).status, 409)
+  assert.deepEqual(await read(ref), held)
+  assert.deepEqual(await audit(ref), original)
+  const before = await home()
+  const race = await Promise.all([restore(args), restore(args)])
+  assert.deepEqual(race.map(r => r.status).sort(), [200, 409])
+  const after = await home(), history = await audit(ref), sent = await read(ref)
+  assert.equal((after.reported || 0) - (before.reported || 0), 1000)
+  for (const field of ['confirmed', 'reserved', 'approved', 'needed', 'autoClosed']) assert.equal(after[field], before[field])
+  assert.equal(history.state, 'restored')
+  assert.equal(history.closed, now)
+  assert.ok(history.resolution)
+  for (const field of ['studentAnswer', 'donorAnswer', 'studentAt', 'donorAt', 'role', 'detail', 'opened', 'reviewed'])
+    assert.equal(history[field], original[field])
+  assert.equal(sent.state, 'sent')
+  assert.equal(sent.reportedAt, at)
+  assert.equal(sent.donor, donor.id)
+  assert.equal(sent.payment, null)
+  assert.equal((await read(parent)).received, 0)
+  assert.equal((await news(ref)).filter(e => e.kind === 'resolved').length, 1)
+  assert.equal((await news(ref)).filter(e => e.kind === 'sent').length, 1)
+  await assert.rejects(share(parent, { amount: 1 }), /allocation exceeds claim/)
+  assert.equal((await post(student, 'receive', { id: ref, rev: sent.rev })).status, 200)
+  assert.equal((await read(parent)).received, 1000)
+  assert.equal((await home()).confirmed, before.confirmed + 1000)
+  console.log('✓ Delay-only review restores the original reported amount once, pending actual student confirmation')
+
+  const blocked = async item => {
+    assert.ok(!(await view(admin, item.args.id)).canRestoreSent)
+    assert.equal((await restore(item.args)).status, 409)
+    assert.equal((await read(item.ref)).state, 'hold')
+    assert.equal((await audit(item.ref)).closed, 0)
+    assert.ok(!(await news(item.ref)).some(e => e.kind === 'resolved'))
+  }
+  for (const options of [{ studentReport: true }, { category: 'amount' }, { evidence: false }, { answer: 'none' }])
+    await blocked(await transfer(options))
+  const denied = await transfer()
+  assert.equal((await post(denied.student, 'answerDispute', { ...denied.args, answer: 'none' })).status, 200)
+  assert.equal((await restore(denied.args)).status, 409)
+  denied.args.version++
+  await blocked(denied)
+  const late = await transfer()
+  await q(`INSERT INTO transfer_timeouts(id,parent,student,donor,amount,openedAt,deadline,expiredAt,lateAt,releasedAt)
+    VALUES(?,?,?,?,1000,1,2,3,?,?)`, key('P'), late.parent, late.student.id, actor().id, now, now - 1).run()
+  await blocked(late)
+  console.log('✓ Student disputes, disputed amounts, missing send evidence, unpaid, stale and late transfers stay on hold')
+
+  const retry = await transfer({ answer: 'paid', split: true })
+  assert.equal((await restore(retry.args)).status, 200)
+  assert.equal((await read(retry.parent)).received, 300)
+  assert.equal((await post(retry.student, 'report', { id: retry.ref, rev: (await read(retry.ref)).rev,
+    category: 'missing', note: '입금되지 않았어요', confirm: true })).status, 200)
+  assert.equal((await read(retry.ref)).state, 'hold')
+  assert.equal((await audit(retry.ref)).category, 'missing')
+  const silent = await transfer()
+  assert.equal((await restore(silent.args)).status, 200)
+  now = silent.at + 48 * hour - 1
+  await cron()
+  assert.equal((await read(silent.ref)).state, 'sent')
+  now++
+  await cron()
+  assert.equal((await read(silent.ref)).state, 'unconfirmed')
+  assert.equal((await audit(silent.ref)).role, 'auto')
+  assert.equal((await read(silent.parent)).received, 0)
+  assert.equal((await read(retry.ref)).state, 'hold')
+  console.log('✓ New reports remain possible and automatic closing uses the original send timestamp')
 }
 async function run() {
   db = await mf.getD1Database('DB')
@@ -241,7 +344,8 @@ async function run() {
     assert.equal((await news(id)).filter(e => e.kind === (received ? 'received' : 'reported')).length, 1)
     assert.equal((await one('SELECT COUNT(*) n FROM disputes WHERE ref=? AND closed=0', id)).n, received ? 0 : 1)
   }
-  assert.equal(outbound, 0)
   console.log('✓ Receipt confirmation and problem report races converge without lost or duplicate payments')
+  await restoreSentCases()
+  assert.equal(outbound, 0)
 }
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => mf.dispose())

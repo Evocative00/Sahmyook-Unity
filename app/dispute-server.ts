@@ -16,11 +16,36 @@ const complete=()=>Response.json({ok:true},{headers:{'Cache-Control':'private, n
 const allowed=(v:unknown)=>typeof v==='string'&&validDisputeText(v)
 const invalidText='연락처, 계좌번호, 링크 없이 2~160자로 작성해 주세요.'
 
-export function disputeQuery(operator:boolean,user:string|null){
+// Shared by the console snapshot and the conditional write. The operator must
+// still read the free text and confirm that receipt delay is the only issue.
+// Legacy direct transfers lack an independent reportedAt once put on hold.
+const restorable=`disputes.state='review' AND disputes.closed=0 AND disputes.reviewed>0
+ AND disputes.role='donor' AND disputes.category='other' AND disputes.student<>disputes.donor
+ AND disputes.studentAnswer='' AND disputes.studentAt=0 AND disputes.donorAnswer IN ('','paid','issue')
+ AND EXISTS (
+   SELECT 1 FROM parts p JOIN requests r ON r.id=p.parent
+   WHERE p.id=disputes.ref AND p.parent=disputes.parent AND p.donor=disputes.donor
+     AND p.amount=disputes.amount AND p.amount>0 AND r.student=disputes.student
+     AND r.state='ready' AND r.student NOT LIKE 'archived:%' AND r.received+p.amount<=r.amount
+     AND p.state='hold' AND p.changed=disputes.opened AND p.payment IS NULL AND p.heldAccount IS NULL
+     AND p.accountOpenedAt>0 AND p.accountOpenedAt<=p.reportedAt
+     AND p.reportedAt<p.transferExpiresAt AND p.reportedAt<=disputes.opened
+     AND EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id AND m.kind='sent' AND m.at=p.reportedAt
+       AND m.student=r.student AND m.donor=p.donor AND m.amount=p.amount)
+     AND NOT EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id
+       AND m.kind IN ('received','receiptClosed','released','reopened'))
+     AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.id=p.id)
+     AND NOT ${openLateSql('r.id')}
+     AND COALESCE((SELECT checked FROM reconciliation_log WHERE id=r.id ORDER BY version DESC LIMIT 1),0)=0
+ )`
+const restoredReason='운영자가 학생의 수령 확인 지연 신고를 종결하고 기존 송금 알림을 복원했습니다. 학생이 직접 확인할 때까지 수령액에는 포함되지 않습니다. 추가 송금하지 마세요.'
+
+export function disputeQuery(operator:boolean,user:string|null,practice=false){
  const columns="id,ref,parent,amount,category,state,version,opened,reviewed,closed,studentAnswer,donorAnswer,studentAt,donorAt,resolution,CASE WHEN role='auto' THEN 1 END automatic"
  const order=" ORDER BY CASE WHEN closed=0 THEN 0 ELSE 1 END,opened DESC,rowid DESC"
  // Both parties see the financial outcome. Never select report text or private identities for participants.
- return operator?q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect FROM disputes"+order):
+ const restoreFlag=operator&&!practice?`,CASE WHEN state='review' THEN (${restorable}) END AS canRestoreSent`:''
+ return operator?q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect"+restoreFlag+" FROM disputes"+order):
    q("SELECT "+columns+",CASE WHEN student=? THEN 'student' ELSE 'donor' END mine FROM disputes WHERE student=? OR donor=?"+order,user,user,user)
 }
 
@@ -103,6 +128,21 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
  const now=Date.now()
  if(b.action==='reopenDispute')return reopen(b,c,now)
  if(c.closed)return fail(stale,409)
+ if(b.action==='restoreSentDispute'){
+  if(b.confirm!==true||b.delayOnly!==true)return fail('수령 확인 지연 외에 다른 문제가 없는지 확인해 주세요.')
+  // Keep the original transfer clock and all answers. A restored share is
+  // still fully allocated. Neither the parent's received amount nor any
+  // consent, account or sibling share changes in this transition.
+  const [result]=await env.DB!.batch([
+   q(`UPDATE disputes SET state='restored',closed=?,resolution=?,version=version+1
+     WHERE id=? AND version=? AND ref=? AND parent=? AND student=? AND donor=? AND amount=? AND ${restorable}`,
+     now,restoredReason,c.id,c.version,c.ref,c.parent,c.student,c.donor,c.amount),
+   q("UPDATE parts SET state='sent',changed=?,rev=rev+1 WHERE id=? AND state='hold' AND changes()=1",now,c.ref),
+   q("UPDATE requests SET changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()=1",now,c.parent),
+   notify(c,'resolved',now)
+  ])
+  return result.meta.changes?complete():fail('송금 기록이나 신고 상태가 달라 복원할 수 없습니다. 최신 내역을 확인하세요.',409)
+ }
  if(b.action==='releaseDisputeOnce'){
   const approval=b.confirm===true&&await approvedOnce(c,now)
   if(!approval)return fail(stale,409)
