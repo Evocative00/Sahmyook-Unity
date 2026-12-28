@@ -11,6 +11,7 @@ type Props={inquiry:NonNullable<Dashboard['receiptInquiry']>;contact:string;busy
 // Mount once per private event, including when it first arrives during polling.
 // Defer to open dialogs, and leave neither text nor a receipt in shared storage.
 export function ReceiptInquiry({inquiry,contact,busy,run}:Props){
+ const title=inquiry.kind==='donorDelay'?'후원금 수령 확인 안내':'후원금 확인 요청'
  const ref=useRef<HTMLDialogElement>(null)
  const [later,defer]=useState(false)
  const [failed,fail]=useState(false)
@@ -38,13 +39,13 @@ export function ReceiptInquiry({inquiry,contact,busy,run}:Props){
  }
  return <>
   <button className="inquiry-banner" type="button" aria-haspopup="dialog" onClick={()=>defer(false)}>
-   <MailCheck size={22} aria-hidden="true"/><strong>후원금 확인 요청</strong>
+   <MailCheck size={22} aria-hidden="true"/><strong>{title}</strong>
    <span>자세히 보기</span><ChevronRight size={16} aria-hidden="true"/>
   </button>
   <dialog ref={ref} className="inquiry-dialog" aria-labelledby="inquiry-title" aria-describedby="inquiry-text"
    onCancel={e=>{e.preventDefault();defer(true)}}>
    <div className="inquiry-label"><MailCheck size={18} aria-hidden="true"/>운영진 개인 안내</div>
-   <h2 id="inquiry-title">후원금 확인 요청</h2>
+   <h2 id="inquiry-title">{title}</h2>
    <p id="inquiry-text">{inquiry.message}</p>
    {href?<a className={'btn '+(kind==='chat'?'inquiry-chat':'main')} href={href}
     target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">

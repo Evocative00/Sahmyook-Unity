@@ -194,7 +194,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   {confirmed:impact.confirmed,reported:impact.reported||0,autoClosed:impact.autoClosed||0}:undefined
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
  let restrictions:Dashboard['restrictions'],restriction:Dashboard['restriction']
- let inquiryId:string|undefined
+ let inquiryId:string|undefined,donorNoticeId:string|undefined
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
  let pendingReceiptExempt:true|undefined
@@ -232,9 +232,21 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
       AND p.donor<>e.student AND e.at>=p.changed
     ORDER BY e.at DESC LIMIT 1`,user))
   const checkWaiver=personal&&user?.startsWith('student:')
-  if(checkWaiver)queries.push(sql('SELECT '+receiptWaiver+' AS exempt',user))
+  // The recipient column of this private notice holds the signed-in donor.
+  // Require an explicit unread event and verify ownership of its reviewed case.
+  if(checkWaiver)queries.push(sql(`SELECT ${receiptWaiver} AS exempt,(
+    SELECT e.id FROM match_events e JOIN disputes d ON d.id=e.ref AND d.donor=e.student
+    JOIN student_mail sm ON sm.student=e.student AND sm.account IS NOT NULL
+    WHERE e.kind='donorReceiptNotice' AND e.student=? AND e.donor IS NULL
+      AND e.studentRead=0 AND e.amount=0 AND d.role='donor' AND d.state='restored'
+      AND d.closed>0 AND e.at>=d.closed ORDER BY e.at DESC LIMIT 1
+   ) AS donorNotice`,user,user))
   const snapshot=await env.DB!.batch<Record<string,unknown>>(queries)
-  if(checkWaiver&&snapshot.pop()!.results[0]?.exempt)pendingReceiptExempt=true
+  if(checkWaiver){
+   const {exempt,donorNotice}=snapshot.pop()!.results[0]
+   if(exempt)pendingReceiptExempt=true
+   if(typeof donorNotice==='string'&&/^[a-f0-9]{32}$/.test(donorNotice))donorNoticeId=donorNotice
+  }
   if(personal){
    const id=snapshot.pop()!.results[0]?.id
    if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))inquiryId=id
@@ -409,8 +421,16 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    urgent:photoInviteTitle+'. 마이페이지 → 총회 현장 인증에서 미션을 확인하세요. 시간이 지났다면 현장에서 새 미션을 받아 주세요.'}
   return false
  })
- let receiptInquiry
- if(inquiryId&&mail.verified&&mail.school){
+ let receiptInquiry:Dashboard['receiptInquiry']
+ if(donorNoticeId&&mail.verified){
+  const message='학생들을 위해 후원해 주셔서 감사합니다. 신고해 주신 건을 확인해 보니 송금 알림은 정상적으로 기록됐고, 학생들의 수령 확인이 늦어지고 있었습니다.\n\n수령 확인이 늦다는 이유만으로 부정 수급으로 볼 수는 없어요. 은행에서 정상 이체를 확인하셨다면 추가 송금이나 같은 내용의 신고 없이 조금만 기다려 주세요. 다른 문제가 있다면 운영진에게 알려 주세요.'
+  if(req.headers.get('x-ride-donor-notice')==='1')receiptInquiry={id:donorNoticeId,message,kind:'donorDelay'}
+  else{
+   const urgent='운영진 개인 안내 · 후원금 수령 확인\n\n'+message
+   displayConfig={...displayConfig,urgentId:'donor-'+donorNoticeId+'-'+displayConfig.urgentId,
+    urgent:urgent+(displayConfig.urgent?'\n\n전체 공지\n'+displayConfig.urgent:'')}
+  }
+ }else if(inquiryId&&mail.verified&&mail.school){
   const message='후원자분이 신청 금액보다 많은 후원금을 보냈다고 알려주셨어요. 은행 앱에서 실제 입금액을 확인한 뒤 운영진에게 연락해 주세요.\n\n직접 돈을 보내거나 계좌번호, 거래 내역 사진을 공유하지 마세요.'
   if(req.headers.get('x-ride-inquiry')==='1')receiptInquiry={id:inquiryId,message}
   else{

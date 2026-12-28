@@ -11,6 +11,7 @@ const hex = (size = 32) => randomBytes(size).toString('hex')
 const hash = (text, encoding = 'base64') => createHash('sha256').update(text).digest(encoding)
 const origin = 'https://fixture.test', key = hex(), id = hex(16), amount = 8500
 const parent = hex(6).toUpperCase(), ref = 'P' + hex(6).slice(1).toUpperCase(), at = Date.now() - 60000
+const delayId = hex(16), disputeId = hex(6).toUpperCase()
 const mf = new Miniflare({
   cf: false, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
   modulesRoot: dist, modules: ['index.js', ...files].map(file => ({ type: 'ESModule', path: path.join(dist, file) })),
@@ -46,6 +47,15 @@ async function seed(db, recipient) {
       .bind(id, ref, amount, at + 1, recipient),
   ])
 }
+async function seedDonorNotice(db, donor) {
+  await db.batch([
+    db.prepare(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,state,closed)
+      VALUES(?,?,?,?,'student:recipient',?,'donor','other','수령 확인 지연',?,'restored',?)`)
+      .bind(disputeId, ref, parent, amount, donor, at - 2000, at - 1000),
+    db.prepare("INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,'donorReceiptNotice',0,?,?,NULL)")
+      .bind(delayId, disputeId, at, donor),
+  ])
+}
 async function run() {
   const db = await mf.getD1Database('DB'), practice = await mf.getD1Database('PRACTICE_DB')
   await Promise.all([migrate(db), migrate(practice)])
@@ -71,9 +81,10 @@ async function run() {
   await seed(db, 'student:recipient')
 
   const modern = { 'x-ride-inquiry': '1' }, summary = { ...modern, 'x-ride-summary': 'public' }
+  const donorHeader = { 'x-ride-donor-notice': '1' }, modernDonor = { ...summary, ...donorHeader }
   const read = async (name, headers = modern, url) => {
     const data = await (await request({ ...actors[name], ...headers }, null, url)).json()
-    assert(!data.inbox?.some(n => n.id === id || n.kind === 'receiptInquiry'), name + ' inbox')
+    assert(!data.inbox?.some(n => [id, delayId].includes(n.id) || ['receiptInquiry', 'donorReceiptNotice'].includes(n.kind)), name + ' inbox')
     return data
   }
   const hidden = data => {
@@ -86,6 +97,7 @@ async function run() {
   assert(first.receiptInquiry)
   const { message } = first.receiptInquiry
   assert.deepEqual(first.receiptInquiry, { id, message })
+  assert.deepEqual((await read('recipient', modernDonor)).receiptInquiry, first.receiptInquiry)
   assert.match(message, /후원/)
   assert.doesNotMatch(message, /8,?500/)
   assert.equal(first.config.urgent, '')
@@ -128,7 +140,7 @@ async function run() {
   const snapshot = () => Promise.all(['requests', 'parts', "match_events WHERE kind='received'"]
     .map(table => db.prepare('SELECT * FROM ' + table).first()))
   const before = await snapshot()
-  const acknowledge = async name => (await request(actors[name], { action: 'readNotices', ids: [id] })).json()
+  const acknowledge = async (name, notice = id) => (await request(actors[name], { action: 'readNotices', ids: [notice] })).json()
   await acknowledge('other')
   assert.deepEqual((await read('recipient')).receiptInquiry, first.receiptInquiry)
   await acknowledge('recipient')
@@ -137,5 +149,73 @@ async function run() {
   assert.equal(await db.prepare('SELECT studentRead FROM match_events WHERE id=?').bind(id).first('studentRead'), 1)
   assert.deepEqual(await snapshot(), before)
   console.log('Private receipt inquiry passed for signed-in recipient, legacy tabs, isolated summaries and read-only acknowledgement')
+
+  await seedDonorNotice(db, 'student:donor')
+  await seedDonorNotice(practice, 'practice-student')
+  const schoolNotice = (await read('donor', modernDonor)).receiptInquiry
+  // A verified alumni account can receive its own delay notice without a school mailbox.
+  await db.batch([
+    db.prepare("UPDATE student_mail SET school=0 WHERE student='student:donor'"),
+    db.prepare("UPDATE enrollments SET kind='alumni',state='alumni',hint='alumni' WHERE student='student:donor'"),
+    db.prepare("UPDATE settings SET urgent='행사 공지', urgentId='public' WHERE id=1"),
+  ])
+  const donorView = await read('donor', modernDonor)
+  assert.equal(donorView.mail.school, false)
+  assert.equal(donorView.mail.verified, true)
+  const notice = donorView.receiptInquiry
+  assert.deepEqual(notice, { id: delayId, kind: 'donorDelay', message: notice?.message })
+  assert.deepEqual(schoolNotice, notice)
+  for (const phrase of ['수령 확인', '추가 송금', '부정 수급']) assert(notice.message.includes(phrase))
+  assert.doesNotMatch(notice.message, /8,?500/)
+  assert.deepEqual((await read('donor', donorHeader)).receiptInquiry, notice)
+  assert.equal(donorView.config.urgent, '행사 공지')
+  for (const headers of [modern, {}]) {
+    const legacy = await read('donor', headers)
+    assert(!legacy.receiptInquiry)
+    assert.notEqual(legacy.config.urgentId, 'public')
+    assert.match(legacy.config.urgent, /수령 확인/)
+    assert.match(legacy.config.urgent, /행사 공지/)
+  }
+  const noDelay = data => {
+    hidden(data)
+    const body = JSON.stringify(data)
+    assert(!body.includes(delayId) && !body.includes(JSON.stringify(notice.message).slice(1, -1)))
+    assert.doesNotMatch(data.config.urgent, /수령 확인|추가 송금/)
+  }
+  for (const headers of [modernDonor, modern, {}]) {
+    const views = await Promise.all(['other', 'recipient', 'guest', 'owner', 'anonymous'].map(name => read(name, headers)))
+    views.forEach(noDelay)
+    noDelay(await read('owner', { ...headers, ...actors.donor }))
+  }
+  noDelay(await read('anonymous', { ...modernDonor, 'x-ride-summary': 'access' }))
+  noDelay(await read('owner', { ...modernDonor, ...actors.donor }, '/api/practice?role=student'))
+
+  // Neither an event with the wrong recipient nor an unrelated report grants access.
+  for (const [table, column, invalid, valid, row] of [
+    ['match_events', 'student', 'student:other', 'student:donor', delayId],
+    ['match_events', 'donor', 'student:other', null, delayId],
+    ['match_events', 'ref', ref, disputeId, delayId],
+    ['match_events', 'amount', amount, 0, delayId],
+    ['match_events', 'at', at - 2000, at, delayId],
+    ['disputes', 'role', 'student', 'donor', disputeId],
+    ['disputes', 'state', 'unconfirmed', 'restored', disputeId],
+    ['disputes', 'closed', 0, at - 1000, disputeId],
+  ]) {
+    const change = value => db.prepare('UPDATE ' + table + ' SET ' + column + '=? WHERE id=?').bind(value, row).run()
+    await change(invalid)
+    noDelay(await read('donor', modernDonor))
+    noDelay(await read('other', modernDonor))
+    await change(valid)
+  }
+  const originalCase = await db.prepare('SELECT * FROM disputes WHERE id=?').bind(disputeId).first()
+  await acknowledge('recipient', delayId)
+  assert.deepEqual((await read('donor', modernDonor)).receiptInquiry, notice)
+  await acknowledge('donor', delayId)
+  noDelay(await read('donor', modernDonor))
+  noDelay(await read('donor', {}))
+  assert.equal(await db.prepare('SELECT studentRead FROM match_events WHERE id=?').bind(delayId).first('studentRead'), 1)
+  assert.deepEqual(await db.prepare('SELECT * FROM disputes WHERE id=?').bind(disputeId).first(), originalCase)
+  assert.deepEqual(await snapshot(), before)
+  console.log('Private donor delay notice passed for alumni, recipient isolation, old tabs, dispute validation and dismissal')
 }
 run().finally(() => mf.dispose()).catch(error => { console.error(error); process.exitCode = 1 })
