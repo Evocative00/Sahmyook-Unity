@@ -1,14 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronRight} from 'lucide-react'
-import {ktxEvent} from './ktx'
 import {checkinClosesAt,checkinRange,ktxWindow} from './ktx-checkin'
-import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart} from './assembly-time'
+import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart,noticeHidden,noticeHideMs,noticeKey} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
-
-const untilKey='samyook.assembly.'+ktxEvent+'.until'
-function hidden(now:number){
- try{return Number(localStorage.getItem(untilKey))>now}catch{return false}
-}
 
 export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
@@ -38,8 +32,12 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
   }
  },[offset])
 
- // Each visit mounts a fresh notice. Only the explicit 24-hour opt-out persists.
+ // Recheck on home entry and when the poster replaces the schedule.
+ // The photo cutoff and ordinary dashboard refreshes are not new notices.
  useEffect(()=>{
+  function hidden(now:number){
+   try{return noticeHidden(now,extended,localStorage)}catch{return false}
+  }
   const modal=ref.current
   if(!modal||hidden(Date.now()+offset))return
   // Hash navigation can leave focus on the link used to return home.
@@ -62,12 +60,12 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
    window.removeEventListener('pointerdown',stop)
    window.removeEventListener('keydown',stop)
   }
- },[])
+ },[extended])
 
  if(!phase)return null
  function close(){ref.current?.close()}
  function hide(){
-  try{localStorage.setItem(untilKey,String(Date.now()+offset+86_400_000))}catch{}
+  try{localStorage.setItem(noticeKey(extended),String(Date.now()+offset+noticeHideMs))}catch{}
   close()
  }
  return <>
