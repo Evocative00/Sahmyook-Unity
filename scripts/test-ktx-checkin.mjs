@@ -5,10 +5,10 @@ import {gestureExample} from '../app/ktx-gesture.ts'
 import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 import {liveCameraFrame,missionFrame} from '../app/ktx-camera.ts'
-import {assemblyHours,assemblyPhase,assemblyStart} from '../app/assembly-time.ts'
+import {assemblyHours,assemblyPhase,assemblyStart,assemblyEnd} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
-test('총회 안내는 한국 날짜가 바뀐 뒤부터 보이며 14시 문구 전환, 23시 인증과 동시 종료',()=>{
+test('총회 안내는 14시 문구 전환 후 23시에 종료하며 현장 사진만 계속 받는다',()=>{
  const day=Date.parse('2026-12-27T15:00Z')
  assert.equal(assemblyHours,'14:00~23:00')
  assert.equal(assemblyStart,Date.parse('2026-12-28T05:00Z'))
@@ -17,7 +17,10 @@ test('총회 안내는 한국 날짜가 바뀐 뒤부터 보이며 14시 문구 
  assert.equal(assemblyPhase(ktxWindow.start),'upcoming')
  assert.equal(assemblyPhase(assemblyStart-1),'upcoming')
  assert.equal(assemblyPhase(assemblyStart),'started')
- assert.equal(assemblyPhase(ktxWindow.end-1),'started')
+ assert.equal(assemblyEnd,Date.parse('2026-12-28T23:00:00+09:00'))
+ assert.equal(assemblyPhase(assemblyEnd-1),'started')
+ assert.equal(assemblyPhase(assemblyEnd),null)
+ assert(inWindow(assemblyEnd))
  assert.equal(assemblyPhase(ktxWindow.end),null)
  assert.equal(assemblyPhase(day+86_400_000),null)
 })
@@ -39,17 +42,19 @@ test('택시 외 교통비는 승인된 사진의 유효한 제출 시각이 필
  assert.equal(checkinHold(now,now),'')
  assert.equal(checkinHold(ktxWindow.start,ktxWindow.end+1),'')
 })
-test('현장 미션은 한국 시간 13시부터 23시 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
+test('현장 미션은 한국 시간 13시부터 다음 날 01:06 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
  const {start,end}=ktxWindow
- assert.equal(ktxHours,'12월 28일 13:00~23:00 (한국 시간)')
+ assert.equal(ktxHours,'12월 28일 13:00~12월 29일 01:06 (한국 시간)')
  assert.equal(start,Date.parse('2026-12-28T04:00Z'))
- assert.equal(end,Date.parse('2026-12-28T14:00Z'))
+ assert.equal(end,Date.parse('2026-12-28T16:06Z'))
  const oldEnd=Date.parse('2026-12-28T20:00:00+09:00')
- for(const t of [start,oldEnd,end-1])assert.equal(inWindow(t),true)
+ const midnight=Date.parse('2026-12-29T00:00:00+09:00')
+ for(const t of [start,oldEnd,assemblyEnd,midnight-1,midnight,end-1])assert.equal(inWindow(t),true)
  for(const t of [start-1,end,end+1])assert.equal(inWindow(t),false)
  assert.equal(ktxDuration,300000)
  assert.equal(missionExpiry(start),start+300000)
  assert.equal(missionExpiry(oldEnd-60000),oldEnd+240000)
+ assert.equal(missionExpiry(midnight-60000),midnight+240000)
  assert.equal(missionExpiry(end-500),end)
  assert.equal(checkinHold(end-1,end+1),'')
  assert.match(checkinHold(end,end+1),/끝났/)

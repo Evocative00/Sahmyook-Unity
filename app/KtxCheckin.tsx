@@ -205,7 +205,7 @@ function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
  return <div className="ktx-instructions">
   <h2>총회 현장에서 한 번만 인증해요</h2>
   <p>택시비만 신청하면 면제예요. 교내 주차비는 신청 전, 나머지는 신청 전후 한 번만 인증하세요.</p>
-  <div className="ktx-times"><span>{day}</span><strong>{checkinRange}</strong></div>
+  <div className="ktx-times"><span>{open?'현장 인증 마감':day}</span><strong>{open?checkinClosesAt:checkinRange}</strong></div>
   {!open&&<p role="status">인증 시작 전이에요. 위 시간에 미션을 받을 수 있어요.</p>}
   <ol>
    <li><b>현장에서 미션을 받으세요</b>
