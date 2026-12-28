@@ -57,8 +57,10 @@ function CopyAccount({value}:{value:string}){
  }}>{done==='복사했어요'?<Check size={16} aria-hidden="true"/>:<Copy size={16} aria-hidden="true"/>}<span role="status">{done||'계좌번호 복사'}</span></button>
 }
 
-export function TransferCard({r,run,practice,refresh}:{r:RecordView;run:Run;practice:boolean;refresh?:()=>void}){
+export function TransferCard({r,run,practice,refresh,takeFirstOpen}:{r:RecordView;run:Run;practice:boolean;refresh?:()=>void;takeFirstOpen?:(id:string)=>boolean}){
  const [pay,setPay]=useState<Account>()
+ const accountBox=useRef<HTMLDListElement>(null)
+ const focusNew=useRef(false)
  const [until,setUntil]=useState<number|null>()
  const [ended,end]=useState(false)
  // Rehearsals do not reload after a disclosure, so keep the returned deadline too.
@@ -70,6 +72,18 @@ export function TransferCard({r,run,practice,refresh}:{r:RecordView;run:Run;prac
   setUntil(j.transferExpiresAt??null)
   setPay({bank:j.bank,account:j.account,holder:j.holder,hideAt:Date.now()+displaySeconds*1000})
  }
+ useEffect(()=>{
+  if(!practice&&takeFirstOpen?.(r.id)&&!opened&&r.payoutUntil){
+   focusNew.current=true
+   void open()
+  }
+ },[takeFirstOpen,r.id])
+ useEffect(()=>{
+  if(pay&&focusNew.current){
+   focusNew.current=false
+   accountBox.current?.scrollIntoView({block:'center'})
+  }
+ },[pay])
  // A corrected server clock can put a few seconds back. Count them down again.
  const offset=useContext(ServerOffset)
  useEffect(()=>{if(deadline&&transferLeft(deadline,Date.now()+offset)>0)end(false)},[deadline,offset])
@@ -105,7 +119,7 @@ export function TransferCard({r,run,practice,refresh}:{r:RecordView;run:Run;prac
    <p><b>계좌 확인 후 {transferMinutes}분 이내에 송금을 완료하고 ‘보냈어요’를 눌러 주세요.</b></p>
    <p>시간이 지나면 송금 여부를 확인해요. 미송금이 확인된 금액만 다른 후원자와 다시 연결될 수 있습니다.</p></>}
   {!practice&&opened&&!deadline&&<p>이전 방식으로 연결된 후원이라 송금 제한시간이 없어요.</p>}
-  {pay?<dl className="transfer-account">
+  {pay?<dl ref={accountBox} className="transfer-account">
     <div><dt>은행</dt><dd>{pay.bank}</dd></div>
     <div><dt>계좌번호</dt><dd><b>{pay.account}</b><CopyAccount value={pay.account}/></dd></div>
     <div><dt>예금주</dt><dd>{pay.holder}</dd></div>

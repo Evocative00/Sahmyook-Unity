@@ -27,12 +27,13 @@ test('개인 후원 기록은 같은 학생의 왕복을 한 명으로 세며 �
  assert.deepEqual(read('c'),{version:0,confirmed:0,students:0})
 })
 
-test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·수령·연결·추가 필요액을 구분한다',async t=>{
+function fundingFixture(t){
  const db=new DatabaseSync(':memory:')
  t.after(()=>db.close())
  const read=()=>fundingSummary({prepare:query=>({all:()=>({results:db.prepare(query).all()})})})
  db.exec(`
-  CREATE TABLE requests (id TEXT,student TEXT,state TEXT,amount INTEGER,received INTEGER,settlement TEXT DEFAULT NULL);
+  CREATE TABLE requests (id TEXT,student TEXT,state TEXT,amount INTEGER,received INTEGER,settlement TEXT DEFAULT NULL,
+    payout TEXT,heldAccount TEXT,payoutUntil INTEGER);
   CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER);
   CREATE TABLE transfer_timeouts (parent TEXT,lateAt INTEGER,lateClosedAt INTEGER);
   CREATE TABLE student_mail (student TEXT,account TEXT,school INTEGER,code TEXT);
@@ -45,7 +46,13 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
     ('1','archived:1','done',10000,0),('2','other','pending',777,0),
     ('3','other','rejected',777,0),('4','other','cancelled',777,0);
  `)
+ return {db,read}
+}
+
+test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·수령·연결·추가 필요액을 구분한다',async t=>{
+ const {db,read}=fundingFixture(t)
  const baseline=await read()
+ assert.equal(baseline.instantWaiting,0)
  assert.equal(baseline.verifiedMembers,1)
  assert.deepEqual(baseline.fundingImpact,{approved:0,confirmed:0,reserved:0,needed:0,applicants:0,supported:0,waiting:0})
  assert.equal(baseline.stats.total,10000)
@@ -68,6 +75,34 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
  assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0,reserved:0})
  db.exec("UPDATE requests SET state='partial' WHERE id='6'; DELETE FROM parts WHERE state='unconfirmed'")
  assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0,reserved:0})
+})
+
+test('즉시 연결 건수는 같은 학생의 별도 신청을 구분하고, 유효한 동의와 잔액이 있는 신청만 센다',async t=>{
+ const {db,read}=fundingFixture(t)
+ db.exec(`
+  INSERT INTO requests(id,student,state,amount,received) VALUES
+   ('a','student-a','ready',5000,0),('b','student-a','ready',7000,0),
+   ('c','student-a','ready',1000,0),('d','student-a','pending',1000,0);
+  INSERT INTO parts VALUES ('a','authorized',2000),('c','authorized',1000);
+ `)
+ const baseline=await read()
+ assert.equal(baseline.instantWaiting,0)
+ assert.equal(baseline.stats.waiting,2)
+ assert.equal(baseline.fundingImpact.waiting,1)
+ db.exec("UPDATE requests SET payout='private-grant',payoutUntil=(unixepoch()+60)*1000")
+ const active=await read()
+ assert.deepEqual(active,{...baseline,instantWaiting:2})
+ assert.doesNotMatch(JSON.stringify(active),/private-grant|payout|student-a|heldAccount/)
+ db.exec("UPDATE requests SET heldAccount='manual' WHERE id='a'")
+ assert.equal((await read()).instantWaiting,1)
+ db.exec("UPDATE requests SET payoutUntil=unixepoch()*1000 WHERE id='b'")
+ assert.equal((await read()).instantWaiting,0)
+ db.exec("UPDATE requests SET heldAccount=NULL,payoutUntil=(unixepoch()+60)*1000; UPDATE parts SET state='hold' WHERE parent='a'")
+ assert.equal((await read()).instantWaiting,1)
+ db.exec("INSERT INTO transfer_timeouts VALUES ('b',1,0)")
+ assert.equal((await read()).instantWaiting,0)
+ db.exec("DELETE FROM transfer_timeouts; UPDATE enrollments SET state='rejected'")
+ assert.equal((await read()).instantWaiting,0)
 })
 
 test('가입·로그인·안내 간 조회만 공유하고, 홈·신청 전환 때 이전 응답을 버린다',async()=>{
@@ -121,6 +156,12 @@ test('공개 금액·건수만 10초 미만 보관하고, 변경 후 늦은 결�
  await late
  await assert.rejects(cache.read(async()=>{throw Error('query')}))
  assert.equal((await cache.read(load)).stats.done,3)
+ for(const instantWaiting of [0,2]){
+  cache.clear()
+  const summary=await cache.read(async()=>({...first,instantWaiting,payout:'private'}))
+  assert.deepEqual(summary,{...first,instantWaiting})
+  assert.equal((await cache.read(load)).instantWaiting,instantWaiting)
+ }
 })
 
 test('공개 집계를 읽는 중 후원이나 수동 새로고침을 요청하면 최신 조회가 우선한다',async()=>{

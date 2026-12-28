@@ -23,7 +23,7 @@ import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-s
 import {settleDeadlines,guardDeadline,changeNotices,inbox,markRead} from '../match-server'
 import {assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout,sharesLeftForOwner} from '../payout-server'
 import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
-import {openLateSql,pausedSql} from '../transfer-sql'
+import {openLateSql,pausedSql,serverTime} from '../transfer-sql'
 import {donorSummaryQuery,fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
 import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
@@ -166,7 +166,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const serverNow=Date.now(),config=await settings(practice)
  const reusable=!practice&&!admin&&!req.headers.has('x-ride-console')&&req.headers.get('x-ride-summary')==='public'
  const loadFunding=()=>fundingSummary(env.DB!)
- const {stats,fundingBoard,fundingImpact:impact,verifiedMembers}=await (reusable?publicFunding.read(loadFunding):loadFunding())
+ const {stats,instantWaiting,fundingBoard,fundingImpact:impact,verifiedMembers}=await (reusable?publicFunding.read(loadFunding):loadFunding())
  // Check the current gate after every cache hit. Only the isolated rehearsal
  // and the authenticated console can preview the event while funding is closed.
  const fundingImpact=practice||operator||config.funding===1?impact:undefined
@@ -294,7 +294,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const notices=user&&!operator?await inbox(user):[]
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
+ return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
  }catch(e){return error(e)}
 }
 
@@ -519,7 +519,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(b.payout!==undefined,'새 신청은 수령 계좌 등록이 필요해요. 입력란이 없다면 새로고침 후 다시 신청해 주세요.')
    requirePaymentKey()
    grant=await preparePayout(id,user,b.payout,now,true)
-   check(grant,'계좌와 수집·이용 동의를 확인하고 제공 방식을 선택해 주세요. 선택 항목이 없으면 새로고침해 주세요.')
+   check(grant,'본인 계좌와 즉시 제공 동의를 확인해 주세요. 이전 신청 화면은 새로고침해 주세요.')
   }
   const notice=b.matchMail===undefined||practice?null:await prepareMatchMail(user!,id,req.headers.get('x-ride-session')||'',b.matchMail)
   check(b.matchMail===undefined||notice,'로그인한 학교 이메일 주소를 확인하거나 후원 연결 메일을 해제해 주세요.')
@@ -546,7 +546,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
     SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,?,?,?,?,? FROM settings CROSS JOIN (${usedSql})
     WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
       AND ${gate} AND NOT EXISTS(${sameProof})${ride?' AND NOT EXISTS('+sameRide+')':''}`,
-    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,grant?.payout??null,grant?.payoutUntil??null,grant?.heldAccount??null,
+    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,grant?.payout??null,grant?.payoutUntil??null,null,
     user,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
    if(!res.meta.changes){
     if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
@@ -574,6 +574,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
   // A delayed retry cannot silently become a new offer after 'sent' or 'done'.
   // Older forms without a version can still make a single non-overlapping gift.
   const version=b.matchVersion===undefined?null:integer(b.matchVersion,0,Number.MAX_SAFE_INTEGER)
+  const instantOnly=!practice&&b.instantOnly===true
+  if(instantOnly)check(b.directConsent===true&&version!==null,'송금 안내를 확인하고 후원 화면을 새로고침해 주세요.')
   const ceiling=version===null||practice?1:pendingReceiptLimit
   const candidate=`WITH prior AS (
      SELECT p.state,p.parent,r.student FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=?
@@ -588,10 +590,13 @@ export async function performAction(req:Request,practice?:PracticeRole){
       AND NOT EXISTS(SELECT 1 FROM prior WHERE student=candidate.student AND state IN ('sent','unconfirmed'))
       AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done')
         AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.donor=? AND t.parent=candidate.id))
+      ${instantOnly?'AND payout IS NOT NULL AND heldAccount IS NULL AND payoutUntil>'+serverTime:''}
     ORDER BY created,id LIMIT 1`
   const args=[user,user,user,max,+split,cfg.rev,version,version,user,ceiling,practice?1:0,user]
+  if(instantOnly)args.push(created)
   const row=await assignOffer({candidate,args,partId,user:user!,max,sender,cheer:cheer||null,created,expiresAt,
-   direct:!practice&&b.directConsent===true,guestNetwork:user!.startsWith('guest:')?req.headers.get('cf-connecting-ip'):null})
+   instantOnly,direct:!practice&&b.directConsent===true,guestNetwork:user!.startsWith('guest:')?req.headers.get('cf-connecting-ip'):null})
+  check(row!=='limited','잠시 후 다시 시도해 주세요. 계좌 확인 요청이 많아 후원을 연결하지 않았습니다.',409)
   check(row!=='retry','동시에 여러 후원이 연결됐어요. 내역을 확인한 뒤 다시 시도해 주세요.',409)
   if(!row){
    const {results}=await sql("SELECT state FROM parts WHERE donor=? UNION ALL SELECT state FROM requests WHERE donor=?",user,user).all<Pick<RecordView,'state'>>()
@@ -602,6 +607,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    if(blocked==='limit')throw new Alert('수령 확인 대기가 '+pendingReceiptLimit+'건입니다. 한 건이 확인되면 다시 후원할 수 있습니다.',409)
    if(version===null?pending>0:version!==await sql("SELECT COUNT(*) n FROM match_events WHERE donor=? AND kind='matched'",user).first('n'))
     throw new Alert('이전 후원 내역이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.',409)
+   if(instantOnly)throw new Alert('지금 이 조건으로 바로 송금할 수 있는 신청이 없어요. 후원은 연결되지 않았습니다.',409)
    throw new Alert('현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
   }
   if(!practice)notifyMatch(partId)

@@ -24,6 +24,8 @@ const query=`WITH shares AS (
    FROM parts GROUP BY parent
  ), totals AS MATERIALIZED (
    SELECT r.student,r.amount,
+     r.payout IS NOT NULL AND r.heldAccount IS NULL AND
+       r.payoutUntil>ROUND((julianday('now')-2440587.5)*86400000) AS instant,
      CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND NOT ${openLateSql('r.id')} AND ${eligibleClaim('r')}
        THEN r.amount-COALESCE(s.assigned,0) ELSE 0 END waiting,
      CASE WHEN r.state IN ('offered','authorized','sent','hold') THEN r.amount
@@ -32,10 +34,12 @@ const query=`WITH shares AS (
    FROM requests r LEFT JOIN shares s ON s.parent=r.id
    WHERE r.state NOT IN ('pending','cancelled','rejected')
  ), applicants AS (
-   SELECT SUM(amount) approved,SUM(done) confirmed,SUM(progress) reserved,SUM(waiting) needed
+   SELECT SUM(amount) approved,SUM(done) confirmed,SUM(progress) reserved,SUM(waiting) needed,
+          COUNT(CASE WHEN waiting>0 AND instant THEN 1 END) instantClaims
    FROM totals WHERE student NOT LIKE 'archived:%' GROUP BY student
  ), impact AS (
    SELECT (SELECT COUNT(*) FROM student_mail) verifiedMembers,
+          COALESCE(SUM(instantClaims),0) instantWaiting,
           COALESCE(SUM(approved),0) approved,COALESCE(SUM(confirmed),0) confirmed,
           COALESCE(SUM(reserved),0) reserved,COALESCE(SUM(needed),0) needed,
           COUNT(*) applicants,COUNT(CASE WHEN approved=confirmed THEN 1 END) supported,
@@ -52,9 +56,9 @@ const query=`WITH shares AS (
  SELECT impact.*,bands.* FROM impact LEFT JOIN bands ON 1=1`
 
 export async function fundingSummary(db:D1Database){
- type Row=FundingImpact&{verifiedMembers:number;phase:keyof FundingSummary|null;band:FundingRange['range'];n:number;total:number}
+ type Row=FundingImpact&{verifiedMembers:number;instantWaiting:number;phase:keyof FundingSummary|null;band:FundingRange['range'];n:number;total:number}
  const {results}=await db.prepare(query).all<Row>()
- const {verifiedMembers,approved,confirmed,reserved,needed,applicants,supported,waiting}=results[0]
+ const {verifiedMembers,instantWaiting,approved,confirmed,reserved,needed,applicants,supported,waiting}=results[0]
  const fundingImpact:FundingImpact={approved,confirmed,reserved,needed,applicants,supported,waiting}
  const fundingBoard:FundingSummary={waiting:[],progress:[],done:[]}
  const stats={waiting:0,total:0,progress:0,done:0}
@@ -64,5 +68,5 @@ export async function fundingSummary(db:D1Database){
   stats[phase]+=n
   if(phase==='done')stats.total+=total
  }
- return {stats,fundingBoard,fundingImpact,verifiedMembers}
+ return {stats,fundingBoard,fundingImpact,verifiedMembers,instantWaiting}
 }

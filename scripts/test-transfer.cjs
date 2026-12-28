@@ -1,7 +1,7 @@
 // Run after build. The ten-minute transfer window on a disposable Worker and D1.
 // Only this local wrapper has a controllable clock. The app itself has none.
 const assert = require('node:assert/strict')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, randomBytes, webcrypto } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Miniflare, Response } = require('miniflare')
@@ -31,11 +31,12 @@ const clock = {
     } }`,
 }
 const logs = []
+const paymentKey = randomBytes(32)
 const mf = new Miniflare({
   cf: false, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
   modulesRoot: dist, modules: [clock, ...files.map(file => ({ type: 'ESModule', path: path.join(dist, file) }))],
   d1Databases: ['DB'], r2Buckets: ['BUCKET'], d1Persist: false, r2Persist: false,
-  bindings: { TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'operator@example.test', MAIL_KEY: hex(), PAYMENT_KEY: hex() },
+  bindings: { TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'operator@example.test', MAIL_KEY: hex(), PAYMENT_KEY: paymentKey.toString('hex') },
   outboundService: () => { external++; return new Response('off', { status: 503 }) },
   handleRuntimeStdio: (out, err) => { for (const s of [out, err]) s.on('data', d => logs.push(String(d))) },
 })
@@ -44,7 +45,7 @@ const splitPayout = require('./payout-fixture.cjs')
 // Registration on an existing claim still creates only a single-use grant.
 const payout = { ...splitPayout, version: 'next-v1' }
 const deferred = { ...splitPayout, share: false, version: 'confirm-v2' }
-const { account } = payout, secrets = [account, payout.bank, payout.holder]
+const { account } = payout, secrets = [account, payout.bank, payout.holder, paymentKey.toString('hex')]
 let db, serial = 0
 const one = (sql, ...args) => db.prepare(sql).bind(...args).first()
 const count = async (table, where, ...args) => (await one(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`, ...args)).n
@@ -88,6 +89,20 @@ async function claim(owner, amount, created = now, state = 'ready') {
   const id = 'C' + hex(6).slice(0, 11).toUpperCase()
   await db.prepare("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev) VALUES(?,?,?,?,0,?,?,?,?,1)")
     .bind(id, 'student:' + owner, 'mail:' + id, amount, amount, state, created, created).run()
+  return id
+}
+// Older applications held a private draft pending the student's explicit
+// approval. Reproduce that stored format locally, without reopening submission.
+async function legacyHeldClaim(s, state = 'pending') {
+  const id = await claim(s, 30000, now, state)
+  const { bank, holder, account } = deferred
+  const key = await webcrypto.subtle.importKey('raw', paymentKey, 'AES-GCM', false, ['encrypt'])
+  const iv = randomBytes(12)
+  const additionalData = Buffer.from(JSON.stringify(['confirm-v1', id, 'student:' + s]))
+  const encrypted = await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key,
+    Buffer.from(JSON.stringify({ bank, holder, account })))
+  const held = iv.toString('base64') + '.' + Buffer.from(encrypted).toString('base64')
+  await db.prepare('UPDATE requests SET heldAccount=?, payoutUntil=? WHERE id=?').bind(held, now + day, id).run()
   return id
 }
 const view = async (who, status = 200) => api(who, undefined, undefined, status)
@@ -685,7 +700,7 @@ test('new applications require account details and valid consent before storing 
   for (const missing of [undefined, null, false, {}, []])
     noAccount(await api(s, 'apply', taxiBill(missing), 400))
   for (const bad of [...invalidDirectPayouts, { version: undefined }, { share: undefined },
-    { version: 'confirm-v2' }, { version: 'next-v1' }, { version: 'confirm-v1', share: false }])
+    { version: 'confirm-v2' }, deferred, { version: 'next-v1' }, { version: 'confirm-v1', share: false }])
     noAccount(await api(s, 'apply', taxiBill({ ...splitPayout, ...bad }), 400))
   assert.equal(await count('requests', '1=1'), 0)
   assert.equal(await proofs(), before)
@@ -700,6 +715,107 @@ async function splitClaim() {
   await approve(id)
   return { s, id, until: now + day }
 }
+
+async function instantForm(donor, max = 30000) {
+  const { config, matchVersion } = await view(donor)
+  return { max, split: true, sender: '즉시후원', consent: true, directConsent: true,
+    instantOnly: true, configRev: config.rev, matchVersion }
+}
+
+test('instant checkout validates consent and version, reveals separately and rejects replay', async () => {
+  const { s, id } = await splitClaim()
+  const donor = guest(), form = await instantForm(donor)
+  const original = await claimRow(id)
+  for (const bad of [{ directConsent: undefined }, { directConsent: false }, { directConsent: 1 },
+    { matchVersion: undefined }, { matchVersion: -1 }, { consent: false }]) {
+    noAccount(await api(donor, 'match', { ...form, ...bad }, 400), original.payout)
+  }
+  assert.deepEqual(await claimRow(id), original)
+  assert.equal(await count('parts', '1=1'), 0)
+  const result = await api(donor, 'match', form)
+  assert.equal(result.immediate, true)
+  const gift = await part(result.id)
+  noAccount(result, original.payout, gift.payment)
+  assert.equal(gift.parent, id)
+  assert.equal(gift.state, 'authorized')
+  assert.equal(gift.accountOpenedAt, 0)
+  assert.equal(gift.transferExpiresAt, null)
+  const opened = await act(donor, 'reveal', result.id)
+  assert.equal(opened.account, account)
+  assert.equal(opened.transferExpiresAt, now + limit)
+  await act(donor, 'send', result.id)
+  await act(s, 'receive', result.id)
+  const other = await student(), next = await claim(other, 30000)
+  await register(other, next)
+  const grant = await claimRow(next)
+  noAccount(await api(donor, 'match', form, 409), grant.payout)
+  assert.deepEqual(await claimRow(next), grant)
+  assert.equal(await count('parts', '1=1'), 1)
+  const fresh = await api(donor, 'match', await instantForm(donor))
+  assert.equal(fresh.immediate, true)
+  assert.equal((await part(fresh.id)).parent, next)
+  assert.equal((await act(donor, 'reveal', fresh.id)).account, account)
+})
+
+test('instant checkout skips unregistered and private drafts without changing the legacy queue', async () => {
+  await clean()
+  const older = await claim(await student(), 30000, now - minute)
+  const held = await legacyHeldClaim(await student(), 'ready')
+  const before = await claimRow(held)
+  const donor = guest(), form = await instantForm(donor)
+  noAccount(await api(donor, 'match', form, 409), before.heldAccount)
+  assert.equal(await count('parts', '1=1'), 0)
+  assert.equal(await count('match_events', "kind IN ('matched','accepted')"), 0)
+  now += minute
+  const s = await student(), { id } = await api(s, 'apply', taxiBill(splitPayout))
+  await approve(id)
+  const result = await api(donor, 'match', form)
+  assert.equal(result.immediate, true)
+  assert.equal((await part(result.id)).parent, id)
+  assert.equal((await act(donor, 'reveal', result.id)).account, account)
+  assert.deepEqual(await claimRow(held), before)
+  assert.equal(await count('parts', "state='offered'"), 0)
+  const legacy = await matched(guest(), 30000)
+  assert.equal((await part(legacy)).parent, older)
+  assert.equal((await part(legacy)).state, 'offered')
+})
+
+test('instant checkout respects the original expiry and withdrawal even when the form is already open', async () => {
+  for (const expiry of [true, false]) {
+    const { s, id, until } = await splitClaim()
+    const donor = guest(), form = await instantForm(donor)
+    if (expiry) now = until
+    else await api(s, 'removePayout', await requestRef(id))
+    noAccount(await api(donor, 'match', form, 409))
+    assert.equal(await count('parts', 'parent=?', id), 0)
+    assert.equal((await view(donor)).matchVersion, form.matchVersion)
+    assert.equal((await claimRow(id)).payout, null)
+    await balance(id, 30000)
+  }
+})
+
+test('instant checkout races four donors for three grants without reserving a manual offer', async () => {
+  const { id } = await splitClaim()
+  const donors = Array.from({ length: 4 }, guest)
+  const forms = await Promise.all(donors.map(d => instantForm(d, 5000)))
+  const results = await Promise.all(donors.map((donor, i) => raw(donor, 'match', forms[i])))
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 200, 200, 409])
+  for (const [i, r] of results.entries()) {
+    noAccount(r.body)
+    if (r.status === 409) {
+      assert.equal((await view(donors[i])).matchVersion, forms[i].matchVersion)
+      await api(donors[i], 'match', forms[i], 409)
+    } else {
+      assert.equal(r.body.immediate, true)
+      assert.equal((await act(donors[i], 'reveal', r.body.id)).account, account)
+    }
+  }
+  assert.equal(await count('parts', "state='authorized'"), 3)
+  assert.equal(await count('parts', "state='offered'"), 0)
+  assert.equal(await count('match_events', "kind='matched'"), 3)
+  assert.equal((await claimRow(id)).payout, null)
+  await balance(id, 15000)
+})
 
 test('split payout authorizes at most three simultaneous donors, each with a separate payment', async () => {
   const { s, id, until } = await splitClaim()
@@ -902,9 +1018,7 @@ const useRegistered = { consent: true, useRegistered: true }
 test('deferred payout is confidential through a split and requires consent for that donor only', async () => {
   await clean()
   const s = await student(), other = await student(), a = guest(), b = guest()
-  for (const overrides of [{ share: true }, { share: undefined }, { collect: false }, { collect: 1 }, { account: '' }])
-    await api(s, 'apply', taxiBill({ ...deferred, ...overrides }), 400)
-  const { id } = await api(s, 'apply', taxiBill(deferred))
+  const id = await legacyHeldClaim(s)
   const row = await claimRow(id)
   assert(row.heldAccount && row.payoutUntil === now + day)
   assert.equal(row.payout, null)
@@ -956,7 +1070,7 @@ test('deferred payout is cleared on withdrawal, rejection, cancellation or regis
   for (const how of ['removePayout','reject','cancel','expiry']) {
     await clean()
     const s = await student()
-    const { id } = await api(s, 'apply', taxiBill(deferred))
+    const id = await legacyHeldClaim(s)
     if (how === 'expiry') { now += day; await cron() }
     else await api(how === 'reject' ? 'owner' : s, how, { ...await requestRef(id), note: '테스트 확인' })
     const row = await claimRow(id)
@@ -975,7 +1089,7 @@ test('deferred payout never follows an expired or released connection', async ()
   for (const how of ['student','donor','expire','tooLate','replace']) {
     await clean()
     const s = await student(), donor = guest()
-    const { id } = await api(s, 'apply', taxiBill(deferred))
+    const id = await legacyHeldClaim(s)
     await approve(id)
     if (how === 'tooLate') now += day
     const ref = await matched(donor, 30000)
@@ -1012,6 +1126,12 @@ test('payout burst on a shared guest network falls back to manual consent withou
     const id = i === 6 ? (await api(s, 'apply', taxiBill(splitPayout))).id : await claim(s, 30000)
     if(i===6)await approve(id)
     else await register(s,id)
+    if(i===6){
+      const original = await claimRow(id)
+      noAccount(await api(donor, 'match', await instantForm(donor, 10000), 409), original.payout)
+      assert.deepEqual(await claimRow(id), original)
+      assert.equal(await count('parts', 'parent=?', id), 0)
+    }
     const result=await match(donor,i===6?10000:30000,true,true)
     assert.equal(result.status,200)
     assert.equal(!!result.body.immediate,i<6)

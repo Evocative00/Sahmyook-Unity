@@ -18,7 +18,8 @@ export function donationStatus(d:Dashboard){
   :blocked==='active'?'진행 중인 후원이 있어요. 후원 내역에서 최신 상태를 확인해 주세요. 이미 이체했다면 다시 송금하지 마세요.'
   :blocked==='limit'?'수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 학생이 수령을 확인하면 다시 후원할 수 있어요.'
   :!d.config.funding?'현재 후원 연결을 받고 있지 않습니다.'
-  :!d.stats.waiting?'대기 중인 신청이 없습니다.':''
+  :!d.stats.waiting?'대기 중인 신청이 없습니다.'
+  :d.instantWaiting===0?'지금 바로 송금할 수 있는 신청이 없어요. 계좌 제공에 동의한 학생의 신청만 연결됩니다.':''
  return {pending,blocked,reason}
 }
 
@@ -53,7 +54,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   if(!valid||!consent||invalidCheer||(!practice&&!directConsent))return
   submitting.current=true
   try{
-   await run('match',{configRev:d.config.rev,matchVersion:d.matchVersion,max,split,sender:form.get('sender'),cheer,consent,...(directConsent?{directConsent}:{})},
+   await run('match',{configRev:d.config.rev,matchVersion:d.matchVersion,max,split,sender:form.get('sender'),cheer,consent,...(directConsent?{directConsent,instantOnly:true}:{})},
     practice?'새 후원 한 건을 연결했어요. 학생의 동의를 기다려 주세요.':'새 후원 한 건을 연결했어요. 내역에서 다음 단계를 확인해 주세요.','me')
   }finally{submitting.current=false}
  }
@@ -66,7 +67,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   </div>}
   <div className="row">
    <h2><label htmlFor="donate-limit">후원 가능 한도</label></h2>
-   <span className="tag">대기 {d.stats.waiting.toLocaleString('ko-KR')}건</span>
+   <span className="tag">{practice?'대기':'바로 송금 가능'} {(d.instantWaiting??d.stats.waiting).toLocaleString('ko-KR')}건</span>
   </div>
   <div className="donate-amount">
    <input type="number" id="donate-limit" inputMode="numeric" min={min} max={1000000} required
@@ -115,9 +116,8 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    <Agree>연습용 표시명을 가상 학생에게 보여 주는 데 동의합니다.</Agree></>
   :<><div className="donate-notice">
    <Info size={18} aria-hidden="true"/>
-   <p><b>학생이 이번 후원에 계좌 즉시 제공을 허용했다면</b> 분할 후원도 연결 후 바로 ‘계좌 확인하기’를 누를 수 있어요.<br/>
-    ‘학생 동의 대기’는 이미 연결됐고 계좌 제공을 기다리는 상태예요. 즉시 제공 횟수나 기한을 넘겼거나 비회원 요청이 몰려도 이 단계가 필요해요. {d.config.responseMinutes}분 안에 학생이 동의해야 연결이 유지돼요.<br/>
-    <b>자동 이체되지 않아요.</b> 계좌를 처음 확인한 뒤 {transferMinutes}분 안에 은행 앱에서 위 표시명으로 본인 몫만 한 번 송금하고 ‘보냈어요’를 눌러 주세요.</p>
+   <p><b>연결되면 계좌와 송금액이 바로 표시돼요.</b> 학생이 미리 동의한 신청만 연결해요. 조건에 맞는 신청이 없으면 대기 예약을 만들지 않아요.<br/>
+    계좌는 60초 후 숨겨지고 다시 볼 수 있어요. 처음 표시된 후 <b>{transferMinutes}분 안에</b> 은행 앱에서 위 표시명으로 본인 몫만 한 번 송금하고 ‘보냈어요’를 눌러 주세요. 자동 이체되지 않아요.</p>
   </div>
   <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>
   <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
@@ -128,7 +128,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   </label>
   </>}
   <button type="submit" className="btn main">
-   {valid&&<span>최대 {won(max)}</span>}후원 연결 요청
+   {valid&&<span>최대 {won(max)}</span>}{practice?'후원 연결 요청':'후원하고 계좌 바로 보기'}
   </button>
  </form>
 }

@@ -4,7 +4,7 @@ import {won,type Dashboard,type FundingImpact} from './data'
 import './funding-board.css'
 
 const stages=[
- {id:'waiting',label:'후원 대기',heading:'후원 가능액',empty:'새 후원을 기다리는 신청이 없어요.'},
+ {id:'waiting',label:'후원 대기',heading:'후원 대기액',empty:'새 후원을 기다리는 신청이 없어요.'},
  {id:'progress',label:'연결 진행',heading:'수령 확인 전',empty:'수령 확인을 기다리는 후원이 없어요.'},
  {id:'done',label:'수령 완료',heading:'수령 확인액',empty:'아직 수령이 확인된 후원이 없어요.'},
 ] as const
