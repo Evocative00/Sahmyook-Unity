@@ -21,7 +21,8 @@ import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,changeNotices,inbox,markRead} from '../match-server'
-import {assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout,sharesLeftForOwner} from '../payout-server'
+import {confirmationEligible} from '../payout-policy'
+import {isBalancePayout,assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout,sharesLeftForOwner} from '../payout-server'
 import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
 import {openLateSql,pausedSql,serverTime} from '../transfer-sql'
 import {donorSummaryQuery,fundingSummary} from '../funding-summary'
@@ -263,6 +264,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
      if(r.payoutUntil&&r.payoutUntil>serverNow){
       info.payoutRegistered=true
       if(r.heldAccount)info.confirmPayout=true
+      else if(r.payout&&isBalancePayout(r.payout))info.payoutBalance=true
       else if(r.payout)info.payoutSharesLeft=sharesLeftForOwner(r.payout)
       info.payoutUntil=r.payoutUntil
      }else if(paymentReady()&&!info.frozen&&!children.some(p=>p.state==='hold')&&(r.state==='pending'||(info.remaining??0)>0)){
@@ -591,13 +593,18 @@ export async function performAction(req:Request,practice?:PracticeRole){
   // Older forms without a version can still make a single non-overlapping gift.
   const version=b.matchVersion===undefined?null:integer(b.matchVersion,0,Number.MAX_SAFE_INTEGER)
   const instantOnly=!practice&&b.instantOnly===true
+  const confirmOnly=b.confirmOnly===true
+  if(confirmOnly)check(!practice&&!instantOnly&&b.directConsent!==true&&b.confirmConsent===true&&version!==null&&b.configRev===cfg.rev,
+   '학생 확인 후 후원 안내를 확인해 주세요.')
   if(instantOnly)check(b.directConsent===true&&version!==null,'송금 안내를 확인하고 후원 화면을 새로고침해 주세요.')
   const ceiling=version===null||practice?1:pendingReceiptLimit
+  const modeFilter=confirmOnly?' AND '+confirmationEligible:
+   instantOnly||practice?'':' AND NOT '+confirmationEligible
   const candidate=`WITH prior AS (
      SELECT p.state,p.parent,r.student FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=?
      UNION ALL SELECT state,id,student FROM requests WHERE donor=?
     )
-    SELECT * FROM (${availability}) candidate
+    SELECT * FROM (${availability}${modeFilter}) candidate
     WHERE available>0 AND student<>? AND (available<=? OR ?=1)
       AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?)
       AND (? IS NULL OR ?=(SELECT COUNT(*) FROM match_events WHERE donor=? AND kind='matched'))
@@ -623,6 +630,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    if(blocked==='limit')throw new Alert('수령 확인 대기가 '+pendingReceiptLimit+'건입니다. 한 건이 확인되면 다시 후원할 수 있습니다.',409)
    if(version===null?pending>0:version!==await sql("SELECT COUNT(*) n FROM match_events WHERE donor=? AND kind='matched'",user).first('n'))
     throw new Alert('이전 후원 내역이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.',409)
+   if(confirmOnly)throw new Alert('지금 이 조건에 맞는 학생 확인 후 후원 건이 없어요. 연결되지 않았습니다.',409)
    if(instantOnly)throw new Alert('지금 이 조건으로 바로 송금할 수 있는 신청이 없어요. 후원은 연결되지 않았습니다.',409)
    throw new Alert('현재 한도에 맞는 다른 학생의 대기 신청이 없습니다. 분할 후원도 선택할 수 있습니다.',409)
   }

@@ -79,7 +79,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     </Field>
     <Field label="구버전 후원 연결의 학생 동의 기한 (분)">
      <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
-     <span className="muted">5~180분 사이로 지정하세요. 구버전에서 새로 생기는 동의 대기 건에만 적용합니다. 이미 연결된 건과 즉시 후원, 계좌 확인 후 송금 제한시간 {transferMinutes}분에는 영향을 주지 않습니다.</span>
+     <span className="muted">5~180분 사이로 지정하세요. ‘학생 확인 후 후원’과 구버전에서 새로 생기는 동의 대기 건에만 적용합니다. 이미 연결된 건과 즉시 후원, 계좌 확인 후 송금 제한시간 {transferMinutes}분에는 영향을 주지 않습니다.</span>
     </Field>
    </div>
    <div className="op-contact">

@@ -1,6 +1,12 @@
-export type PayoutInput={bank:string;holder:string;account:string;collect:true;version:'next-v1'|'split-v1';share:true}
+export type PayoutInput={bank:string;holder:string;account:string;collect:true;version:'next-v1'|'split-v1'|'balance-v1';share:true}
 export const payoutWindow=24*60*60*1000
-export const splitPayoutLimit=3
+export const splitPayoutLimit=3 // Existing split-v1 consent only.
+
+// Only an explicitly enabled claim can take a pledge without an immediate
+// account grant. This flag is never permission to access a bank account.
+export const confirmationEligible=`(r.payout IS NULL AND r.heldAccount IS NULL AND r.payoutUntil IS NULL
+ AND EXISTS(SELECT 1 FROM match_events flag WHERE flag.ref=r.id AND flag.kind='confirmationEnabled'
+ AND flag.student=r.student AND flag.donor IS NULL))`
 
 function validName(v:string,max:number){
  const name=v.trim()

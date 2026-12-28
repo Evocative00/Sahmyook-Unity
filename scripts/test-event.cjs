@@ -171,7 +171,7 @@ async function drill() {
   assert.equal(ready.stats.waiting, students.length)
   assert.equal(sum(ready.fundingBoard.waiting), total)
   assert.deepEqual(ready.fundingImpact, {
-    approved: total, confirmed: 0, reserved: 0, needed: total, applicants: students.length, supported: 0, waiting: students.length,
+    approved: total, confirmed: 0, reserved: 0, needed: total, instantAmount: total, confirmAmount: 0, applicants: students.length, supported: 0, waiting: students.length,
   })
 
   // Per 50 students, 40 x 4,000 + 10 x (5,000 + 3,000) leaves exactly 60 shares.
@@ -190,7 +190,7 @@ async function drill() {
   const active = await get(owner)
   assert.deepEqual(active.stats, progress)
   assert.equal(sum(active.fundingBoard.progress), total)
-  assert.deepEqual(active.fundingImpact, { ...ready.fundingImpact, needed: 0, reserved: total, waiting: 0 })
+  assert.deepEqual(active.fundingImpact, { ...ready.fundingImpact, needed: 0, instantAmount: 0, reserved: total, waiting: 0 })
   const parts = active.queue.flatMap(row => {
     assert.equal(row.remaining, 0)
     assert.equal(sum(row.parts), row.amount)
