@@ -4,6 +4,7 @@ import {Camera,LogOut,CarTaxiFront,ChevronRight,Ticket,UserRound,Check,Menu,X,Re
 import {FundingTotals,FundingBoard,FundingProgress,MyFunding} from './FundingBoard'
 import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
+import {ReceiptInquiry} from './ReceiptInquiry'
 import {AssemblyNotice} from './AssemblyNotice'
 import {ktxEvent} from './ktx'
 import {ktxPhotoMode,photoInviteDeadline,photoInviteTitle} from './ktx-checkin'
@@ -458,6 +459,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    if(login){
     headers['x-ride-enrollment']=enrollmentFormat
     headers['x-ride-photo-invite']='1'
+    headers['x-ride-inquiry']='1'
    }
    if(!consolePage)headers['x-ride-receipt-notices']='1'
    if(scope&&!consolePage)headers['x-ride-summary']=scope==='access'?'access':'public'
@@ -676,6 +678,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
+ {!consolePage&&!loading&&d.mail.verified&&d.mail.school&&d.receiptInquiry&&
+  <ReceiptInquiry key={d.receiptInquiry.id} inquiry={d.receiptInquiry} contact={d.config.contact} busy={busy} run={run}/>}
  {reminder&&<aside className="payout payout-invite" aria-label="후원금 수령 확인 안내">
    <strong>{reminder.kind==='receiptFinal'?'마지막 수령 확인 안내':'후원금 입금을 확인해 주세요'}</strong>
    <p>은행 앱에서 연결별 입금액을 확인해 주세요. 금액이 다르거나 입금되지 않았다면 내역에서 신고할 수 있어요.</p>

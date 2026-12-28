@@ -187,6 +187,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const fundingTotals=!fundingImpact&&impact&&(impact.reported||impact.autoClosed)?
   {confirmed:impact.confirmed,reported:impact.reported||0,autoClosed:impact.autoClosed||0}:undefined
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
+ let inquiryId:string|undefined
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
  let disputes:Record<string,unknown>[]|undefined,matchVersion=0,lapsed:TransferTimeout[]|undefined
@@ -196,6 +197,9 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
   const checkins=!practice&&config.date===ktxEvent
   const operatorTime=checkins?"CASE WHEN state='pending' THEN (SELECT submitted FROM ktx_missions WHERE event=? AND student=r.student AND state='approved') END AS ktxAt,":""
+  // Only a signed-in applicant can receive a private inquiry. Never infer the
+  // recipient from the transfer amount, the donor's history or a lookup key.
+  const personal=!practice&&!admin&&!operator&&!!user&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-console')
   const queries=operator?[
    sql("SELECT "+operatorTime+"id,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
    sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,p.transferExpiresAt,p.reportedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
@@ -212,7 +216,18 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   if(!practice&&operator)queries.push(missionList())
   else if(checkins&&user&&req.headers.has('x-ride-session'))queries.push(ownMission(user))
   if(operator)queries.push(sql(historyQuery))
+  if(personal)queries.push(sql(`SELECT e.id FROM match_events e
+    JOIN parts p ON p.id=e.ref AND p.state='done' AND p.amount=e.amount
+    JOIN requests r ON r.id=p.parent AND r.state='done' AND r.student=e.student
+    JOIN student_mail sm ON sm.student=r.student AND sm.school=1 AND sm.account IS NOT NULL
+    WHERE e.kind='receiptInquiry' AND e.student=? AND e.donor IS NULL AND e.studentRead=0
+      AND p.donor<>e.student AND e.at>=p.changed
+    ORDER BY e.at DESC LIMIT 1`,user))
   const snapshot=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(personal){
+   const id=snapshot.pop()!.results[0]?.id
+   if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))inquiryId=id
+  }
   if(operator)disputeHistory=buildDisputeHistory(snapshot.pop()!.results as HistoryRow[])
   const [claims,shares,cases,changes,expired,checkin]=snapshot
   if(operator&&checkin)ktxQueue=reviewQueue(checkin.results as Parameters<typeof reviewQueue>[0])
@@ -356,9 +371,21 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    urgent:photoInviteTitle+'. 마이페이지 → 총회 현장 인증에서 미션을 확인하세요. 시간이 지났다면 현장에서 새 미션을 받아 주세요.'}
   return false
  })
+ let receiptInquiry
+ if(inquiryId&&mail.verified&&mail.school){
+  const message='후원자분이 신청 금액보다 많은 후원금을 보냈다고 알려주셨어요. 은행 앱에서 실제 입금액을 확인한 뒤 운영진에게 연락해 주세요.\n\n직접 돈을 보내거나 계좌번호, 거래 내역 사진을 공유하지 마세요.'
+  if(req.headers.get('x-ride-inquiry')==='1')receiptInquiry={id:inquiryId,message}
+  else{
+   // Already-open tabs know the live banner. Keep any public announcement
+   // in this private response and leave the shared event settings untouched.
+   const urgent='후원금 확인 요청 · 운영진에게 연락해 주세요.\n\n'+message+'\n\n마이페이지 하단의 ‘운영진 문의’를 눌러 주세요.'
+   displayConfig={...displayConfig,urgentId:'inquiry-'+inquiryId+'-'+displayConfig.urgentId,
+    urgent:urgent+(displayConfig.urgent?'\n\n전체 공지\n'+displayConfig.urgent:'')}
+  }
+ }
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
+ return json({config:displayConfig,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
  }catch(e){return error(e)}
 }
 
