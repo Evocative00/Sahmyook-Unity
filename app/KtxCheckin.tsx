@@ -167,7 +167,8 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
  }
  const instructions=standalone&&!ended&&!exhausted
  return <section className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="총회 현장 인증">
-  {(!standalone||ended||exhausted)&&<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>총회 현장 인증</h3><span>{status}</span></div>}
+  {!standalone?<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>총회 현장 인증</h3><span>{status}</span></div>:
+   (ended||exhausted)&&<h2>{status}</h2>}
   {instructions?<MissionSteps attempts={m?.attempts??0} open={open}/>:
    <p>{ktxHours}<br/>택시비만 신청하면 인증이 필요 없어요. 다른 교통수단은 신청 전후 한 번만 인증하면 왕복에 적용돼요.</p>}
   {m?.state==='rejected'&&<p className="ktx-reason" role="alert"><strong>사진이 반려됐어요.</strong> {m.note}</p>}
