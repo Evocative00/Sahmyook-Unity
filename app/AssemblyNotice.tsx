@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronRight} from 'lucide-react'
-import {checkinClosesAt,checkinRange,ktxWindow} from './ktx-checkin'
+import {checkinRange} from './ktx-checkin'
 import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart,noticeHidden,noticeHideMs,noticeKey} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
@@ -11,7 +11,7 @@ export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boole
  const extended=phase==='extended'
  const finished=phase==='finished'
  const edition=finished?'finished':extended?'slogan':'schedule'
- const showPhotos=!finished&&photos&&time<ktxWindow.end
+ const showPhotos=!finished&&photos
 
  // Use the same server clock correction as the photo mission. Timers can be
  // suspended in a background tab, so recheck when the page becomes visible.
@@ -21,7 +21,7 @@ export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boole
    window.clearTimeout(timer)
    const now=Date.now()+offset
    setTime(now)
-   const next=[assemblyStart,assemblyEnd,ktxWindow.end].find(t=>t>now)
+   const next=[assemblyStart,assemblyEnd].find(t=>t>now)
    if(next!==undefined)timer=window.setTimeout(tick,next-now)
   }
   tick()
@@ -35,7 +35,7 @@ export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boole
  },[offset])
 
  // Recheck on home entry and when the poster replaces the schedule.
- // The photo cutoff and ordinary dashboard refreshes are not new notices.
+ // Ordinary dashboard refreshes are not new notices.
  useEffect(()=>{
   function hidden(now:number){
    try{return noticeHidden(now,edition,localStorage)}catch{return false}
@@ -73,7 +73,7 @@ export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boole
  return <>
   <div className="assembly-schedule">
    <span>학생총회 <b>{finished?'종료':extended?'진행 중':assemblyHours}</b></span>
-   {showPhotos&&<span>현장 사진 인증 <b>{extended?checkinClosesAt+'까지':checkinRange}</b></span>}
+   {showPhotos&&<span>현장 사진 인증 <b>{extended?'접수 중':checkinRange}</b></span>}
   </div>
   <button className="link assembly-reopen" type="button" aria-haspopup="dialog"
    onClick={()=>{if(assemblyPhase(Date.now()+offset,stage))ref.current?.showModal()}}>

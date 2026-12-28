@@ -363,7 +363,7 @@ function usePhotoDeadline(data:Dashboard,offset:number){
  const end=data.inbox.some(n=>n.kind==='photoInvite')?photoInviteDeadline(data.ktxMission):0
  const [,tick]=useState(0)
  useEffect(()=>{
-  if(!end)return
+  if(!end||!Number.isFinite(end))return
   const update=()=>tick(i=>i+1)
   const timer=window.setTimeout(update,Math.max(0,end-Date.now()-offset+10))
   document.addEventListener('visibilitychange',update)

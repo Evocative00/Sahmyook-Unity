@@ -1,6 +1,6 @@
 import {CircleCheck} from 'lucide-react'
 import {assemblyHours,assemblyStart,type assemblyPhase} from './assembly-time'
-import {checkinClosesAt,checkinRange} from './ktx-checkin'
+import {checkinRange} from './ktx-checkin'
 import './assembly-notice.css'
 
 function AssemblyBus(){
@@ -70,7 +70,7 @@ export function AssemblyCard({photos,phase,onHide,onClose}:Props){
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
      <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/>
     </svg>
-    <span>현장 사진 인증 {extended?checkinClosesAt+'까지':checkinRange}</span>
+    <span>현장 사진 인증 {extended?'접수 중':checkinRange}</span>
    </>}
   </div>
   </>}

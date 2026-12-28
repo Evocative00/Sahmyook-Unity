@@ -108,7 +108,7 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
    </label>
    <p className="small">교내 주차비, 시내버스·지하철, 시외·고속버스, KTX, 기타 철도 등이 포함된 신청에 적용돼요. 개인·공동 모두 카카오 T 택시비만 신청하면 사진이 필요 없어요.</p>
    {ktxEnabled?<div className="stack">
-    <p>교통비 접수 여부와 관계없이 {ktxHours}에 사진을 받아요. 한 번 승인하면 오는 길과 귀갓길에 모두 적용돼요.</p>
+    <p>교통비 접수 여부와 관계없이 {ktxHours} 사진을 받아요. 한 번 승인하면 오는 길과 귀갓길에 모두 적용돼요.</p>
     <p className="small">교내 주차비는 현장 사진을 제출한 뒤에만 신청할 수 있어요. 다른 교통비는 사진 제출 전에도 신청할 수 있어요. 사진 승인 전까지는 함께 신청한 택시비를 포함해 전액이 보류돼요.</p>
     {missingKtxContact&&<p role="alert" className="error">총회 현장 인증에 필요한 공개 문의처를 위에 입력하세요.</p>}
     <details><summary>학생에게 표시되는 사진 처리 안내</summary><p className="small">{ktxConsent}</p></details>

@@ -3,7 +3,7 @@
 import {useEffect,useRef} from 'react'
 import {Agree,type Run} from './Ride'
 import {fareHistory,parseFare,typedFare} from './application-flow'
-import {checkinExpired,ktxWindow} from './ktx-checkin'
+import {ktxMaxAttempts} from './ktx-checkin'
 import {privacy,won,type Dashboard} from './data'
 import type {useReceiptScan} from './Scan'
 import type {useClaimMail} from './MatchMail'
@@ -39,9 +39,11 @@ export function FareInput({name,label,before,update,changes}:{name:string;label:
 }
 
 export function railWarning(d:Dashboard,ktxEnabled:boolean,report:Report){
- // A pending mission can still be reviewed after the submission window closes.
+ // Only exhausted attempts need an extra warning while intake is open.
  if(!ktxEnabled||!report.needsCheckin||d.ktxCheckinAt||d.ktxMission?.state==='pending')return ''
- return d.serverNow>=ktxWindow.end?checkinExpired:''
+ const m=d.ktxMission
+ if(!m||m.attempts<ktxMaxAttempts||m.state==='approved'||(m.state==='issued'&&d.serverNow<m.expires))return ''
+ return '현장 인증 미션 발급 횟수를 모두 사용했어요. 운영진에게 문의해 주세요.'
 }
 
 export function ClaimConsent({taxi,bus}:{taxi:boolean;bus?:boolean}){
