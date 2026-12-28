@@ -12,6 +12,7 @@ if (process.platform === 'win32') {
 }
 const { Miniflare, Response: LocalResponse } = require('miniflare')
 const { fixture } = require('./suwings-fixture.cjs')
+const payout = require('./payout-fixture.cjs')
 
 const dist = path.join(root, 'dist/server')
 const cfg = require(path.join(dist, 'wrangler.json'))
@@ -25,7 +26,7 @@ const jpeg = size => {
 }
 const photo = data => 'data:image/jpeg;base64,' + data.toString('base64')
 const bill = (...photos) => ({
-  action: 'apply', configRev: 1, inbound: 1800, outbound: 0, consent: true, photos: photos.map(photo),
+  action: 'apply', configRev: 1, inbound: 1800, outbound: 0, consent: true, payout, photos: photos.map(photo),
   receipts: photos.map(() => ({ kind: 'other' })),
 })
 const enrollment = number => ({

@@ -115,7 +115,7 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    <Agree>연습용 표시명을 가상 학생에게 보여 주는 데 동의합니다.</Agree></>
   :<><div className="donate-notice">
    <Info size={18} aria-hidden="true"/>
-   <p><b>학생이 계좌를 미리 등록했다면</b> 연결 후 바로 ‘계좌 확인하기’를 누를 수 있어요. ‘학생 동의 대기’라면 {d.config.responseMinutes}분 안에 학생이 동의해야 연결이 유지돼요.<br/>
+   <p><b>학생이 계좌 즉시 제공에 동의했다면</b> 연결 후 바로 ‘계좌 확인하기’를 누를 수 있어요. ‘학생 동의 대기’라면 {d.config.responseMinutes}분 안에 학생이 동의해야 연결이 유지돼요.<br/>
     비회원 요청이 몰리면 학생에게 다시 동의를 요청할 수 있어요. <b>자동 이체되지 않아요.</b> 계좌를 처음 확인한 뒤 {transferMinutes}분 안에 은행 앱에서 위 표시명으로 본인 몫만 한 번 송금하고 ‘보냈어요’를 눌러 주세요.</p>
   </div>
   <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>

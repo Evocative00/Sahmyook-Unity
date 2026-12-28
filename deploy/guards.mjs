@@ -19,7 +19,7 @@ export function schemaHash(){
 
 // Update only after the corresponding production D1 migration has been verified.
 export function checkSchema(hash=schemaHash()){
-  assert.equal(hash,'1a43250c81d7dc652c7ff6220a5d5ad573c6b551970bc7fe63411ce7f33287d2','D1 변경을 먼저 검토하고 운영 적용 여부를 확인하세요.')
+  assert.equal(hash,'2f3ca658526ddf497486bd80ea8f2a9403e8dacc2c1f841f6ef924c93481f83e','D1 변경을 먼저 검토하고 운영 적용 여부를 확인하세요.')
 }
 
 export function buildIdentity(env=process.env){

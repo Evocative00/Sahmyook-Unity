@@ -6,7 +6,7 @@ import {checkinExpired,ktxWindow} from './ktx-checkin'
 import {privacy,type Dashboard} from './data'
 import type {useReceiptScan} from './Scan'
 import type {useClaimMail} from './MatchMail'
-import {PayoutOption,readPayout} from './Payout'
+import {ClaimPayout,readPayout} from './Payout'
 
 type Report=ReturnType<typeof useReceiptScan>
 
@@ -44,7 +44,7 @@ export function railWarning(d:Dashboard,ktxEnabled:boolean,report:Report){
 }
 
 export function ClaimConsent({taxi,bus}:{taxi:boolean;bus?:boolean}){
- return <><PayoutOption/>
+ return <><ClaimPayout/>
     <details><summary>개인정보 수집 및 처리 안내</summary><p>{privacy}</p></details>
     <Agree>{bus&&<>기기에서 판독한 이용 정보와 가린 증빙을 제출하고 운영진이 검토하는 데 동의합니다.<br/></>}{taxi&&<><b>개인정보를 가린 카카오 T ‘택시 이용 상세’를 첨부했고 운영진의 사진 검토에 동의합니다.</b><br/></>}개인정보 처리와 계정에 신청 내역을 저장하는 데 동의합니다. 본인 실부담액만 신청하며 후원 연결이 보장되지 않음을 확인했습니다.</Agree></>
 }
@@ -53,7 +53,7 @@ export function sendClaim({d,run,settlement='',inbound,outbound,report,photos,us
  d:Dashboard;run:Run;settlement?:string;inbound:number;outbound:number;report:Report;photos:string[];used:number;railNotice:string;practiceReceipt?:boolean
  claimMail:ReturnType<typeof useClaimMail>;form:HTMLFormElement
 }){
-  const payout=practiceReceipt?undefined:readPayout(form)
+  const payout=practiceReceipt?undefined:readPayout(form,'claim')
   if(payout===null)return
   const matchMail=claimMail.read(form)
   if(matchMail===null)return

@@ -1,4 +1,6 @@
-export type PayoutInput={bank:string;holder:string;account:string;collect:boolean;share:boolean;version:'next-v1'}
+export type PayoutInput={bank:string;holder:string;account:string;collect:true}&(
+ {version:'next-v1';share:true}|{version:'confirm-v1';share:false}
+)
 export const payoutWindow=24*60*60*1000
 
 function validName(v:string,max:number){
