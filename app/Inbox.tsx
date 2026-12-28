@@ -12,6 +12,7 @@ const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric
 function label(n:RideNotice,current?:string){
  const student=n.role==='student'
  switch(n.kind){
+  case 'payoutInvite':return '기존 신청은 그대로 유지돼요. 마이페이지에서 수령 계좌를 미리 등록할 수 있어요.'
   case 'approved':return '교통비 신청이 승인됐어요'
   case 'rejected':return '신청이 반려됐어요. 사유를 확인해 주세요'
   case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택하세요':'후원자가 연결됐어요'):current==='offered'?'학생에게 동의를 요청했어요':'학생과 연결됐어요'

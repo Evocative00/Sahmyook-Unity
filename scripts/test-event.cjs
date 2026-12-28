@@ -2,6 +2,7 @@
 // The small synthetic receipt payloads do not model camera, OCR, internet or hosting latency.
 const { Miniflare, Response } = require('miniflare')
 const assert = require('node:assert/strict')
+const payout = require('./payout-fixture.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash, randomBytes } = require('node:crypto')
@@ -133,7 +134,7 @@ async function drill() {
     return 'data:image/jpeg;base64,' + bytes.toString('base64')
   }
   const bill = i => ({
-    configRev: rev, consent: true, inbound: 2000, outbound: i < 10 * scale ? 8500 : 2000,
+    configRev: rev, consent: true, payout, inbound: 2000, outbound: i < 10 * scale ? 8500 : 2000,
     photos: [receipt(i)], receipts: [{ kind: 'other' }],
   })
   console.log(`격리된 로컬 모의 행사 · ${students.length}명 신청, ${donors.length}명 후원 시도 · 증빙 64 KiB/건`)
@@ -268,6 +269,7 @@ async function drill() {
   assert.equal(summary.fundingImpact, undefined)
   assert.equal(sum(summary.fundingBoard.done), total)
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM parts WHERE payment IS NOT NULL').first('n'), 0)
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM requests WHERE payout IS NOT NULL OR payoutUntil IS NOT NULL').first('n'), 0)
   assert.equal(external, 0)
   console.log(`통과 · API ${requests}회 · 중복 재접수 ${5 * scale}건, 증빙 중복 1건, 미인증 신청 2건, 잔액 초과 경쟁 ${12 * scale}건, 마감 후 2건 차단`)
   console.log(`한도 적용 ${10 * scale}건 · ${parts.length}건 연결 · ${students.length}건 수령·대조 · 공개·정산 합계 ${total}원 일치 · 외부 요청 0건`)

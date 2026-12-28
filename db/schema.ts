@@ -27,6 +27,8 @@ export const tickets=sqliteTable("tickets",{
   code:text().primaryKey().notNull(), issued:integer().notNull()
 });
 export const requests=sqliteTable("requests",{
+  // A separate, encrypted account with no permission to disclose at match.
+  heldAccount:text(),
   // One opt-in account for the very next match, independent of legacy direct payments.
   payout:text(),payoutUntil:integer(),
   accountOpenedAt:integer(),
@@ -101,6 +103,8 @@ export const enrollments=sqliteTable("enrollments",{
  uniqueIndex('one_alumni').on(t.numberKey).where(sql`state='alumni'`),
  index('alumni_queue').on(t.kind).where(sql`state='pending'`)])
 export const parts=sqliteTable("parts",{
+ // Only until the student accepts or declines this particular offer.
+ heldAccount:text(),
  // Only for prepaid details not yet opened by the assigned donor.
  payoutUntil:integer(),
  accountOpenedAt:integer(),

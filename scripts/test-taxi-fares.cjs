@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const payout = require('./payout-fixture.cjs');
 
 // Run in the in-memory Miniflare account suite just after checkTaxiSchedule.
 // Keep the verified, ended outbound group and add its inbound snapshot only.
@@ -25,7 +26,7 @@ module.exports = async function checkTaxiFares({ db, send, org, jpeg }) {
     const fare = (direction, amount, photo, settlement = '') => ({
         settlement, inbound: 0, outbound: 0, [direction]: amount,
         photos: [jpeg(photo)], receipts: [{ kind: 'kakao', direction, manual: true }],
-        consent: true, configRev: config.rev
+        consent: true, configRev: config.rev, payout
     });
     const inbound = fare('inbound', 12000, 141, school);
     const outbound = fare('outbound', 22000, 142, home.id);
@@ -35,6 +36,7 @@ module.exports = async function checkTaxiFares({ db, send, org, jpeg }) {
     await send(leader, 'apply', { ...inbound, outbound: 1 }, 400);
     await send(leader, 'apply', { ...inbound, receipts: outbound.receipts }, 400);
     await send(leader, 'apply', { ...inbound, receipts: [{ kind: 'other' }] }, 400);
+    await send(leader, 'apply', { ...inbound, payout: undefined }, 400);
     const incoming = await send(leader, 'apply', inbound);
     await send(leader, 'apply', { ...inbound, photos: [jpeg(143)] }, 409);
     await send(leader, 'apply', { ...outbound, photos: inbound.photos }, 409);

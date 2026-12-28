@@ -1,6 +1,7 @@
 // Run against the compiled Worker with two disposable Miniflare D1 databases.
 // All accounts, receipts, balances, and keys are synthetic. Never use live bindings.
 const assert = require('node:assert/strict')
+const payout = require('./payout-fixture.cjs')
 const { randomBytes, createHash } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -166,7 +167,7 @@ async function exercise(mode) {
     const event = { action: 'save', name: '일반 접수 모의 행사', date: '2090-03-13', place: '강당', contact: '문의처', cap: 30000, funding: 0 }
     await json('/api', owner, { ...event, accepting: 1, rev: (await json('/api', owner)).config.rev })
     const rev = (await json('/api', liveStudent)).config.rev
-    const live = await json('/api', liveStudent, { ...bill(rev, liveImage), receipts: [{ kind: 'other' }] })
+    const live = await json('/api', liveStudent, { ...bill(rev, liveImage), payout, receipts: [{ kind: 'other' }] })
     await json('/api', owner, { ...event, accepting: 0, rev })
     const baseline = await json('/api', owner)
     assert.equal(baseline.config.accepting + baseline.config.funding, 0)
@@ -221,6 +222,7 @@ async function exercise(mode) {
       await blocked(admin, { action, consent: true, confirm: '마감 후 삭제', rev: 1 })
     }
     const claim = bill(pupil.config.rev, practiceImage)
+    await blocked(student, { ...claim, payout })
     await denied(student, session, { ...claim, settlement: 'ABCD1234' }, [400])
     await blocked(donor, claim)
     const [{ id }] = await Promise.all([practice(student, claim), regular()])
@@ -231,6 +233,7 @@ async function exercise(mode) {
     assert.equal(row.state, 'pending')
     assert.equal(row.amount, 3500)
     assert.equal(row.ktx, undefined)
+    assert.equal(await sandbox.prepare('SELECT payout FROM requests WHERE id=?').bind(id).first('payout'), null)
     assert.doesNotMatch(await sandbox.prepare('SELECT scan FROM requests WHERE id=?').bind(id).first('scan'), /checkinEvent/)
     const memberView = await json(student, { ...owner, ...liveStudent })
     assert.equal(memberView.admin, false)

@@ -157,6 +157,8 @@ export function RecordHead({r,personal=false,student=false}:{r:RecordView;person
 }
 type PaymentSafety={guard:ReturnType<typeof usePaymentGuard>,retry:()=>void}
 export function Card({r,run,student,approved,practice=false,safety}:{r:RecordView,run:Run,student:boolean,approved:boolean,practice?:boolean,safety?:PaymentSafety}){
+ const [replaceAccount,setReplaceAccount]=useState(false)
+ const useRegistered=!!(r.confirmPayout&&!replaceAccount&&!practice&&student&&r.parent)
  const openDisputes=()=>focusDispute(r.id)
  const act=(action:string,options={},msg='처리했습니다.')=>run(action,{id:r.id,rev:r.rev,...options},msg);
  const press=(a:string,label:string,confirm:string,soft=false)=><button className={'btn '+(soft?'soft':'main')} onClick={()=>{if(window.confirm(confirm))act(a)}}>{label}</button>
@@ -192,12 +194,14 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {(practice?r.parts:[...r.parts].sort(byStudentAction)).map(p=><Card key={p.id} r={p} run={run} student={student} approved={approved} practice={practice}/>)}</>}
  {s==='partial'&&<p>추가 후원을 종료하고 실제 수령한 금액만 집계했습니다.</p>}
  {s==='offered'&&<OfferClock expiresAt={r.expiresAt||0}>
- {r.paused?<Note>같은 신청에 확인할 문제가 있어 계좌 전달을 잠시 멈췄어요. 송금하지 마세요. 동의 기한이 지나면 이 연결은 해제됩니다.</Note>:student&&!approved?<Note>송금 정보를 전달하려면 먼저 <a className="link" href="#verify">재학 인증</a>을 마쳐 주세요.</Note>:student?<form className="stack" onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);act('accept',{bank:f.get('bank'),holder:f.get('holder'),account:f.get('account'),consent:true},'송금 정보를 전달했습니다.')}}>
+ {r.paused?<Note>같은 신청에 확인할 문제가 있어 계좌 전달을 잠시 멈췄어요. 송금하지 마세요. 동의 기한이 지나면 이 연결은 해제됩니다.</Note>:student&&!approved?<Note>송금 정보를 전달하려면 먼저 <a className="link" href="#verify">재학 인증</a>을 마쳐 주세요.</Note>:student?<form className="stack" onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);act('accept',useRegistered?{useRegistered:true,consent:true}:{bank:f.get('bank'),holder:f.get('holder'),account:f.get('account'),consent:true},'송금 정보를 전달했습니다.')}}>
  {practice?<Note>연습 후원자　{r.sender}<br/>아래 가상 계좌만 사용합니다. 실제 송금은 하지 마세요.</Note>
  :<Note>후원자 표시명　{r.sender}<br/>후원자가 직접 적은 별명으로 {r.alumni?'이름은 확인되지 않았습니다. 운영자는 졸업 사실만 확인했습니다.':'신원이 확인되지 않았습니다.'} 계좌 정보가 상대방에게 보이므로 동의 여부를 신중히 선택해 주세요.</Note>}
+ {r.confirmPayout&&!practice&&<button type="button" className="link" onClick={()=>setReplaceAccount(x=>!x)}>{useRegistered?'다른 계좌로 변경':'신청할 때 등록한 계좌 사용'}</button>}
+ {useRegistered?<Note>신청할 때 등록한 계좌를 사용해요. 아래에서 동의한 후에만 이 후원자가 계좌를 확인할 수 있어요.</Note>:<>
  <div className="pair"><Field label="은행"><input name="bank" maxLength={24} required readOnly={practice} value={practice?'가상은행':undefined}/></Field><Field label="예금주"><input required name="holder" maxLength={32} readOnly={practice} value={practice?'연습학생':undefined}/></Field></div>
- <Field label={practice?'연습용 계좌번호':'본인 계좌번호'}><input name="account" inputMode="numeric" required autoComplete="off" pattern="[0-9]{7,20}" placeholder="숫자만 입력" readOnly={practice} value={practice?'0000000000':undefined}/></Field>
- <Agree>{practice?'연습용 계좌 정보를 후원자 역할 화면에 표시하는 데 동의합니다.':'위 후원자 1명에게 교통비 1회 송금을 위해 은행·예금주·계좌번호를 송금 처리 시까지 제공하는 데 동의합니다. 거부하면 이번 연결을 진행할 수 없습니다.'}</Agree>
+ <Field label={practice?'연습용 계좌번호':'본인 계좌번호'}><input name="account" inputMode="numeric" required autoComplete="off" pattern="[0-9]{7,20}" placeholder="숫자만 입력" readOnly={practice} value={practice?'0000000000':undefined}/></Field></>}
+ <Agree key={String(useRegistered)}>{practice?'연습용 계좌 정보를 후원자 역할 화면에 표시하는 데 동의합니다.':'위 후원자 1명에게 교통비 1회 송금을 위해 은행·예금주·계좌번호를 제공하는 데 동의합니다. 후원자는 송금 즉시 또는 첫 열람 후 10분 중 더 이른 시점에 계좌정보를 삭제해야 합니다. 거부하면 이번 연결을 진행할 수 없습니다.'}</Agree>
  <button className="btn main">동의하고 송금 정보 전달</button></form>:<p>학생이 동의하면 이 화면에 송금 정보가 표시됩니다. 아직 이체하지 마세요.</p>}
  {press('release',student?'이번 연결 거절':'연결 취소','연결을 취소하고 신청을 후원 대기로 돌릴까요?',true)}
  </OfferClock>}
@@ -239,6 +243,10 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
   const timer=setTimeout(()=>{
    if(['reported','reviewing','answered','resolved','released','unconfirmed','reopened'].includes(focus.kind)&&focusDispute(focus.ref))return
    const card=document.getElementById('record-'+focus.ref)??document.getElementById('past-'+focus.ref)
+   if(focus.kind==='payoutInvite'){
+    const option=card?.querySelector<HTMLInputElement>('[data-payout-toggle]')
+    if(option){option.focus({preventScroll:true});option.scrollIntoView({block:'center'});return}
+   }
    const section=focus.kind==='submitted'&&focus.role==='student'?document.getElementById('my-applications'):null
    card?.focus({preventScroll:true});(section||card)?.scrollIntoView({block:'start'})
   },80)
@@ -580,6 +588,13 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
  const menuCall=!consolePage&&page!=='taxi'&&page!=='login'&&page!=='verify'
  const guided=page==='apply'&&!studentsOnly&&!!d.config.accepting&&eligibility(d).canSelf
+ const invite=!consolePage&&!loading&&d.mail.verified&&!guided&&d.inbox.find(n=>
+  n.kind==='payoutInvite'&&n.role==='student'&&!n.read&&d.mine.some(r=>r.id===n.ref&&r.canRegisterPayout))
+ const openRecord=(n:RideNotice)=>{
+  const open=()=>{setFocus({...n});toggle(false);jump('me')}
+  if(applicationGuard.current)applicationGuard.current.ask(open)
+  else open()
+ }
  const refresh=<button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button>
  const heading=<div className="row heading"><h1>{title}</h1>{refresh}</div>
  const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
@@ -587,11 +602,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
  <nav aria-label="주요 메뉴">{navLinks}</nav>
  {!consolePage&&!loading&&!d.mail.verified&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
- {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={n=>{
-   const open=()=>{setFocus({...n});toggle(false);jump('me')}
-   if(applicationGuard.current)applicationGuard.current.ask(open)
-   else open()
-  }}/>}
+ {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={openRecord}/>}
  {ownerConsole?<button className="personal" type="button" disabled={busy} onClick={signOutOwner} aria-label="운영자 로그아웃"><LogOut aria-hidden="true"/>로그아웃</button>:!consolePage&&(d.mail.verified||guest)&&<a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>{guest?'비회원 내역':'마이페이지'}{inProgress&&<i/>}</a>}
  <button ref={menuButton} className={menuCall?'hamburger all-menu':'hamburger'} type="button" aria-label="전체 메뉴" aria-expanded={menu} aria-controls={menu?'public-menu':undefined} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button>
  {menu&&<nav id="public-menu" ref={menuPanel} className="shown" aria-label="전체 메뉴">{navLinks}{menuCall&&<EmergencyCall/>}</nav>}
@@ -599,6 +610,14 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
+ {invite&&<aside className="payout payout-invite" aria-label="기존 교통비 신청 안내">
+   <strong>다시 신청하지 않고 계좌를 등록할 수 있어요</strong>
+   <p>이미 접수한 교통비 신청은 그대로 유지돼요. 마이페이지에서 ‘계좌 미리 등록’을 켜고 동의하면, 승인 후 다음 후원자 한 명이 연결 즉시 송금할 수 있어요. 등록은 선택이며 계좌번호는 사이트 안에서만 입력하세요.</p>
+   <div className="row">
+    <button type="button" className="btn main" disabled={busy} onClick={()=>{void run('readNotices',{ids:[invite.id]},'');openRecord(invite)}}>내 신청에서 계좌 등록하기</button>
+    <button type="button" className="link" disabled={busy} onClick={()=>void run('readNotices',{ids:[invite.id]},'')}>닫기</button>
+   </div>
+ </aside>}
  {!consolePage&&!loading&&!meetingOpen&&gathering&&<a href="#taxi" className="menu-row" aria-live="polite"><CarTaxiFront aria-hidden="true"/><div><strong>{gathering.destination} {gathering.direction==='inbound'?'출발':'도착'} · {gathering.team}조</strong><span>{gathering.departure<=d.serverNow?'조원과 만나셨나요?':gathering.departure-d.serverNow<=300000?'출발까지 5분 이내예요.':'이제 집결지에 모일 시간이에요.'} 내 동행 확인하기</span></div><ChevronRight aria-hidden="true"/></a>}
  {(warning||notice)&&<div role="alert" className={'toast '+(warning?'alert':'')}>{warning||notice}<button onClick={()=>{fail('');notify('');if(!loading)setReadError(undefined)}} aria-label="닫기"><X/></button></div>}
  {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d} offset={offset}/>:<div className={'inner '+(page==='admin'?'wide':'')}>

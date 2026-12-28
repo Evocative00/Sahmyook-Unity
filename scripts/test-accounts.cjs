@@ -58,7 +58,7 @@ const admin = 'organizer';
     const fakePhoto = jpeg(52);
     const other = { kind: 'other' };
     const manualTaxi = { kind: 'kakao', direction: 'outbound', manual: true };
-    const bill = { photos: [fakePhoto], receipts: [other], inbound: 2500, outbound: 1500, configRev: 1, consent: true, scan: [{ hash: 'abc1234567891234', flags: ['estimate'] }] };
+    const bill = { photos: [fakePhoto], receipts: [other], inbound: 2500, outbound: 1500, configRev: 1, consent: true, payout: require('./payout-fixture.cjs'), scan: [{ hash: 'abc1234567891234', flags: ['estimate'] }] };
     const auth = (uid) => ({ idToken: makeToken(uid), consent: true });
     const { fixture } = require('./suwings-fixture.cjs');
     const proof = { number: '2023987654', suwings: fixture(undefined, 'unclear').toString('base64'), consent: true, hint: 'match' };
@@ -1903,7 +1903,7 @@ const admin = 'organizer';
         const photos = [jpeg(175), jpeg(176)];
         // Use clean, distinct scan hints so an unrelated OCR warning cannot explain a 409.
         const scan = ['1e7f64bc28da9103', '9306fc754b21d8ea'].map(hash => ({ hash, flags: [] }));
-        const one = { configRev, inbound: 0, outbound: ride.amount, consent: true, photos: photos.slice(0, 1), scan: scan.slice(0, 1) };
+        const one = { configRev, inbound: 0, outbound: ride.amount, consent: true, payout: bill.payout, photos: photos.slice(0, 1), scan: scan.slice(0, 1) };
         const both = { ...one, inbound: school.trip.amount, photos, scan };
         const bucket = await mf.getR2Bucket('BUCKET');
         const proofs = async () => (await bucket.list({ prefix: 'proof/' })).objects.length;

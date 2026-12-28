@@ -367,7 +367,7 @@ async function checkProofs(db, request, api, owner, session, rev) {
 
   const photos = [jpeg(192 * 1024 + 1), jpeg(8192)]
   const bill = {
-    action: 'apply', configRev: current.config.rev, consent: true,
+    action: 'apply', configRev: current.config.rev, consent: true, payout: require('./payout-fixture.cjs'),
     inbound: 2000, outbound: 3500, photos: photos.map(photo),
     receipts: photos.map(() => ({ kind: 'other' })),
   }

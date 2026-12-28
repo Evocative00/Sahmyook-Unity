@@ -1,5 +1,6 @@
 // Run after build. Only this disposable Worker sees the event clock and test accounts.
 const assert = require('node:assert/strict')
+const payout = require('./payout-fixture.cjs')
 const { createHash, randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -125,14 +126,14 @@ async function test() {
   const inbound = { kind: 'ktx', direction: 'inbound', station: '서울', date: '2026-12-27', time: '22:15', amount: 35000 }
   const outbound = { ...inbound, direction: 'outbound', station: '용산', date: '2026-12-29', time: '08:20' }
   const apply = (actor, receipt, status = 200) => api(actor, 'apply', {
-    configRev: config.rev, consent: true, inbound: receipt.direction === 'outbound' ? 0 : receipt.amount || 1500,
+    configRev: config.rev, consent: true, payout, inbound: receipt.direction === 'outbound' ? 0 : receipt.amount || 1500,
     outbound: receipt.direction === 'outbound' ? receipt.amount : 0, receipts: [receipt],
     photos: ['data:image/jpeg;base64,' + Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex').toString('base64')],
   }, status)
   const row = async id => (await api('owner')).queue.find(r => r.id === id)
   const approve = (id, patch, status) => api('owner', 'approve', { id, rev: 1, riskConfirmed: true, ...patch }, status)
   const busApply = (actor, receipts, inbound, outbound, status = 200, patch = {}) => api(actor, 'apply', {
-    configRev: config.rev, consent: true, expectedUsed: 0, inbound, outbound, receipts,
+    configRev: config.rev, consent: true, payout, expectedUsed: 0, inbound, outbound, receipts,
     photos: receipts.map(() => dataUrl(Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex'))),
     scan: receipts.map(() => ({ hash: hex(8), flags: [] })), ...patch,
   }, status)
@@ -537,7 +538,7 @@ async function test() {
     ['railPair', [inbound, outbound], inbound.amount, { riskConfirmed: true }],
     ['coachPair', [coach, coachHome], coach.inbound, checkedBus],
   ]) {
-    const claim = { configRev: config.rev, consent: true, inbound: fare, outbound: fare, receipts: tickets }
+    const claim = { configRev: config.rev, consent: true, payout, inbound: fare, outbound: fare, receipts: tickets }
     const photos = tickets.map(() => dataUrl(Buffer.from('ffd8' + hex(24) + 'ffd9', 'hex')))
     await api(actor, 'apply', { ...claim, photos: photos.slice(0, 1) }, 400)
     const { id } = await api(actor, 'apply', { ...claim, photos })

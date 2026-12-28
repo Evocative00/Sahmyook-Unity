@@ -7,33 +7,44 @@ import {matchNotice} from './match-server'
 import {addressId} from './auth/mail-digest'
 
 const sql=(query:string,...args:unknown[])=>env.DB!.prepare(query).bind(...args)
-type Stored={payout:string;payoutUntil:number}
-type Candidate=Stored&{id:string;student:string}
+type Stored={payout:string|null;heldAccount:string|null;payoutUntil:number}
+type Candidate={id:string;student:string;payout:string;payoutUntil:number}
 const purpose=(id:string,student:string,until:number)=>JSON.stringify(['next-v1',id,student,until])
+const heldPurpose=(id:string,student:string)=>JSON.stringify(['confirm-v1',id,student])
 
-export async function preparePayout(id:string,student:string,input:unknown,now:number):Promise<Stored|null>{
+export async function preparePayout(id:string,student:string,input:unknown,now:number,atSubmission=false):Promise<Stored|null>{
  if(!input||typeof input!=='object'||Array.isArray(input))return null
  const {bank,holder,account,collect,share,version}=input as Record<string,unknown>
- if(version!=='next-v1'||collect!==true||share!==true||
+ const held=atSubmission&&version==='confirm-v1'&&share===false
+ if(collect!==true||(!held&&(version!=='next-v1'||share!==true))||
   typeof bank!=='string'||!validBank(bank)||typeof holder!=='string'||!validHolder(holder)||
   typeof account!=='string'||!validAccount(account))return null
  const payoutUntil=now+payoutWindow
- const payout=await lock(purpose(id,student,payoutUntil),{
+ const cipher=await lock(held?heldPurpose(id,student):purpose(id,student,payoutUntil),{
   bank:bank.trim(),holder:holder.trim(),account:account.replace(/[- ]/g,'')
  })
- return {payout,payoutUntil}
+ return {payout:held?null:cipher,heldAccount:held?cipher:null,payoutUntil}
+}
+
+// Only the signed-in applicant's explicit consent on the selected offer
+// can turn this private account into a payment for that particular donor.
+export async function authorizeHeldAccount(parent:string,student:string,held:string,part:string,donor:string){
+ const details=await unlock(heldPurpose(parent,student),held)
+ return 'v2:'+await lock('v2:'+part+':'+donor,details)
 }
 
 // Only future connections are affected. Revocation is possible even after a
 // student loses eligibility or while a report has paused the application.
 export async function changePayout(id:string,student:string,rev:number,grant:Stored|null,now:number){
- const guard=grant?` AND (payout IS NULL OR payoutUntil<=?) AND ${eligibleClaim('requests')}
+ const guard=grant?` AND ((payout IS NULL AND heldAccount IS NULL) OR payoutUntil<=?) AND ${eligibleClaim('requests')}
    AND NOT ${pausedSql('requests.id')}
    AND amount>COALESCE((SELECT SUM(amount) FROM parts WHERE parent=requests.id),0)`:
-   ' AND payout IS NOT NULL'
- const result=await sql(`UPDATE requests SET payout=?,payoutUntil=?,rev=rev+1
+   ' AND (payout IS NOT NULL OR heldAccount IS NOT NULL)'
+ const update=sql(`UPDATE requests SET payout=?,heldAccount=NULL,payoutUntil=?,rev=rev+1
   WHERE id=? AND student=? AND rev=? AND state IN ('pending','ready')${guard}`,
-  grant?.payout??null,grant?.payoutUntil??null,id,student,rev,...(grant?[now]:[])).run()
+  grant?.payout??null,grant?.payoutUntil??null,id,student,rev,...(grant?[now]:[]))
+ const [result]=await env.DB!.batch([update,sql(`UPDATE match_events SET studentRead=1
+  WHERE changes()>0 AND kind='payoutInvite' AND ref=? AND student=? AND studentRead=0`,id,student)])
  return result.meta.changes>0
 }
 
@@ -56,7 +67,7 @@ export async function assignOffer(o:Offer){
  const {candidate,args,partId,user,max,sender,cheer,created,expiresAt}=o
  const window=Math.floor(created/guestWindow)
  const bucket=o.direct&&o.guestNetwork?'payout:'+await addressId('payout-network:'+window+':'+o.guestNetwork):null
- const select=`SELECT id,student,available,payout,payoutUntil FROM (${candidate})`
+ const select=`SELECT id,student,available,payout,heldAccount,payoutUntil FROM (${candidate})`
  const current=`payout IS NOT NULL AND payoutUntil>${serverTime}`
  for(let attempt=0;attempt<4;attempt++){
   const direct=o.direct&&(!bucket||!!await sql('SELECT 1 WHERE '+belowLimit,bucket).first())
@@ -70,10 +81,11 @@ export async function assignOffer(o:Offer){
    direct?` WHERE NOT (${current})`:''
   const compare=grant?[grant.id,grant.student,grant.payout,grant.payoutUntil,created]:direct?[created]:[]
   if(grant&&bucket)compare.push(bucket)
-  const insert=sql(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt,payment,accountOpenedAt,payoutUntil)
-   SELECT ?,id,?,MIN(?,available),?,?,?,?,?,1,?,?,?,? FROM (${select})${filter}
+  const insert=sql(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt,payment,accountOpenedAt,payoutUntil,heldAccount)
+   SELECT ?,id,?,MIN(?,available),?,?,?,?,?,1,?,?,?,?,
+    CASE WHEN payout IS NULL AND payoutUntil>${serverTime} THEN heldAccount END FROM (${select})${filter}
    RETURNING id,amount,expiresAt`,partId,user,max,grant?'authorized':'offered',created,created,sender,cheer,
-   grant?null:expiresAt,payment,grant?0:null,grant?created+payoutWindow:null,...args,...compare)
+   grant?null:expiresAt,payment,grant?0:null,grant?created+payoutWindow:null,created,...args,...compare)
   const batch=[insert,matchNotice(partId,grant?grant.payoutUntil-payoutWindow:null)]
   if(grant)batch.push(sql(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor)
    SELECT lower(hex(randomblob(16))),p.id,'accepted',p.amount,p.created,r.student,p.donor
@@ -97,16 +109,20 @@ export async function assignOffer(o:Offer){
 export async function expirePayouts(){
  const now=Date.now()
  const unopened="state='authorized' AND accountOpenedAt=0 AND transferExpiresAt IS NULL AND payoutUntil<=?"
+ const unconfirmed="state='offered' AND heldAccount IS NOT NULL AND expiresAt<=?"
  const due=await sql(`SELECT 1 FROM requests WHERE payoutUntil<=?
-   UNION ALL SELECT 1 FROM parts WHERE ${unopened} LIMIT 1`,now,now).first()
+   UNION ALL SELECT 1 FROM parts WHERE ${unopened}
+   UNION ALL SELECT 1 FROM parts WHERE ${unconfirmed} LIMIT 1`,now,now,now).first()
  if(!due)return false
  const [,,,removed]=await env.DB!.batch([
-  sql('UPDATE requests SET payout=NULL,payoutUntil=NULL,rev=rev+1 WHERE payoutUntil<=?',now),
+  sql('UPDATE requests SET payout=NULL,heldAccount=NULL,payoutUntil=NULL,rev=rev+1 WHERE payoutUntil<=?',now),
   sql(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor)
    SELECT lower(hex(randomblob(16))),p.id,'expired',p.amount,p.payoutUntil,r.student,p.donor
    FROM (SELECT * FROM parts WHERE ${unopened}) p JOIN requests r ON r.id=p.parent`,now),
   sql(`UPDATE requests SET changed=?,rev=rev+1 WHERE id IN (SELECT parent FROM parts WHERE ${unopened})`,now,now),
-  sql('DELETE FROM parts WHERE '+unopened,now)
+  sql('DELETE FROM parts WHERE '+unopened,now),
+  // Also erase the encrypted draft when nobody visits the site to settle the offer.
+  sql('UPDATE parts SET heldAccount=NULL WHERE '+unconfirmed,now)
  ])
  return !!removed.meta.changes
 }

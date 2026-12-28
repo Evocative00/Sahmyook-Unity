@@ -45,7 +45,12 @@ export async function inbox(user:string):Promise<RideNotice[]>{
    CASE WHEN student=? THEN 'student' ELSE 'donor' END role,
    CASE WHEN student=? THEN studentRead ELSE donorRead END seen
    FROM match_events
-   WHERE (student=? OR donor=?) AND payoutConsentAt IS NULL AND (kind<>'reminder'
+   WHERE (student=? OR donor=?) AND payoutConsentAt IS NULL
+    AND (kind<>'payoutInvite' OR (donor IS NULL AND EXISTS(
+     SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.student=match_events.student
+       AND r.state IN ('pending','ready') AND r.payoutUntil IS NULL
+       AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id))))
+    AND (kind<>'reminder'
      OR EXISTS(SELECT 1 FROM parts p WHERE p.id=ref AND p.state='offered')
      OR EXISTS(SELECT 1 FROM requests r WHERE r.id=ref AND r.state='offered'))
    ORDER BY at DESC,rowid DESC LIMIT 40`,user,user,user,user).all<Omit<RideNotice,'read'>&{seen:number}>()
