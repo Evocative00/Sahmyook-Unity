@@ -2,6 +2,7 @@ import {env} from 'cloudflare:workers'
 import {eligibleAccounts,eligibleStudent} from './eligibility-server'
 import type {TaxiState,TripSlot,MyTrip,TeamInfo,TaxiAlert,TaxiSettlement,TaxiRoom} from './data'
 import {meetingAction,meetingDetails} from './taxi-meeting-server'
+import {findStation,networkAnchor,networkMeeting} from './taxi-stations'
 
 const q=(statement:string,...args:unknown[])=>env.DB!.prepare(statement).bind(...args)
 const id=()=>crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase()
@@ -18,18 +19,29 @@ function koreanMinute(v:string){
 const admitting="state='open' AND COALESCE(opensAt,0)<=? AND MIN(departure,COALESCE(closesAt,departure))>MAX(?,unixepoch()*1000)"
 // Operator ids have 12 characters. Student-selected departures retain the
 // operator id as their prefix, so they cannot become schedules themselves.
-const customTrip="(length(t.id)=25 AND substr(t.id,13,1)='_')"
+const studentTrip=(alias:'t'|'r')=>`(length(${alias}.id)=25 AND substr(${alias}.id,13,1)='_')`
+const customTrip=studentTrip('t')
+// Ordinary child suffixes are uppercase hexadecimal. S marks a catalog station.
+const networkTrip="(length(t.id)=25 AND substr(t.id,13,2)='_S')"
 const leadTime=10*60_000
 const sourceOpen=`length(p.id)=12 AND p.state='open' AND p.selfService=1 AND trim(p.meeting)<>''
  AND p.opensAt IS NOT NULL AND p.closesAt=p.departure-${leadTime}
  AND date(p.opensAt/1000,'unixepoch','+9 hours')=date(p.departure/1000,'unixepoch','+9 hours')
  AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND trim(contact)<>'' AND date<>'')`
-// The child opens at exactly the same time but closes earlier. Pausing or
-// ending the source stops new admissions without disrupting existing groups.
+// A separate operator schedule owns its station for the entire Korean day,
+// including when paused or ended. Check this on both creation and admission.
+const operatorDay=(source:'p'|'t')=>`r.direction=${source}.direction AND NOT ${studentTrip('r')}
+ AND date(r.departure/1000,'unixepoch','+9 hours')=date(${source}.departure/1000,'unixepoch','+9 hours')`
+const networkAllowed=(destination:'t.destination'|'c.destination')=>`
+ p.destination='${networkAnchor.replaceAll("'","''")}' AND ${destination}<>p.destination
+ AND NOT EXISTS(SELECT 1 FROM trips r WHERE ${operatorDay('p')} AND r.destination=${destination})`
+// Pausing or ending the source stops new admissions without disrupting existing groups.
 const parentAllows=`(NOT ${customTrip} OR EXISTS(SELECT 1 FROM trips p
  WHERE p.id=substr(t.id,1,12) AND ${sourceOpen}
- AND t.direction=p.direction AND t.destination=p.destination AND t.meeting=p.meeting
- AND t.opensAt=p.opensAt AND t.departure<p.departure AND t.closesAt=t.departure-${leadTime}))`
+ AND t.direction=p.direction AND t.opensAt=p.opensAt AND t.closesAt=t.departure-${leadTime}
+ AND ((NOT ${networkTrip} AND t.destination=p.destination AND t.meeting=p.meeting AND t.departure<p.departure)
+   OR (${networkTrip} AND ${networkAllowed('t.destination')} AND t.selfService=1 AND t.departure<=p.departure
+    AND (t.direction='inbound' OR t.meeting=p.meeting)))))`
 const verifiedStudent=async(user:string)=>!!await q('SELECT 1 WHERE '+eligibleStudent('?'),user).first()
 export async function taxiState(user:string|null,operator:boolean):Promise<TaxiState>{
  const now=Date.now()
@@ -47,13 +59,22 @@ export async function taxiState(user:string|null,operator:boolean):Promise<TaxiS
         SELECT team,occupied FROM seats WHERE trip=t.id AND departed=0 AND occupied<4 ORDER BY team
       )
     ) END roomList,
+    CASE WHEN ?=1 AND t.destination=? AND t.closesAt>?
+     AND EXISTS(SELECT 1 FROM trips p WHERE p.id=t.id AND ${sourceOpen}) THEN (
+      SELECT json_group_array(DISTINCT r.destination) FROM trips r WHERE ${operatorDay('t')}
+    ) END stationList,
     COALESCE((SELECT occupied FROM seats WHERE trip=t.id AND departed=0 AND occupied<4 ORDER BY team LIMIT 1),0) occupancy,
     (SELECT COUNT(*) FROM seats WHERE trip=t.id AND departed=0 AND occupied=4) fullTeams,
     (SELECT COUNT(*) FROM seats WHERE trip=t.id AND departed=1) confirmedTeams
   FROM trips t WHERE t.state!='ended' AND (?=1 OR (t.departure>? AND t.state='open'
     AND ${parentAllows} AND (NOT ${customTrip} OR EXISTS(SELECT 1 FROM seats WHERE trip=t.id))))
-  ORDER BY t.departure,t.destination`,+verified,now,now,+operator,now).all<TripSlot&{roomList:string|null}>()).results
-  .map(({roomList,...t})=>({...t,selfService:!!t.selfService,...(roomList?{rooms:JSON.parse(roomList) as TaxiRoom[]}:{})}))
+  ORDER BY t.departure,t.destination`,+verified,now,now,+verified,networkAnchor,now,+operator,now)
+  .all<TripSlot&{roomList:string|null;stationList:string|null}>()).results
+  .map(({roomList,stationList,...t})=>{
+   // Only public catalog names are safe to return for unavailable routes.
+   if(stationList)t.reservedStations=(JSON.parse(stationList) as string[]).filter(name=>findStation(name)?.name===name)
+   return {...t,selfService:!!t.selfService,...(roomList?{rooms:JSON.parse(roomList) as TaxiRoom[]}:{})}
+  })
  let currents:MyTrip[]=[],settlements:TaxiSettlement[]=[]
  if(user){
   // Ending a trip clears live assignments. Count only the passengers recorded at departure.
@@ -115,7 +136,19 @@ const addCustom=`INSERT INTO trips(id,destination,meeting,departure,direction,st
 // Exact departure uses the original slot. Concurrent requests for an earlier
 // minute share one child slot but each creates its own room via lastTeam.
 const selectedTime=`t.departure=? AND EXISTS(SELECT 1 FROM trips p WHERE p.id=? AND ${sourceOpen}
- AND (t.id=p.id OR (${customTrip} AND substr(t.id,1,12)=p.id)))`
+ AND t.destination=p.destination AND (t.id=p.id OR (${customTrip} AND substr(t.id,1,12)=p.id)))`
+
+// A catalog trip can leave at the anchor's last minute too. Only the station
+// name comes from the picker. The server supplies its region and meeting point.
+const addStation=`INSERT INTO trips(id,destination,meeting,departure,direction,state,sign,region,opensAt,closesAt,selfService)
+ SELECT ?,c.destination,CASE WHEN p.direction='inbound' THEN ? ELSE p.meeting END,
+  c.at,p.direction,'open',?,?,p.opensAt,c.at-${leadTime},1
+ FROM trips p CROSS JOIN (SELECT ? AS at,? AS destination) c
+ WHERE p.id=? AND ${sourceOpen} AND ${networkAllowed('c.destination')}
+ AND p.opensAt<=? AND c.at-${leadTime}>MAX(?,unixepoch()*1000) AND c.at<=p.departure
+ AND NOT EXISTS(SELECT 1 FROM trips x
+  WHERE x.direction=p.direction AND x.destination=c.destination AND x.departure=c.at)`
+const selectedStation=`t.departure=? AND t.destination=? AND ${networkTrip} AND substr(t.id,1,12)=?`
 
 // A representative who leaves or moves before departure gives up the role in the same transaction.
 const releaseIfLeft=(user:string,trip:string)=>q("DELETE FROM taxi_settlements WHERE confirmed=0 AND leader=? AND trip=? "+
@@ -214,10 +247,16 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
  if(action==='taxiJoin'){
   if(b.consent!==true)return result('동행 안내를 확인해 주세요.',400)
   const requested=b.departure
-  if(requested!==undefined&&(b.mode!=='create'||typeof requested!=='number'||!Number.isSafeInteger(requested)||requested%60_000!==0))
+  const station=typeof b.station==='string'?findStation(b.station):undefined
+  // A previous Worker must reject a catalog POST rather than book its parent station.
+  const catalog=b.mode==='createStation'
+  if((catalog||b.station!==undefined)&&(!catalog||!station||station.name!==b.station||requested===undefined))
+   return result('새 방을 만들 때 역 목록에서 역과 출발 시각을 선택해 주세요.',400)
+  const creating=b.mode==='create'||catalog
+  if(requested!==undefined&&(!creating||typeof requested!=='number'||!Number.isSafeInteger(requested)||requested%60_000!==0))
    return result('새 방을 만들 때만 출발 시각을 분 단위로 선택할 수 있어요.',400)
   let target:number|null
-  if(b.mode==='create'&&b.team===undefined)target=null
+  if(creating&&b.team===undefined)target=null
   else if(b.mode==='join'&&typeof b.team==='number'&&Number.isSafeInteger(b.team)&&b.team>0)target=b.team
   else return result('새로고침 후 참여할 방을 선택하거나 새 방을 만들어 주세요.')
   const at=Date.now()
@@ -225,10 +264,12 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   if(requested!==undefined){
    if(b.sharing!==true)return result('동행 정보 공유에 동의하려면 새로고침 후 다시 신청해 주세요.')
    if(requested<=at+leadTime)return result('현재 시각보다 10분 넘게 남은 출발 시각을 선택해 주세요.')
-   const child=trip+'_'+id()
+   const child=trip+'_'+(station?'S'+id().slice(1):id())
+   const sign=id().slice(0,5)
    const [,joined]=await env.DB!.batch([
-    q(addCustom,child,id().slice(0,5),requested,trip,at,at),
-    join(selectedTime,requested,trip),
+    station?q(addStation,child,networkMeeting(station.name),sign,station.region,requested,station.name,trip,at,at)
+     :q(addCustom,child,sign,requested,trip,at,at),
+    station?join(selectedStation,requested,station.name,trip):join(selectedTime,requested,trip),
     // A conditional membership insert may be a no-op. Remove only our
     // never-used slot, not an empty slot that must keep its lastTeam.
     q("DELETE FROM trips WHERE id=? AND lastTeam=0 AND NOT EXISTS(SELECT 1 FROM members WHERE trip=trips.id)",child)

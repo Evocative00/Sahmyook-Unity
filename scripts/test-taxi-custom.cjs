@@ -205,6 +205,135 @@ async function test() {
   assert.equal(await db.prepare('SELECT COUNT(*) n FROM members WHERE trip IS NOT NULL').first('n'), 0)
   assert.equal(external, 0)
   console.log('학생 출발 시각 선택 통과 · 한국 날짜·모집 경계, 동시 개설, 방향별 중복 차단, 개인정보, 원본 중지·종료')
+
+  // A catalog station may share a parent and minute with other stations.
+  // Keep all legacy rows in D1 so they cannot accidentally act as sources.
+  const anchor = { ...source, destination: '태릉입구역', meeting: '운영자 지정 태릉 집결지',
+    region: '노원·도봉·강북', opensAt: wall('09:00'), closesAt: wall('13:10'), departure: wall('13:20') }
+  const outbound = { ...anchor, direction: 'outbound', meeting: '공동 학교 집결지',
+    closesAt: wall('21:50'), departure: wall('22:00') }
+  const override = { ...anchor, destination: '수원역', region: '수원·화성·오산', meeting: '운영자 지정 수원 집결지' }
+  await api('owner', 'taxiBatch', { trips: [anchor, outbound, override], checked: true })
+  const published = (await taxi('owner')).slots
+  const toSchool = published.find(t => t.direction === 'inbound' && t.destination === anchor.destination)
+  const fromSchool = published.find(t => t.direction === 'outbound')
+  const managed = published.find(t => t.destination === override.destination)
+  const baseline = await count()
+  for (const t of [toSchool, fromSchool]) {
+    assert.equal(t.id.length, 12)
+    await state(t.id, 'paused', 'open')
+  }
+  const minute = at('11:30')
+  const station = (name, parent = toSchool, departure = minute) => ({ ...create(parent.id, departure), mode: 'createStation', station: name })
+  const seoul = station('서울역')
+  const gangnam = station('강남역')
+  now = at('09:00') - 1
+  await enter('a', seoul, 409)
+  now++
+  await enter('guest', seoul, 401)
+  await enter('unverified', seoul, 403)
+  await enter('a', { ...seoul, sharing: false }, 409)
+  for (const data of [
+    { ...seoul, consent: false },
+    { ...seoul, mode: undefined }, { ...seoul, departure: undefined },
+    { ...seoul, mode: 'create' }, { ...seoul, station: undefined },
+    ...['아무데나역', ' 서울역', '서울역 010-1234-5678', '서울역 test@example.com', '서울역 1번 출구', '', null, 42].map(name => station(name)),
+  ]) await enter('a', data, 400)
+  await enter('a', station('서울역', toSchool, at('09:10')), 409)
+  await enter('a', station('서울역', toSchool, toSchool.departure + 60000), 409)
+  // An operator's station cannot be reopened through another station's schedule.
+  for (const actor of ['guest', 'unverified']) assert.equal((await slot(actor, toSchool.id)).reservedStations, undefined)
+  const reserved = (await slot('a', toSchool.id)).reservedStations
+  assert(reserved.includes('수원역') && !reserved.includes(source.destination))
+  assert(!(await slot('a', fromSchool.id)).reservedStations.includes('수원역'))
+  await enter('a', station('태릉입구역'), 409)
+  await enter('a', station('수원역'), 409)
+  await state(managed.id, 'paused', 'open')
+  await enter('a', station('서울역', managed), 409)
+  await state(managed.id, 'open', 'ended')
+  assert((await slot('a', toSchool.id)).reservedStations.includes('수원역'))
+  await enter('a', station('수원역'), 409)
+  assert.equal(await count(), baseline)
+  assert.equal(await ticket('a'), undefined)
+
+  await Promise.all([enter('a', { ...seoul, meeting: '학생 지정', region: '학생 입력', destination: '임의 주소' }), enter('b', gangnam)])
+  await enter('c', create(toSchool.id, minute))
+  const [one, two, legacy] = await Promise.all(['a', 'b', 'c'].map(actor => ticket(actor)))
+  assert.deepEqual([one.destination, two.destination, legacy.destination], ['서울역', '강남역', '태릉입구역'])
+  assert.equal(new Set([one.id, two.id, legacy.id]).size, 3)
+  assert.equal(await count(), baseline + 3)
+  for (const t of [one, two, legacy]) {
+    assert.match(t.id, new RegExp('^' + toSchool.id + '_[a-zA-Z0-9]{12}$'))
+    assert.equal(t.departure, minute)
+    assert.equal(t.closesAt, at('11:20'))
+    assert.equal(t.direction, 'inbound')
+    assert.equal(t.state, 'open')
+    assert.equal(t.size, 1)
+  }
+  assert.equal(legacy.meeting, anchor.meeting)
+  assert.notEqual(one.meeting, '학생 지정')
+  assert.notEqual(one.region, '학생 입력')
+  for (const t of [one, two]) {
+    assert(t.id.startsWith(toSchool.id + '_S'))
+    assert(t.meeting && t.meeting !== anchor.meeting)
+    assert(t.region && t.region !== anchor.region)
+    for (const actor of ['guest', 'unverified', 'd']) {
+      const view = await slot(actor, t.id)
+      assert(view && !view.meeting && !view.sign && !view.roster)
+      assert(!JSON.stringify(view).includes(t.meeting))
+      if (actor === 'd') assert.deepEqual(view.rooms, [{ team: t.team, size: 1 }])
+      else assert.equal(view.rooms, undefined)
+    }
+  }
+  await enter('d', { ...join(one), station: '서울역' }, 400)
+  await enter('d', station('강남역', one, at('11:15')), 409)
+  await enter('d', join(one))
+  const joined = await ticket('d')
+  assert.equal(joined.id, one.id)
+  assert.equal(joined.team, one.team)
+  assert.equal(joined.meeting, one.meeting)
+  await api('d', 'taxiLeave', { trip: joined.id, stamp: joined.stamp })
+  await enter('d', create(one.id))
+  const separate = await ticket('d')
+  assert.equal(separate.id, one.id)
+  assert.notEqual(separate.team, one.team)
+  await api('d', 'taxiLeave', { trip: separate.id, stamp: separate.stamp })
+
+  // At the exact scheduled departure a different station must still use a
+  // child, while a request without a station retains the original trip.
+  const last = station('서울역', fromSchool, fromSchool.departure)
+  await enter('a', last)
+  await enter('b', create(fromSchool.id, fromSchool.departure))
+  await enter('c', last)
+  const away = await ticket('a', 'outbound'), again = await ticket('c', 'outbound')
+  assert.match(away.id, new RegExp('^' + fromSchool.id + '_[a-zA-Z0-9]{12}$'))
+  assert.equal(away.destination, '서울역')
+  assert.equal(away.meeting, outbound.meeting)
+  assert.equal(away.departure, fromSchool.departure)
+  assert.equal(away.closesAt, fromSchool.closesAt)
+  assert.equal(again.id, away.id)
+  assert.notEqual(again.team, away.team)
+  assert.equal((await ticket('b', 'outbound')).id, fromSchool.id)
+  assert.equal(await count(), baseline + 4)
+
+  await state(toSchool.id, 'open', 'paused')
+  assert.equal(await slot('d', one.id), undefined)
+  assert.equal((await ticket('b')).state, 'paused')
+  await enter('d', join(one), 409)
+  await enter('d', seoul, 409)
+  await enter('d', join(away))
+  assert.equal((await ticket('d', 'outbound')).meeting, outbound.meeting)
+  await state(toSchool.id, 'paused', 'open')
+  assert.equal((await ticket('a')).state, 'open')
+  now = at('11:20')
+  await enter('d', join(one), 409)
+  await enter('d', seoul, 409)
+  await state(toSchool.id, 'open', 'ended')
+  assert.equal(await slot('d', two.id), undefined)
+  assert.equal((await ticket('a')).state, 'paused')
+  assert.equal((await ticket('a', 'outbound')).state, 'open')
+  assert.equal(external, 0)
+  console.log('추가 역 양방향 모집 통과 · 같은 시각 역별 분리, 정시 출발, 집결지, 동의·권한, 운영자 마감')
 }
 
 test().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => mf.dispose())

@@ -10,7 +10,7 @@ export type TaxiSettlement={id:string;leader:boolean;direction:TaxiDirection;des
 export type TaxiAlert={id:string;trip:string;destination:string;direction:TaxiDirection;departure:number;team:number;reason:'unsafe'|'missing'|'other';at:number}
 export type TaxiRoom={team:number;size:number}
 // destination is the station on either leg. Campus is the other endpoint.
-export type TripSlot={direction:TaxiDirection;selfService:boolean;region?:string;opensAt?:number|null;closesAt?:number|null;occupancy?:number;fullTeams?:number;confirmedTeams?:number;rooms?:TaxiRoom[];id:string;destination:string;departure:number;state:'open'|'paused';meeting?:string;sign?:string}
+export type TripSlot={reservedStations?:string[];direction:TaxiDirection;selfService:boolean;region?:string;opensAt?:number|null;closesAt?:number|null;occupancy?:number;fullTeams?:number;confirmedTeams?:number;rooms?:TaxiRoom[];id:string;destination:string;departure:number;state:'open'|'paused';meeting?:string;sign?:string}
 export type TeamInfo={trip:string;team:number;size:number;present:number;leader?:boolean;hasLeader?:boolean;confirmed?:boolean;settlementId?:string|null}
 export type MyTrip=TripSlot&Omit<TeamInfo,'trip'>&{stamp:string;arrived:number;meeting:string;sign:string;waitingTeam?:number|null;roster?:TaxiPeer[];round?:string;pin?:string;pinUntil?:number;removable?:number;removalKey?:string}
 export type TaxiState={slots:TripSlot[];verified:boolean;current:MyTrip|null;groups:TeamInfo[];settlement?:TaxiSettlement|null;currents?:MyTrip[];settlements?:TaxiSettlement[];alerts?:TaxiAlert[]}
