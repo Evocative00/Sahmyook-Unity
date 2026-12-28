@@ -75,7 +75,7 @@ function Mission({item,run}:{item:KtxReview;run:Run}){
     <span>사진 재사용 가능성을 추가로 검토했습니다.</span></label>
   </div>}
   <label className="agree proof-ack"><input type="checkbox" disabled={!ready} checked={confirmed} onChange={e=>check(e.target.checked)}/>
-   <span>지정된 손동작과 70주년기념관 배경을 확인했습니다. 실외는 건물명이 보이는 외벽이나 입구 표지, 실내는 총회 현수막·무대·총회 안내판 중 하나가 보입니다. 얼굴·명찰·투표 내용은 노출되지 않았습니다.</span></label>
+   <span>지정된 손동작과 배경을 확인했습니다. 실외 사진은 70주년기념관 건물이, 실내 사진은 총회 현수막·무대·총회 안내판 중 하나가 잘 보입니다. 얼굴·명찰·투표 내용은 노출되지 않았습니다.</span></label>
   <Field label="반려 사유 (반려 시 필수)">
    <input type="text" maxLength={100} value={note} disabled={!canExplain} onChange={e=>write(e.target.value)}
     placeholder="학생에게 보입니다. 개인정보는 적지 마세요."/>

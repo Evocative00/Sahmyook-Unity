@@ -113,8 +113,8 @@ export function KtxEntry({data:d,onOpen,inline=false}:{data:Dashboard;onOpen:()=
 
 function VenueGuide(){
  return <div className="ktx-venue">
-  <div><b>실외</b><span>70주년기념관 이름이 보이는 외벽이나 입구 표지</span></div>
-  <div><b>실내</b><span>총회 현수막, 무대, 총회 안내판 중 하나</span></div>
+  <div><b>실외</b><span>70주년기념관 건물이 잘 보이게 찍어 주세요.</span></div>
+  <div><b>실내</b><span>총회 현수막, 무대, 총회 안내판 중 하나를 담아 주세요.</span></div>
  </div>
 }
 
@@ -320,7 +320,7 @@ function MissionCamera({mission,seconds,configRev,valid,run}:{mission:KtxMission
    </div>
    <div className="ktx-lens-pose">
     <strong>{ktxGestures[mission.gesture]}</strong>
-    <p>70주년기념관 이름이나 총회 현수막·무대·안내판이 함께 보이게 찍어 주세요.</p>
+    <p>밖에서는 70주년기념관 건물이, 안에서는 총회 현수막·무대·안내판 중 하나가 잘 보이게 찍어 주세요.</p>
    </div>
    <div className="ktx-lens-video">
     <video ref={video} muted playsInline autoPlay disablePictureInPicture aria-label="현장 카메라 화면"/>
