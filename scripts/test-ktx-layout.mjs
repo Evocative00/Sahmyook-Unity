@@ -36,9 +36,10 @@ try{
   return file.startsWith(client+sep)?route.fulfill({path:file}).catch(()=>route.abort()):route.abort()
  })
  const card=page.locator('.ktx-apply-screen')
- for(const state of ['start','early','ended','issued','pending','rejected','exhausted','approved']){
+ for(const state of ['start','early','afterMidnight','ended','issued','pending','rejected','exhausted','approved']){
   dashboard.serverNow=state==='early'?Date.parse('2026-12-28T12:30:00+09:00'):
-   state==='ended'?Date.parse('2026-12-28T23:05:00+09:00'):serverNow
+   state==='afterMidnight'?Date.parse('2026-12-29T00:30:00+09:00'):
+   state==='ended'?Date.parse('2026-12-29T01:06:00+09:00'):serverNow
   delete dashboard.ktxMission
   if(['issued','pending','rejected','exhausted'].includes(state))dashboard.ktxMission={
    id:'example',rev:1,gesture:2,issued:serverNow-10000,expires:serverNow+290000,
@@ -53,6 +54,10 @@ try{
   assert.equal(await card.getByRole('heading',{name:'총회 현장 인증',exact:true}).count(),1,state)
   if(state==='ended'||state==='exhausted')assert.equal(await card.locator('.ktx-standalone>h2').innerText(),state==='ended'?'인증 마감':'발급 종료')
   if(state==='early')assert.match(await card.innerText(),/인증 시작 전/)
+  if(state==='afterMidnight'){
+   assert.match(await card.innerText(),/01:06/)
+   assert.equal(await card.getByRole('button',{name:'미션 받기',exact:true}).count(),1)
+  }
   await page.evaluate(()=>document.fonts.ready)
   for(const [width,height] of [[1864,885],[1366,768],[768,1024],[741,800],[740,800],[390,844],[320,568]]){
    await page.setViewportSize({width,height})

@@ -10,12 +10,13 @@ export function requiresCheckin(eventDate:string,receipts:readonly {kind:string}
 export const ktxGestures=['엄지 올리기 (따봉)','브이(V) 만들기','손가락 세 개 펴기','주먹 쥐기','손바닥 펼치기'] as const
 export const ktxMaxAttempts=3
 export const ktxDuration=5*60_000
-// Admit photos an hour before the assembly. The end is exclusive.
+// This event's photo window continues after midnight in Seoul. The end is exclusive.
 const opensAt='13:00'
-export const checkinClosesAt='23:00'
+const closingDate='2026-12-29',closesAt='01:06'
+export const checkinClosesAt=closingDate.slice(5,7)+'월 '+closingDate.slice(8)+'일 '+closesAt
 export const ktxWindow={
  start:Date.parse(ktxEvent+'T'+opensAt+':00+09:00'),
- end:Date.parse(ktxEvent+'T'+checkinClosesAt+':00+09:00')
+ end:Date.parse(closingDate+'T'+closesAt+':00+09:00')
 }
 export const checkinRange=opensAt+'~'+checkinClosesAt
 export const ktxHours='12월 28일 '+checkinRange+' (한국 시간)'
@@ -28,7 +29,7 @@ export type KtxMission={
 }
 export type KtxReview={id:string;rev:number;gesture:number;submitted:number;similar:number}
 
-export const photoInviteTitle='오늘 '+checkinClosesAt+' 전에 현장 인증 사진을 제출해 주세요'
+export const photoInviteTitle=checkinClosesAt+' 전에 현장 인증 사진을 제출해 주세요'
 export function photoInviteDeadline(m:KtxMission|undefined){
  if(!m||m.state!=='issued'||m.submitted!=null)return 0
  return m.attempts>=ktxMaxAttempts?Math.min(m.expires,ktxWindow.end):ktxWindow.end

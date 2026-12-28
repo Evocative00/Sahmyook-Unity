@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronRight} from 'lucide-react'
 import {ktxEvent} from './ktx'
-import {checkinRange,ktxWindow} from './ktx-checkin'
-import {assemblyHours,assemblyPhase,assemblyStart} from './assembly-time'
+import {checkinRange} from './ktx-checkin'
+import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
 const untilKey='samyook.assembly.'+ktxEvent+'.until'
@@ -23,7 +23,7 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
    const now=Date.now()+offset
    const next=assemblyPhase(now)
    setPhase(next)
-   if(next)timer=window.setTimeout(tick,(next==='upcoming'?assemblyStart:ktxWindow.end)-now)
+   if(next)timer=window.setTimeout(tick,(next==='upcoming'?assemblyStart:assemblyEnd)-now)
    else ref.current?.close()
   }
   tick()

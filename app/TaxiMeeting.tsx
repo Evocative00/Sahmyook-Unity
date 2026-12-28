@@ -10,6 +10,7 @@ import {directionTag} from './taxi-text'
 import {taxiStatus} from './taxi-status'
 import {phase,routeName,when} from './taxi-time'
 import {ktxWindow} from './ktx-checkin'
+import {assemblyEnd} from './assembly-time'
 
 type Props={trip:MyTrip;data:Dashboard;run:Run;now:number}
 const signals:Record<TaxiSignal,string>={ready:'꼭 갈게요',walking:'가는 중이에요',here:'도착했어요',late:'조금 늦어요',looking:'못 찾겠어요',calling:'호출 맡을게요',cancel:'참여가 어려워요'}
@@ -17,7 +18,7 @@ const reasons={unsafe:'안전 문제',missing:'일행 미도착',other:'그 밖�
 const refFor=(t:MyTrip)=>({trip:t.id,stamp:t.stamp})
 
 export function LastTrain({departure}:{departure?:number}){
- const early=departure!==undefined&&departure>=ktxWindow.start&&departure<ktxWindow.end
+ const early=departure!==undefined&&departure>=ktxWindow.start&&departure<assemblyEnd
  return <aside className="trip-last-train">
   <strong><TrainFront size={18} aria-hidden="true"/>귀가 전 막차를 확인해 주세요</strong>
   <p>{early?'선택한 시각은 총회가 끝나기 전이에요.':'총회가 끝난 뒤 출발하면 일부 노선은 막차를 놓칠 수 있어요.'} 택시 대기 시간과 역까지 가는 시간을 감안해 목적지까지의 마지막 환승 시각을 확인하세요.</p>
