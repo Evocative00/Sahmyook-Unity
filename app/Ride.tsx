@@ -105,7 +105,7 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
    <p>삼육대 학생의 왕복 교통비를 함께 나눠요. 회원가입 없이 누구나 후원할 수 있어요.</p></div>
   <div className="act-tiles">{[first,second].map(([href,label,hint],i)=>
    <a key={label} href={href} className={'act-tile '+(i?'':'is-main')}><b>{label}</b><span>{hint}</span></a>)}</div>
-  <RouteLine stage={stage}/>
+  <RouteLine key={stage} stage={stage}/>
   <MemberCount total={data.verifiedMembers}/>
  </section>
  <section className="box menu-list" aria-label="바로가기">
@@ -117,7 +117,8 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
  <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
  <p className="event-notice">{c.notice||(c.accepting?'학교 메일과 수윙스로 재학 인증을 마치고 교통비를 신청하세요.':c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</p>
  <dl className="event-facts">{[['총회 날짜',formatDate(c.date)],['장소',c.place||'추후 공지'],['1인 지원 한도',c.cap?won(c.cap):'추후 공지']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
- {stage==='event'&&c.date===ktxEvent&&!c.urgent&&<AssemblyNotice offset={offset} photos={c.ktxMode===ktxPhotoMode}/>}
+ {(stage==='event'||stage==='return')&&c.date===ktxEvent&&!c.urgent&&
+  <AssemblyNotice key={stage} stage={stage} offset={offset} photos={c.ktxMode===ktxPhotoMode}/>}
  </section>
  <section className="box stats"><div className="row"><h2>교통비 지원 현황</h2><a href="#funding" className="link">금액대별 현황 보기 <ChevronRight size={16}/></a></div>
  {data.fundingImpact?<FundingProgress impact={data.fundingImpact}/>:data.fundingTotals?<FundingTotals totals={data.fundingTotals}/>:<>

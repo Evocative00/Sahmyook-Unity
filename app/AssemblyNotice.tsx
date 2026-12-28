@@ -4,12 +4,14 @@ import {checkinClosesAt,checkinRange,ktxWindow} from './ktx-checkin'
 import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart,noticeHidden,noticeHideMs,noticeKey} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
-export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
+export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boolean;stage:'event'|'return'}){
  const ref=useRef<HTMLDialogElement>(null)
  const [time,setTime]=useState(()=>Date.now()+offset)
- const phase=assemblyPhase(time)
+ const phase=assemblyPhase(time,stage)
  const extended=phase==='extended'
- const showPhotos=photos&&time<ktxWindow.end
+ const finished=phase==='finished'
+ const edition=finished?'finished':extended?'slogan':'schedule'
+ const showPhotos=!finished&&photos&&time<ktxWindow.end
 
  // Use the same server clock correction as the photo mission. Timers can be
  // suspended in a background tab, so recheck when the page becomes visible.
@@ -36,7 +38,7 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
  // The photo cutoff and ordinary dashboard refreshes are not new notices.
  useEffect(()=>{
   function hidden(now:number){
-   try{return noticeHidden(now,extended,localStorage)}catch{return false}
+   try{return noticeHidden(now,edition,localStorage)}catch{return false}
   }
   const modal=ref.current
   if(!modal||hidden(Date.now()+offset))return
@@ -50,7 +52,7 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
   const motion=rider?.getAnimations?.()??[]
   Promise.allSettled(motion.map(a=>a.finished)).then(()=>{
    const now=Date.now()+offset
-   if(interrupted||!modal.isConnected||document.hidden||!assemblyPhase(now)||hidden(now))return
+   if(interrupted||!modal.isConnected||document.hidden||!assemblyPhase(now,stage)||hidden(now))return
    if(document.querySelector('dialog[open]'))return
    if(document.activeElement!==document.body&&document.activeElement!==entryLink)return
    modal.showModal()
@@ -60,24 +62,24 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
    window.removeEventListener('pointerdown',stop)
    window.removeEventListener('keydown',stop)
   }
- },[extended])
+ },[edition,stage])
 
  if(!phase)return null
  function close(){ref.current?.close()}
  function hide(){
-  try{localStorage.setItem(noticeKey(extended),String(Date.now()+offset+noticeHideMs))}catch{}
+  try{localStorage.setItem(noticeKey(edition),String(Date.now()+offset+noticeHideMs))}catch{}
   close()
  }
  return <>
   <div className="assembly-schedule">
-   <span>학생총회 <b>{extended?'진행 중':assemblyHours}</b></span>
+   <span>학생총회 <b>{finished?'종료':extended?'진행 중':assemblyHours}</b></span>
    {showPhotos&&<span>현장 사진 인증 <b>{extended?checkinClosesAt+'까지':checkinRange}</b></span>}
   </div>
   <button className="link assembly-reopen" type="button" aria-haspopup="dialog"
-   onClick={()=>{if(assemblyPhase(Date.now()+offset))ref.current?.showModal()}}>
+   onClick={()=>{if(assemblyPhase(Date.now()+offset,stage))ref.current?.showModal()}}>
    총회 안내 다시 보기<ChevronRight size={16} aria-hidden="true"/>
   </button>
-  <dialog ref={ref} className={extended?'assembly-notice assembly-live':'assembly-notice'} aria-labelledby="assembly-title" aria-describedby="assembly-where">
+  <dialog ref={ref} className={finished?'assembly-notice assembly-finished':extended?'assembly-notice assembly-live':'assembly-notice'} aria-labelledby="assembly-title" aria-describedby="assembly-where">
    <AssemblyCard phase={phase} photos={showPhotos} onHide={hide} onClose={close}/>
   </dialog>
  </>

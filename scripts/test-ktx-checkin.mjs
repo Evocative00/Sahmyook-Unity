@@ -31,25 +31,37 @@ test('일정 공지를 숨겨도 새 슬로건은 열리고 슬로건을 숨긴 
  const oldKey='samyook.assembly.2026-12-28.until'
  const values=new Map([[oldKey,String(assemblyEnd-1+86_400_000)]])
  const storage={getItem:key=>values.get(key)??null}
- assert.equal(noticeKey(false),oldKey)
- assert.notEqual(noticeKey(true),oldKey)
+ assert.equal(noticeKey('schedule'),oldKey)
+ assert.notEqual(noticeKey('slogan'),oldKey)
  assert.equal(noticeHideMs,86_400_000)
- assert(noticeHidden(assemblyEnd-1,false,storage))
- assert(!noticeHidden(assemblyEnd,true,storage))
+ assert(noticeHidden(assemblyEnd-1,'schedule',storage))
+ assert(!noticeHidden(assemblyEnd,'slogan',storage))
  const click=Date.parse('2026-12-29T01:30:00+09:00')
- assert(!noticeHidden(click,true,storage))
- values.set(noticeKey(true),String(click+noticeHideMs))
- assert(noticeHidden(ktxWindow.end,true,storage))
- assert(noticeHidden(click+noticeHideMs-1,true,storage))
- assert(!noticeHidden(click+noticeHideMs,true,storage))
+ assert(!noticeHidden(click,'slogan',storage))
+ values.set(noticeKey('slogan'),String(click+noticeHideMs))
+ assert(noticeHidden(ktxWindow.end,'slogan',storage))
+ assert(noticeHidden(click+noticeHideMs-1,'slogan',storage))
+ assert(!noticeHidden(click+noticeHideMs,'slogan',storage))
 })
 test('키를 분리하기 전 슬로건에서 이미 선택한 숨김은 원래 만료 시각까지 존중한다',()=>{
  for(const click of [assemblyEnd,Date.parse('2026-12-29T01:30:00+09:00')]){
-  const storage={getItem:key=>key===noticeKey(false)?String(click+noticeHideMs):null}
-  assert(noticeHidden(click,true,storage))
-  assert(noticeHidden(click+noticeHideMs-1,true,storage))
-  assert(!noticeHidden(click+noticeHideMs,true,storage))
+  const storage={getItem:key=>key===noticeKey('schedule')?String(click+noticeHideMs):null}
+  assert(noticeHidden(click,'slogan',storage))
+  assert(noticeHidden(click+noticeHideMs-1,'slogan',storage))
+  assert(!noticeHidden(click+noticeHideMs,'slogan',storage))
  }
+})
+test('귀가 동행은 총회 종료를 알리고 종료 안내의 숨김만 24시간 적용한다',()=>{
+ const end=ktxWindow.end
+ assert.equal(assemblyPhase(end-1,'return'),'finished')
+ assert.equal(assemblyPhase(end,'return'),'finished')
+ assert.equal(assemblyPhase(end,'event'),'extended')
+ const values=new Map(['schedule','slogan'].map(key=>[noticeKey(key),String(end+noticeHideMs)]))
+ const storage={getItem:key=>values.get(key)??null}
+ assert(!noticeHidden(end,'finished',storage))
+ values.set(noticeKey('finished'),String(end+noticeHideMs))
+ assert(noticeHidden(end+noticeHideMs-1,'finished',storage))
+ assert(!noticeHidden(end+noticeHideMs,'finished',storage))
 })
 test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 현장 인증을 면제한다',()=>{
  const event='2026-12-28',taxi={kind:'kakao'}

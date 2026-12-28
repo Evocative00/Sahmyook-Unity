@@ -15,14 +15,16 @@
 .route li:is(.is-past,[aria-current])::after{border-color:var(--primary)}
 .route li[aria-current]{color:var(--green);font-weight:700}
 .route li[aria-current]::after{background:var(--primary);box-shadow:0 0 0 4px #c9e2ff}
-/* The rider and the moving stop share a centre. Only the first leg fills. */
+/* Animate just the latest leg. Earlier legs remain blue. */
 @media(prefers-reduced-motion:no-preference){
  .route[data-event-ride]{--ride:1.4s cubic-bezier(.42,0,.32,1) .2s both var(--ride-state,running)}
  .route[data-event-ride=waiting]{--ride-state:paused}
  .route[data-event-ride] .route-rider,.route[data-event-ride]::after{
-  left:30%;translate:-50% 0;animation:ride-to-event var(--ride)
+  left:calc(var(--stop)*20% + 10%);translate:-50% 0;animation:ride-to-event var(--ride)
  }
  .route[data-event-ride] .route-rider{animation:ride-to-event var(--ride),ride-lift var(--ride)}
+ /* At the last stop, leave room for the friend on the right. */
+ .route.is-arrived[data-event-ride] .route-rider{right:auto;left:calc(100% - max(0px,10% - var(--rider)/2) - var(--rider)*1.4)}
  .route[data-event-ride]::after{
   content:"";position:absolute;z-index:2;top:calc(var(--rider) + 6px);width:16px;height:16px;
   border-radius:50%;background:var(--primary);box-shadow:0 0 0 4px #c9e2ff
@@ -32,9 +34,9 @@
   animation:ride-fill var(--ride)
  }
  .route[data-event-ride] li[aria-current]::after{background:white;border-color:#d1d6db;box-shadow:none}
- .route[data-event-ride] li.is-past{animation:ride-depart var(--ride)}
+ .route[data-event-ride] li.is-previous{animation:ride-depart var(--ride)}
  .route[data-event-ride] li[aria-current]{animation:ride-arrive var(--ride)}
- @keyframes ride-to-event{from{left:10%}}
+ @keyframes ride-to-event{from{left:calc(var(--stop)*20% - 10%)}}
  @keyframes ride-lift{0%,100%{transform:none}40%{transform:translateY(-7%) rotate(3deg)}78%{transform:translateY(-2%) rotate(-1deg)}}
  @keyframes ride-fill{from{background-size:0% 100%}}
  @keyframes ride-depart{0%,15%{color:var(--green);font-weight:700}45%{color:var(--muted);font-weight:500}}
