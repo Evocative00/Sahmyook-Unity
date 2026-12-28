@@ -75,6 +75,11 @@ export async function pauseMatchMail(until:number){
    ON CONFLICT(bucket) DO UPDATE SET expires=MAX(expires,excluded.expires)`,until).run()
 }
 
+// The initial lookup and the quota reservation must agree, even after a burst wait.
+// An ordinary offer accepted while mail is queued must not get a stale consent request.
+export const matchMailOpen=`((p.state='offered' AND p.expiresAt>?2)
+ OR (p.state='authorized' AND (p.payoutUntil>?2 OR (p.transferExpiresAt>?2 AND
+  EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id AND m.kind='matched' AND m.payoutConsentAt IS NOT NULL)))))`
 export async function reserveMatchMail(part:string,email:string,cipher:string){
  const [backoff,hold,once,recipient,cooldown]=await Promise.all([pauseKey(),holdKey(email),
   addressId('match:part:'+part),addressId('match:daily:'+email),addressId('match:cooldown:'+email)])
@@ -83,7 +88,7 @@ export async function reserveMatchMail(part:string,email:string,cipher:string){
   const now=Date.now()
   const gate=`WITH gate AS MATERIALIZED (SELECT CASE
     WHEN NOT EXISTS (SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id
-     WHERE p.id=?1 AND p.state='offered' AND p.expiresAt>?2 AND r.state='ready' AND r.email=?3
+     WHERE p.id=?1 AND ${matchMailOpen} AND r.state='ready' AND r.email=?3
      AND NOT ${pausedSql('r.id')}) THEN -1
     WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket IN (?4,?5,?6,?7,'match:pause')) THEN -1
     WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?8)=1 THEN -1

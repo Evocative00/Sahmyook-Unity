@@ -49,11 +49,12 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
   }
   const form=new FormData(e.currentTarget)
   const consent=form.getAll('consent').length===2
-  if(!valid||!consent||invalidCheer)return
+  const directConsent=!practice&&form.has('directConsent')
+  if(!valid||!consent||invalidCheer||(!practice&&!directConsent))return
   submitting.current=true
   try{
-   await run('match',{configRev:d.config.rev,matchVersion:d.matchVersion,max,split,sender:form.get('sender'),cheer,consent},
-    '새 후원 한 건을 연결했어요. 학생의 동의를 기다려 주세요.','me')
+   await run('match',{configRev:d.config.rev,matchVersion:d.matchVersion,max,split,sender:form.get('sender'),cheer,consent,...(directConsent?{directConsent}:{})},
+    practice?'새 후원 한 건을 연결했어요. 학생의 동의를 기다려 주세요.':'새 후원 한 건을 연결했어요. 내역에서 다음 단계를 확인해 주세요.','me')
   }finally{submitting.current=false}
  }
 
@@ -114,11 +115,16 @@ export function DonateForm({data:d,run,practiceLimit}:{data:Dashboard,run:Run,pr
    <Agree>연습용 표시명을 가상 학생에게 보여 주는 데 동의합니다.</Agree></>
   :<><div className="donate-notice">
    <Info size={18} aria-hidden="true"/>
-   <p><b>자동 이체되지 않아요.</b> 학생이 {d.config.responseMinutes}분 안에 동의하지 않으면 연결이 풀려요. 동의하면 내역에서 계좌를 확인하고, <b>처음 확인한 때부터 {transferMinutes}분 이내</b>에 위 표시명으로 본인 몫만 한 번 송금한 뒤 ‘보냈어요’를 눌러 주세요. 시간이 지나면 다른 후원자에게 연결될 수 있어요.</p>
+   <p><b>학생이 계좌를 미리 등록했다면</b> 연결 후 바로 ‘계좌 확인하기’를 누를 수 있어요. ‘학생 동의 대기’라면 {d.config.responseMinutes}분 안에 학생이 동의해야 연결이 유지돼요.<br/>
+    비회원 요청이 몰리면 학생에게 다시 동의를 요청할 수 있어요. <b>자동 이체되지 않아요.</b> 계좌를 처음 확인한 뒤 {transferMinutes}분 안에 은행 앱에서 위 표시명으로 본인 몫만 한 번 송금하고 ‘보냈어요’를 눌러 주세요.</p>
   </div>
   <details><summary>개인정보 처리 안내</summary><p className="small">{privacy}</p></details>
   <Agree>{d.mail.verified?'개인정보 처리와 회원 계정에 후원 내역을 저장하는 데 동의합니다. 비회원 후원은 로그아웃 후 이용하세요.':'비회원 후원을 위한 개인정보 처리와 이 브라우저에 개인 조회키를 저장하는 데 동의합니다.'}</Agree>
   <Agree>입금 확인을 위해 처리 종료 시까지 연결된 학생 한 명에게 표시명{d.enrollment.state==='alumni'&&'과 동문 인증 여부'}{d.enrollment.state==='alumni'?'를':'을'} 제공하는 데 동의합니다. 거부하면 연결할 수 없습니다.</Agree>
+  <label className="agree">
+   <input type="checkbox" name="directConsent" required autoComplete="off"/>
+   <span>미리 등록된 계좌는 연결 즉시 확인할 수 있습니다. 은행·예금주·계좌번호는 이번 송금에만 사용하고 저장·공유하지 않겠습니다. 복사한 정보는 송금 즉시, 송금하지 못해도 처음 확인한 뒤 {transferMinutes}분 안에 삭제하겠습니다.</span>
+  </label>
   </>}
   <button type="submit" className="btn main">
    {valid&&<span>최대 {won(max)}</span>}후원 연결 요청

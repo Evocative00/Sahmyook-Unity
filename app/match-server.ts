@@ -29,8 +29,10 @@ export async function settleDeadlines(){
  return true
 }
 
-export function matchNotice(id:string){
- return sql(insert+"p.id,'matched',p.amount,p.created,r.student,p.donor FROM parts p JOIN requests r ON r.id=p.parent WHERE p.id=? AND changes()>0",id)
+export function matchNotice(id:string,payoutConsentAt:number|null=null){
+ return sql(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor,payoutConsentAt)
+  SELECT lower(hex(randomblob(16))),p.id,'matched',p.amount,p.created,r.student,p.donor,?
+  FROM parts p JOIN requests r ON r.id=p.parent WHERE p.id=? AND changes()>0`,payoutConsentAt,id)
 }
 const kinds:Record<string,RideNotice['kind']>={approve:'approved',reject:'rejected',accept:'accepted',send:'sent',receive:'received',report:'reported',release:'released',resolve:'resolved'}
 export function changeNotices(action:string,r:{state:string;id:string;amount:number;student:string;donor:string|null},at:number){
@@ -43,7 +45,7 @@ export async function inbox(user:string):Promise<RideNotice[]>{
    CASE WHEN student=? THEN 'student' ELSE 'donor' END role,
    CASE WHEN student=? THEN studentRead ELSE donorRead END seen
    FROM match_events
-   WHERE (student=? OR donor=?) AND (kind<>'reminder'
+   WHERE (student=? OR donor=?) AND payoutConsentAt IS NULL AND (kind<>'reminder'
      OR EXISTS(SELECT 1 FROM parts p WHERE p.id=ref AND p.state='offered')
      OR EXISTS(SELECT 1 FROM requests r WHERE r.id=ref AND r.state='offered'))
    ORDER BY at DESC,rowid DESC LIMIT 40`,user,user,user,user).all<Omit<RideNotice,'read'>&{seen:number}>()

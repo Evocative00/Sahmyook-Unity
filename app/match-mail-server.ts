@@ -2,7 +2,7 @@ import {env,waitUntil} from 'cloudflare:workers'
 import {lock,paymentReady,unlock} from './private-fields'
 import {addressId,withMailDigests} from './auth/mail-digest'
 import {schoolAddress} from './auth/mail-choice'
-import {noteMatchMail,pauseMatchMail,reserveMatchMail} from './auth/limits-server'
+import {matchMailOpen,noteMatchMail,pauseMatchMail,reserveMatchMail} from './auth/limits-server'
 import {recordMatchDelivery} from './auth/delivery-server'
 import {eligibleClaim} from './eligibility-server'
 import {publicSiteUrl} from './site.mjs'
@@ -35,16 +35,18 @@ export async function prepareMatchMail(student:string,id:string,session:string,i
  return prefix+await lock(requestPurpose(student,id),email)
 }
 
-function message(expiresAt:number){
- const deadline=new Date(expiresAt+9*3600000).toISOString()
- const until=deadline.slice(5,10).replace('-','월 ')+'일 '+deadline.slice(11,16)
+function message(expiresAt:number|null){
+ const deadline=expiresAt?new Date(expiresAt+9*3600000).toISOString():null
+ const until=deadline&&deadline.slice(5,10).replace('-','월 ')+'일 '+deadline.slice(11,16)
  return {
   subject:'[삼육동행] 교통비 후원자가 연결됐어요',
   text:[
    '신청하신 교통비에 후원자가 연결됐어요.',
-   '한국 시간 '+until+'까지 마이페이지에서 연결 내역을 확인하고 계좌 제공 여부를 선택해 주세요.',
+   until?'한국 시간 '+until+'까지 마이페이지에서 연결 내역을 확인하고 계좌 제공 여부를 선택해 주세요.':
+    '이번 연결은 추가 동의가 필요 없어요. 마이페이지에서 진행 상황을 확인해 주세요.',
    publicSiteUrl+'#me','',
-   '기한이 지나면 이번 연결이 해제됩니다. 이미 응답하셨다면 추가 조치는 필요 없어요.',
+   until?'기한이 지나면 이번 연결이 해제됩니다. 이미 응답하셨다면 추가 조치는 필요 없어요.':
+    '은행 앱에서 실제 입금을 확인한 뒤에만 수령을 확정해 주세요.',
    '메일로 계좌번호나 비밀번호를 보내지 마세요. 입력은 삼육동행 사이트에서만 해 주세요.',
    '학교 메일 알림은 마이페이지에서 신청별로 끌 수 있어요.'
   ].join('\n')
@@ -64,11 +66,11 @@ async function providerLimit(res:Response,now:number){
  }
 }
 
-type Target={parent:string;student:string;email:string;address:string;expiresAt:number}
+type Target={parent:string;student:string;email:string;address:string;expiresAt:number|null}
 async function deliver(id:string){
- const entry=await q(`SELECT r.id AS parent,r.student,r.email,m.address,p.expiresAt
+ const entry=await q(`SELECT r.id AS parent,r.student,r.email,m.address,CASE WHEN p.state='offered' THEN p.expiresAt END AS expiresAt
   FROM parts p JOIN requests r ON r.id=p.parent JOIN student_mail m ON m.student=r.student
-  WHERE p.id=? AND p.state='offered' AND p.expiresAt>? AND r.state='ready' AND r.email IS NOT NULL
+  WHERE p.id=?1 AND ${matchMailOpen} AND r.state='ready' AND r.email IS NOT NULL
   AND ${eligibleClaim('r')}`,id,Date.now()).first<Target>()
  if(!entry||!hasMatchMail(entry.email))return
  const email:unknown=await unlock(requestPurpose(entry.student,entry.parent),entry.email.slice(prefix.length)).catch(()=>null)

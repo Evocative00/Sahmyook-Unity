@@ -57,7 +57,8 @@ export default {
     }
     if(controller.cron==='* * * * *'){
       const {settleTransfers}=await import('../app/transfer-server')
-      await settleTransfers(5)
+      const {expirePayouts,prunePayoutLimits}=await import('../app/payout-server')
+      await Promise.all([settleTransfers(5),expirePayouts(),prunePayoutLimits()])
       return
     }
     if(controller.cron!=='17 * * * *')return

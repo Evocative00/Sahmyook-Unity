@@ -59,7 +59,7 @@ export function Alerts({data,run,showSettings}:{data:Dashboard;run:Run;showSetti
   }
   const counts=new Map<string,number>()
   for(const [id,label] of next)if(!before.events.has(id))counts.set(label,(counts.get(label)||0)+1)
-  if(expired>before.expired)counts.set('미동의 연결 자동 해제',expired-before.expired)
+  if(expired>before.expired)counts.set('기한 만료로 연결 자동 해제',expired-before.expired)
   if(!counts.size)return
   const line=[...counts].map(([label,n])=>(label.startsWith('학교 인증번호')||label.includes(' · '))?label:label+' '+n+'건').join(' · ')
   setNotice(line)
@@ -106,7 +106,7 @@ export function Alerts({data,run,showSettings}:{data:Dashboard;run:Run;showSetti
    <div className="box stack" style={{marginTop:8}}>
     <h3>운영자 화면 알림</h3>
     <p className="small">학교 인증번호 발송이 5분간 100회에 도달하면 알려 드립니다. 회원 인증 탭에서 발송량을 확인하고 필요할 때 중지할 수 있어요.</p>
-    <p className="small">이 화면에서 교통비 신청, 학생 인증 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 새 후원 연결과 학생 동의 만료 5분 전, 미동의 자동 해제, 송금 제한시간 초과, 송금·수령 확인 30분 경과도 화면과 브라우저에서 알립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
+    <p className="small">이 화면에서 교통비 신청, 학생 인증 검토 요청, 입금 문제 신고, 택시 출발 확정을 알려 드립니다. 새 후원 연결과 학생 동의 만료 5분 전, 동의·계좌 확인 기한 만료로 인한 자동 해제, 송금 제한시간 초과, 송금·수령 확인 30분 경과도 화면과 브라우저에서 알립니다. 탭이 비활성화되면 확인이 늦어질 수 있습니다.</p>
     <button type="button" className="btn soft" aria-pressed={desktop} onClick={toggle}><Bell/>{desktop?'브라우저 알림 끄기':'이 탭에서 브라우저 알림 켜기'}</button>
     {info&&<span className="small" role="status">{info}</span>}
     {data.health&&<HealthMail data={data} run={run}/>}

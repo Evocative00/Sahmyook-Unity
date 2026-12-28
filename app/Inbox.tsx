@@ -14,8 +14,8 @@ function label(n:RideNotice,current?:string){
  switch(n.kind){
   case 'approved':return '교통비 신청이 승인됐어요'
   case 'rejected':return '신청이 반려됐어요. 사유를 확인해 주세요'
-  case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택하세요':'후원자가 연결됐어요'):'학생에게 동의를 요청했어요'
-  case 'accepted':return student?'후원에 동의했어요':current==='authorized'?'학생이 동의했어요. 송금 내역을 먼저 확인하세요':'학생이 후원에 동의했어요'
+  case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택하세요':'후원자가 연결됐어요'):current==='offered'?'학생에게 동의를 요청했어요':'학생과 연결됐어요'
+  case 'accepted':return student?'후원자 한 명에게 계좌 확인을 허용했어요':current==='authorized'?'계좌 확인 동의가 완료됐어요. 후원 내역을 확인하세요':'학생이 후원에 동의했어요'
   case 'sent':return student?(current==='sent'?'송금 알림이 왔어요. 입금을 확인해 주세요':'후원자가 송금 사실을 알렸어요'):'학생에게 송금 사실을 알렸어요'
   case 'received':return student?'수령 확인이 완료됐어요':'학생이 수령을 확인했어요'
   case 'reported':return '신고가 접수됐어요. 이체를 멈추고 내역을 확인하세요'
@@ -31,7 +31,7 @@ function label(n:RideNotice,current?:string){
   case 'lapsed':return student?'미송금으로 이전 후원 연결이 종료됐어요. 신청은 그대로 유지돼요':'후원 연결이 종료됐어요. 이전에 확인한 계좌로 송금하지 마세요'
   case 'late':return '종료된 연결의 송금 여부를 확인하고 있어요. 다시 송금하지 마세요'
   case 'lateClosed':return '운영진이 종료된 연결의 송금 확인을 마쳤어요'
-  case 'expired':return '동의 시간이 지나 연결이 종료됐어요'
+  case 'expired':return '학생 동의 또는 계좌 확인 기한이 지나 연결이 종료됐어요'
   case 'reminder':return '학생 동의 마감 5분 전 알림'
  }
 }

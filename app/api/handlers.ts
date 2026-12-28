@@ -20,7 +20,8 @@ import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-serv
 import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
-import {settleDeadlines,guardDeadline,matchNotice,changeNotices,inbox,markRead} from '../match-server'
+import {settleDeadlines,guardDeadline,changeNotices,inbox,markRead} from '../match-server'
+import {assignOffer,changePayout,expirePayouts,preparePayout} from '../payout-server'
 import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
 import {openLateSql,pausedSql} from '../transfer-sql'
 import {donorSummaryQuery,fundingSummary} from '../funding-summary'
@@ -37,7 +38,7 @@ type Entry=Omit<RecordView,'proof'|'email'|'note'|'transferExpiresAt'|'reportedA
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
 // Consent and transfer deadlines use the server clock before anything is read or changed.
-const settleAll=async()=>(await Promise.all([settleDeadlines(),settleTransfers()])).some(Boolean)
+const settleAll=async()=>(await Promise.all([settleDeadlines(),settleTransfers(),expirePayouts()])).some(Boolean)
 class Alert extends Error {constructor(message:string,readonly status=400,readonly state?:string){super(message)}}
 function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asserts v {if(!v)throw new Alert(msg,code)}
 // The duplicate check belongs to the INSERT, not a prior read. Concurrent applications cannot both pass.
@@ -111,7 +112,7 @@ function claimCheckin(items:ReturnType<typeof parseScan>){
  return {coach,valid}
 }
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
-const availability="SELECT r.id,r.created,r.student,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')
+const availability="SELECT r.id,r.created,r.student,r.payout,r.payoutUntil,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
  const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
@@ -221,7 +222,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   if(!operator)lapsed=timeouts.filter(t=>t.mine==='donor'&&t.releasedAt)
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
-   const v={...basic(p),accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,timeout:timedOut.get(p.id),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
+   const v={...basic(p),payoutUntil:!operator&&p.state==='authorized'&&p.payoutUntil||undefined,accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,timeout:timedOut.get(p.id),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
    // Only the donor needs to know whether a legacy payment can be reported
    // without reopening the account. Do not disclose the time it was viewed.
    if(!operator&&p.donor===user)giving.push({...v,legacyTransfer:p.state==='authorized'&&!p.transferExpiresAt&&p.accountOpenedAt!==0||undefined})
@@ -258,6 +259,14 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
     if(practice==='student')info.practiceTrip=parseScan(r.scan)[0]?.practiceTrip
     if(!practice&&(r.state==='pending'||r.state==='ready')&&(hasMatchMail(r.email)||matchMailReady()))
      info.matchMail=hasMatchMail(r.email)
+    if(!practice&&req.headers.has('x-ride-session')&&(r.state==='pending'||r.state==='ready')){
+     if(r.payoutUntil&&r.payoutUntil>serverNow){
+      info.payoutRegistered=true
+      info.payoutUntil=r.payoutUntil
+     }else if(paymentReady()&&!info.frozen&&!children.some(p=>p.state==='hold')&&(r.state==='pending'||(info.remaining??0)>0)){
+      info.canRegisterPayout=true
+     }
+    }
     mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    }
    else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined,legacyTransfer:r.state==='authorized'||undefined})
@@ -320,6 +329,21 @@ export async function performAction(req:Request,practice?:PracticeRole){
  const {user,admin}=practice?practiceIdentity(practice):await identity(req)
  if(['save','issue','revoke','reconcile','archive','releaseUnopened','reopenDispute','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
+ if(a==='registerPayout'||a==='removePayout'){
+  check(!practice&&user&&req.headers.has('x-ride-session')&&!operatorView(req,admin),'본인 학생 계정으로 로그인해 주세요.',403)
+  const id=str(b.id,12),rev=integer(b.rev,1,1e9)
+  const own=await sql('SELECT '+eligibleClaim('r')+' eligible FROM requests r WHERE r.id=? AND r.student=?',id,user).first<{eligible:number}>()
+  check(own,'본인의 교통비 신청을 확인해 주세요.',403)
+  let grant=null
+  if(a==='registerPayout'){
+   check(own.eligible,'재학 인증과 신청 상태를 확인해 주세요.',403)
+   requirePaymentKey()
+   grant=await preparePayout(id,user,b.payout,now)
+   check(grant,'계좌 정보와 두 동의 항목을 확인해 주세요.')
+  }
+  check(await changePayout(id,user,rev,grant,now),stale,409)
+  return json({ok:true})
+ }
  if(a==='setMatchMail'){
   const session=req.headers.get('x-ride-session')
   check(!practice&&user&&session,'신청한 재학생 계정으로 로그인해 주세요.',403)
@@ -485,6 +509,13 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(expected===null||expected===used,changedLimit,409)
   check(cfg.cap>used,'개인 교통비와 대표 정산을 합한 지원 한도를 모두 사용했습니다.',409)
   const id=rng(),upload=new ProofUpload('proof',id),marks:Awaited<ReturnType<typeof mark>>[]=[]
+  let grant=null
+  if(b.payout!==undefined){
+   check(!practice&&user&&req.headers.has('x-ride-session'),'재학생 계정으로만 계좌를 등록할 수 있어요.',403)
+   requirePaymentKey()
+   grant=await preparePayout(id,user,b.payout,now)
+   check(grant,'계좌 정보와 두 동의 항목을 확인해 주세요.')
+  }
   const notice=b.matchMail===undefined||practice?null:await prepareMatchMail(user!,id,req.headers.get('x-ride-session')||'',b.matchMail)
   check(b.matchMail===undefined||notice,'로그인한 학교 이메일 주소를 확인하거나 후원 연결 메일을 해제해 주세요.')
   try{
@@ -506,11 +537,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
    const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
    // spend the same budget. New clients must reconfirm an updated preview.
-   const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan,email)
-    SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,?,? FROM settings CROSS JOIN (${usedSql})
+   const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan,email,payout,payoutUntil)
+    SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,?,?,?,? FROM settings CROSS JOIN (${usedSql})
     WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
       AND ${gate} AND NOT EXISTS(${sameProof})${ride?' AND NOT EXISTS('+sameRide+')':''}`,
-    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,
+    id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,grant?.payout??null,grant?.payoutUntil??null,
     user,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
    if(!res.meta.changes){
     if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
@@ -539,12 +570,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
   // Older forms without a version can still make a single non-overlapping gift.
   const version=b.matchVersion===undefined?null:integer(b.matchVersion,0,Number.MAX_SAFE_INTEGER)
   const ceiling=version===null||practice?1:pendingReceiptLimit
-  const insert=sql(`WITH prior AS (
+  const candidate=`WITH prior AS (
      SELECT p.state,p.parent,r.student FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=?
      UNION ALL SELECT state,id,student FROM requests WHERE donor=?
     )
-    INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt)
-    SELECT ?,id,?,MIN(?,available),'offered',?,?,?,?,1,? FROM (${availability}) candidate
+    SELECT * FROM (${availability}) candidate
     WHERE available>0 AND student<>? AND (available<=? OR ?=1)
       AND EXISTS(SELECT 1 FROM settings WHERE funding=1 AND rev=?)
       AND (? IS NULL OR ?=(SELECT COUNT(*) FROM match_events WHERE donor=? AND kind='matched'))
@@ -553,11 +583,11 @@ export async function performAction(req:Request,practice?:PracticeRole){
       AND NOT EXISTS(SELECT 1 FROM prior WHERE student=candidate.student AND state IN ('sent','unconfirmed'))
       AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done')
         AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.donor=? AND t.parent=candidate.id))
-    ORDER BY created,id LIMIT 1 RETURNING id,amount,expiresAt`,
-    user,user,partId,user,max,created,created,sender,cheer||null,expiresAt,user,max,+split,cfg.rev,
-    version,version,user,ceiling,practice?1:0,user)
-  const [matched]=await env.DB!.batch([insert,matchNotice(partId)])
-  const row=matched.results[0]
+    ORDER BY created,id LIMIT 1`
+  const args=[user,user,user,max,+split,cfg.rev,version,version,user,ceiling,practice?1:0,user]
+  const row=await assignOffer({candidate,args,partId,user:user!,max,sender,cheer:cheer||null,created,expiresAt,
+   direct:!practice&&b.directConsent===true,guestNetwork:user!.startsWith('guest:')?req.headers.get('cf-connecting-ip'):null})
+  check(row!=='retry','동시에 여러 후원이 연결됐어요. 내역을 확인한 뒤 다시 시도해 주세요.',409)
   if(!row){
    const {results}=await sql("SELECT state FROM parts WHERE donor=? UNION ALL SELECT state FROM requests WHERE donor=?",user,user).all<Pick<RecordView,'state'>>()
    const {blocked,pending}=donationPolicy(results)
@@ -602,7 +632,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(!await sql("SELECT 1 FROM ktx_missions WHERE state='pending'").first(),'현장 사진 검토를 먼저 완료해 주세요.')
   check(!await retryReviewed(),'삭제 대기 중인 증빙이 남았습니다. 사진 정리 후 마감해 주세요.',409)
   const safe=" NOT EXISTS(SELECT 1 FROM transfer_timeouts WHERE lateAt>0 AND lateClosedAt=0) AND NOT EXISTS(SELECT 1 FROM taxi_alerts WHERE seen=0) AND NOT EXISTS(SELECT 1 FROM ktx_missions WHERE image IS NOT NULL OR state='pending') AND NOT EXISTS(SELECT 1 FROM enrollments WHERE image IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM requests WHERE proof IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM disputes WHERE closed=0) AND NOT EXISTS(SELECT 1 FROM settings WHERE accepting=1 OR funding=1) AND NOT EXISTS(SELECT 1 FROM requests WHERE state NOT IN ('done','partial','unconfirmed','rejected','cancelled')) AND NOT EXISTS(SELECT 1 FROM trips WHERE state<>'ended') AND NOT EXISTS(SELECT 1 FROM mail_service WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM enrollments WHERE state='pending')"
-  const result=await env.DB!.batch([...['disputes','transfer_timeouts','reconciliation_log','match_events','parts','ktx_missions','ktx_checkins','enrollments','suwings_review_counts','taxi_alerts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
+  const result=await env.DB!.batch([...['disputes','transfer_timeouts','reconciliation_log','match_events','parts','ktx_missions','ktx_checkins','enrollments','suwings_review_counts','taxi_alerts','taxi_passengers','taxi_settlements','mail_challenges','student_sessions','student_mail','members','trips','tickets'].map(t=>sql("DELETE FROM "+t+" WHERE"+safe)),sql("UPDATE requests SET student='archived:'||id,payout=NULL,payoutUntil=NULL,accountOpenedAt=NULL,donor=NULL,email=NULL,sender=NULL,cheer=NULL,payment=NULL,code=id,inbound=0,outbound=0,note=NULL,created=0,changed=0,riskCheckedAt=NULL,scan=NULL,settlement=NULL WHERE"+safe)])
   check(result.some(x=>x.meta.changes),'처리할 기록이 없거나 접수 상태가 변경되었습니다.',409)
  }else{
   const id=str(b.id,12),part=id.startsWith('P'),r=await sql(part?'SELECT p.*,r.student FROM parts p JOIN requests r ON p.parent=r.id WHERE p.id=?':'SELECT * FROM requests WHERE id=?',id).first<Entry>()
@@ -685,8 +715,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(revealed.meta.changes,'연결이 바뀌었거나 문제 확인 중입니다. 송금을 멈추고 내역을 확인해 주세요.',409)
     return json(account)
    }
-   case 'send':check(donor);at('authorized');next='sent';payment=null;break;
-   case 'receive':check(student);at('sent','authorized','overdue');next='done';payment=null;break;
+   case 'send':check(donor);at('authorized');check(!r.payoutUntil,'계좌 확인 후 송금 여부를 알려 주세요.',409);next='sent';payment=null;break;
+   case 'receive':check(student);at('sent','authorized','overdue');check(!r.payoutUntil,'후원자가 계좌를 아직 열지 않았어요.',409);next='done';payment=null;break;
    case 'report':
     check(student||donor||admin,'신고 권한이 없습니다.',403);at('authorized','overdue','sent')
     check(validReport(b),'신고 유형과 확인 항목을 선택하고 연락처·계좌·링크 없이 2~160자로 작성하세요.')
@@ -704,7 +734,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(['accept','reveal','release','send','receive','report'].includes(a),'분할 후원 상태를 확인해 주세요.')
    const guardConsent=a==='accept'?" AND NOT "+pausedSql('parts.parent')+" AND EXISTS(SELECT 1 FROM requests r WHERE r.id=parts.parent AND "+eligibleClaim('r')+")":a==='send'?guardTransfer:''
    const change=owner?
-    sql("UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,accountOpenedAt=CASE WHEN state='offered' THEN 0 ELSE accountOpenedAt END,reportedAt=COALESCE(?,reportedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?"+guardDeadline+guardConsent,next,changed,note,payment,sender,a==='send'?changed:null,id,r.rev,r.state,changed,...(a==='send'?[changed]:[])):
+    sql("UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,payoutUntil=NULL,accountOpenedAt=CASE WHEN state='offered' THEN 0 ELSE accountOpenedAt END,reportedAt=COALESCE(?,reportedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?"+guardDeadline+guardConsent,next,changed,note,payment,sender,a==='send'?changed:null,id,r.rev,r.state,changed,...(a==='send'?[changed]:[])):
     sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
    // Keep the parent summary and the per-donor transition in one transaction.
    const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed),...(a==='receive'?[syncTimeout(id,changed)]:[])])

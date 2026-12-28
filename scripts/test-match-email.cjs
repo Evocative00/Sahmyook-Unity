@@ -295,6 +295,7 @@ async function main() {
   assert.deepEqual([body.to].flat(), [address('alice')])
   assert(!body.cc && !body.bcc && body.subject && (body.text || body.html))
   const { to, ...content } = body
+  assert.match(body.text, /계좌 제공 여부를 선택해 주세요/)
   const message = JSON.stringify(content)
   for (const value of [...privateValues, offer.sender, offer.cheer, payment.bank, payment.holder, payment.account]) {
     assert(!message.includes(value), 'Private information in email body')
@@ -311,6 +312,34 @@ async function main() {
   const { id: next } = await api('bob', 'apply', { ...bill(5), matchMail: bob })
   await approve(next)
   await checkLimits(db, next)
+
+  // A direct match still notifies the opted-in applicant, without a second
+  // consent request, an offer deadline or any financial data in the email.
+  await api('bob', 'cancel', ref(await mine('bob', next)))
+  const carol = await student('carol', '2025000003')
+  privateValues.add(address('carol'))
+  const payout = { bank: payment.bank, holder: payment.holder, account: payment.account,
+    collect: true, share: true, version: 'next-v1' }
+  const { id: direct } = await api('carol', 'apply', { ...bill(6), matchMail: carol, payout })
+  await approve(direct)
+  const count = sent.length
+  const dashboard = await api('donor')
+  const immediate = await api('donor', 'match', {
+    ...offer, configRev: dashboard.config.rev, matchVersion: dashboard.matchVersion, directConsent: true,
+  })
+  assert.equal(immediate.immediate, true)
+  for (let i = 0; i < 600 && sent.length === count; ++i) await delay(15)
+  assert.equal(sent.length, count + 1)
+  const delivery = sent.at(-1)
+  assert.equal(delivery.key, 'match/' + immediate.id)
+  const { to: recipient, ...directMessage } = delivery.body
+  assert.deepEqual(recipient, [address('carol')])
+  assert.match(directMessage.text, /실제 입금/)
+  assert.doesNotMatch(directMessage.text, /계좌 제공 여부|기한|한국 시간/)
+  for (const value of [...privateValues, offer.sender, offer.cheer, payment.bank, payment.holder, payment.account]) {
+    assert(!JSON.stringify(directMessage).includes(value), 'Private information in direct match email')
+  }
+  console.log('Immediate match mail uses no account details or further consent request')
   assert.deepEqual(unexpected, [])
 }
 

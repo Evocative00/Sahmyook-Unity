@@ -87,9 +87,9 @@ async function claim(owner, amount, created = now) {
   return id
 }
 const view = async (who, status = 200) => api(who, undefined, undefined, status)
-async function match(donor, max, split = true) {
+async function match(donor, max, split = true, directConsent) {
   const d = await view(donor)
-  return raw(donor, 'match', { max, split, sender: '연습후원', cheer: '', consent: true, configRev: d.config.rev, matchVersion: d.matchVersion })
+  return raw(donor, 'match', { max, split, sender: '연습후원', cheer: '', consent: true, directConsent, configRev: d.config.rev, matchVersion: d.matchVersion })
 }
 async function matched(donor, max) {
   const r = await match(donor, max)
@@ -581,6 +581,350 @@ test('accounts stay out of lists, statistics, notices and logs', async () => {
   const events = JSON.stringify((await db.prepare('SELECT * FROM match_events').all()).results)
   const history = JSON.stringify((await db.prepare('SELECT * FROM transfer_timeouts').all()).results)
   for (const secret of secrets) assert(!events.includes(secret) && !history.includes(secret))
+})
+
+// A single authorization for the next donor, independent of any existing gift.
+const payout = { bank: '가상은행', holder: '테스트학생', account, collect: true, share: true, version: 'next-v1' }
+const claimRow = id => one('SELECT * FROM requests WHERE id=?', id)
+const register = async (s, id, data = payout, status = 200) =>
+  api(s, 'registerPayout', { ...await requestRef(id), payout: data }, status)
+const mine = async (s, id) => (await view(s)).mine.find(r => r.id === id)
+const approve = async id => api('owner', 'approve', { ...await requestRef(id), riskConfirmed: true })
+const taxiBill = data => ({
+  configRev: 1, inbound: 30000, outbound: 0, consent: true, payout: data,
+  photos: ['data:image/jpeg;base64,' + Buffer.from([255, 216, 42, 67, 255, 217]).toString('base64')],
+  receipts: [{ kind: 'kakao', direction: 'inbound', manual: true }],
+})
+function noAccount(value, ...ciphers) {
+  const text = JSON.stringify(value)
+  for (const field of [payout.bank, payout.account, payout.holder, ...ciphers]) assert(!text.includes(field), 'private payout data leaked')
+}
+async function direct(donor, amount = 30000) {
+  const res = await match(donor, amount, true, true)
+  assert.equal(res.status, 200, res.body.error)
+  assert.equal(res.body.immediate, true)
+  noAccount(res.body)
+  const gift = await part(res.body.id)
+  assert.equal(gift.state, 'authorized')
+  assert.equal(gift.expiresAt, null)
+  assert.equal(gift.accountOpenedAt, 0)
+  assert.equal(gift.transferExpiresAt, null)
+  assert.match(gift.payment, /^v2:/)
+  noAccount(gift)
+  assert.equal(await notices(gift.id, 'matched'), 1)
+  assert.equal(await notices(gift.id, 'accepted'), 1)
+  return gift
+}
+
+test('payout at submission is private through review and can be opened only by its matched donor', async () => {
+  await clean()
+  const s = await student(), donor = guest(), other = guest()
+  const { id: parent } = await api(s, 'apply', taxiBill(payout))
+  const row = await claimRow(parent)
+  assert.equal(row.state, 'pending')
+  assert(row.payout && row.payoutUntil === now + day)
+  noAccount(row)
+  const pending = await mine(s, parent)
+  assert.equal(pending.payoutRegistered, true)
+  assert(!pending.canRegisterPayout)
+  assert.equal((await match(donor, 30000, true, true)).status, 409)
+  await api('owner', 'approve', await requestRef(parent), 409)
+  assert.equal((await claimRow(parent)).payout, row.payout)
+  for (const actor of [s, donor, other, 'owner', null]) {
+    const dashboard = await view(actor)
+    noAccount(dashboard, row.payout)
+    if (actor !== s) assert.doesNotMatch(JSON.stringify(dashboard), /"payoutRegistered"|"canRegisterPayout"/)
+  }
+  await approve(parent)
+  assert.equal((await mine(s, parent)).payoutRegistered, true)
+  now += minute
+  const gift = await direct(donor)
+  assert.equal(gift.parent, parent)
+  const event = await one("SELECT payoutConsentAt FROM match_events WHERE ref=? AND kind='matched'", gift.id)
+  assert.equal(event.payoutConsentAt, row.created)
+  assert.notEqual(gift.payment, row.payout)
+  assert.equal((await claimRow(parent)).payout, null)
+  assert(!(await mine(s, parent)).payoutRegistered)
+  for (const actor of [s, donor, other, 'owner', null]) noAccount(await view(actor), row.payout, gift.payment)
+  noAccount((await db.prepare('SELECT * FROM match_events').all()).results, row.payout, gift.payment)
+  for (const actor of [s, other]) noAccount(await act(actor, 'reveal', gift.id, {}, 403))
+  noAccount(await act('owner', 'reveal', gift.id, {}, 401))
+  await act(donor, 'send', gift.id, {}, 409)
+  now += 31 * minute // The old student response deadline must not apply.
+  const opened = await raw(donor, 'reveal', { id: gift.id, rev: gift.rev })
+  assert.match(opened.cache, /no-store/)
+  assert.deepEqual([opened.body.bank, opened.body.holder, opened.body.account], [payout.bank, payout.holder, account])
+  assert.equal(opened.body.transferExpiresAt, now + limit)
+  assert.equal((await part(gift.id)).payoutUntil, null)
+  now += minute // Reopening after the UI hides the account must not reset the deadline.
+  assert.equal((await act(donor, 'reveal', gift.id)).remainingSeconds, 540)
+  await act(donor, 'send', gift.id)
+  assert.equal((await part(gift.id)).payment, null)
+  await act(s, 'receive', gift.id)
+  assert.equal((await claimRow(parent)).received, 30000)
+  assert.equal((await claimRow(parent)).payout, null)
+})
+
+test('payout requires a valid account, both opt-ins and the current version before storing a claim', async () => {
+  await clean()
+  const s = await student()
+  const invalid = [{ collect: false }, { share: false }, { share: 1 }, { version: 'next-v0' }, { bank: '' }, { holder: '' }, { account: '1234' }]
+  for (const bad of invalid) noAccount(await api(s, 'apply', taxiBill({ ...payout, ...bad }), 400))
+  assert.equal(await count('requests', '1=1'), 0)
+  const { id } = await api(s, 'apply', taxiBill())
+  assert.equal((await mine(s, id)).canRegisterPayout, true)
+  for (const bad of invalid) noAccount(await register(s, id, { ...payout, ...bad }, 400))
+  assert.equal((await claimRow(id)).payout, null)
+  await register(s, id)
+  await approve(id)
+  assert.equal((await direct(guest())).parent, id)
+})
+
+test('payout burst on a shared guest network falls back to manual consent without blocking donations', async () => {
+  await clean()
+  for(let i=0;i<7;i++){
+    const s=await student(), id=await claim(s,30000), donor=guest()
+    actors[donor]['cf-connecting-ip']='192.0.2.12'
+    await register(s,id)
+    const result=await match(donor,30000,true,true)
+    assert.equal(result.status,200)
+    assert.equal(!!result.body.immediate,i<6)
+    if(i===6){
+      assert.equal((await part(result.body.id)).state,'offered')
+      await act(donor,'reveal',result.body.id,{},403)
+      await accept(s,result.body.id)
+      assert.equal((await act(donor,'reveal',result.body.id)).account,account)
+    }
+  }
+  const quota=await one("SELECT * FROM auth_mail_quota WHERE bucket GLOB 'payout:*'")
+  assert.equal(quota.hits,6)
+  assert(!quota.bucket.includes('192.0.2.12'))
+  now+=10*minute
+  await cron()
+  assert.equal(await count('auth_mail_quota',"bucket GLOB 'payout:*'"),0)
+})
+
+test('payout registration and withdrawal require the owner and the current revision', async () => {
+  await clean()
+  const s = await student(), other = await student(), donor = guest(), id = await claim(s, 30000)
+  const first = await requestRef(id)
+  await register(null, id, payout, 401)
+  for (const actor of [other, donor]) await register(actor, id, payout, 403)
+  await register(s, id)
+  const updated = await requestRef(id)
+  assert.equal(updated.rev, first.rev + 1)
+  await api(s, 'registerPayout', { ...first, payout }, 409)
+  await api(s, 'removePayout', first, 409)
+  for (const actor of [other, donor]) await api(actor, 'removePayout', updated, 403)
+  assert.equal((await mine(s, id)).payoutRegistered, true)
+  await api(s, 'removePayout', updated)
+  assert.equal((await claimRow(id)).payout, null)
+  assert.equal((await mine(s, id)).canRegisterPayout, true)
+  await api(s, 'registerPayout', { ...updated, payout }, 409)
+  const r = await match(donor, 30000, true, true)
+  assert.equal(r.status, 200)
+  assert(!r.body.immediate)
+  assert.equal((await part(r.body.id)).state, 'offered')
+  await act(donor, 'reveal', r.body.id, {}, 403)
+  await accept(s, r.body.id)
+  assert.equal((await act(donor, 'reveal', r.body.id)).account, account)
+})
+
+test('payout checks student eligibility again at registration, match and first disclosure', async () => {
+  await clean()
+  const s = await student(), parent = await claim(s, 30000), donor = guest()
+  const eligible = flag => db.prepare('UPDATE student_mail SET school=? WHERE student=?').bind(+flag, 'student:' + s).run()
+  await eligible(false)
+  await register(s, parent, payout, 403)
+  await eligible(true)
+  await register(s, parent)
+  await eligible(false)
+  assert.equal((await match(donor, 30000, true, true)).status, 409)
+  await eligible(true)
+  const gift = await direct(donor)
+  await eligible(false)
+  noAccount(await act(donor, 'reveal', gift.id, {}, 403))
+  assert.equal((await part(gift.id)).accountOpenedAt, 0)
+  await eligible(true)
+  assert.equal((await act(donor, 'reveal', gift.id)).account, account)
+})
+
+test('payout is erased on cancellation or rejection and cannot be added to a closed claim', async () => {
+  for (const action of ['cancel', 'reject']) {
+    await clean()
+    const s = await student(), { id } = await api(s, 'apply', taxiBill(payout))
+    await api(action === 'cancel' ? s : 'owner', action, { ...await requestRef(id), note: '사진 재확인' })
+    assert.equal((await claimRow(id)).payout, null)
+    await register(s, id, payout, 409)
+    assert.equal((await match(guest(), 30000, true, true)).status, 409)
+  }
+})
+
+test('payout for the remaining balance is discarded when a partly received claim is closed', async () => {
+  const { s, parent, id, donor } = await linked(50000, 10000)
+  await act(donor, 'reveal', id)
+  await act(donor, 'send', id)
+  await act(s, 'receive', id)
+  await register(s, parent)
+  await api('owner', 'closePartial', await requestRef(parent))
+  const row = await claimRow(parent)
+  assert.equal(row.state, 'partial')
+  assert.equal(row.received, 10000)
+  assert.equal(row.payout, null)
+  assert.equal((await match(guest(), 40000, true, true)).status, 409)
+})
+
+test('payout consumed by one of two simultaneous split matches, with no access for the other', async () => {
+  await clean()
+  const s = await student(), parent = await claim(s, 30000)
+  await register(s, parent)
+  const donors = [guest(), guest()]
+  const results = await Promise.all(donors.map(d => match(d, 15000, true, true)))
+  assert.deepEqual(results.map(r => r.status), [200, 200])
+  assert.equal(results.filter(r => r.body.immediate).length, 1)
+  const directIndex = results.findIndex(r => r.body.immediate)
+  const { id } = results[directIndex].body, other = 1 - directIndex, second = results[other].body.id
+  assert.equal((await part(second)).state, 'offered')
+  assert.equal((await part(second)).payment, null)
+  assert.equal(await notices(second, 'accepted'), 0)
+  await act(donors[other], 'reveal', second, {}, 403)
+  await act(donors[other], 'reveal', id, {}, 403)
+  assert.equal((await act(donors[directIndex], 'reveal', id)).account, account)
+  await register(s, parent, payout, 409)
+  await balance(parent, 0)
+})
+
+test('payout registration, withdrawal and reuse for a new split leave existing gifts intact', async () => {
+  const { s, parent, id, donor } = await linked(60000, 20000)
+  const { transferExpiresAt } = await act(donor, 'reveal', id)
+  const offered = await matched(guest(), 10000)
+  const oldRows = await Promise.all([part(id), part(offered)])
+  const otherAccount = '101234567890'
+  secrets.push(otherAccount)
+  await register(s, parent)
+  await api(s, 'removePayout', await requestRef(parent))
+  await register(s, parent, { ...payout, account: otherAccount })
+  const next = await student(), gift = await direct(next)
+  assert.equal((await act(next, 'reveal', gift.id)).account, otherAccount)
+  assert.deepEqual(await Promise.all([part(id), part(offered)]), oldRows)
+  now += minute
+  const reopened = await act(donor, 'reveal', id)
+  assert.equal(reopened.account, account)
+  assert.equal(reopened.transferExpiresAt, transferExpiresAt)
+  await act(donor, 'send', id)
+  await act(s, 'receive', id)
+  await balance(parent, 0)
+  assert.equal((await claimRow(parent)).received, 20000)
+})
+
+test('payout consent does not carry over from an older donor client to a new donor', async () => {
+  await clean()
+  const s = await student(), id = await claim(s, 30000), old = guest()
+  await register(s, id)
+  const initial = await matched(old, 10000)
+  assert.equal((await part(initial)).state, 'offered')
+  assert.equal((await claimRow(id)).payout, null)
+  const res = await match(guest(), 20000, true, true)
+  assert.equal(res.status, 200)
+  assert(!res.body.immediate)
+  assert.equal((await part(res.body.id)).state, 'offered')
+  await accept(s, initial)
+  assert.equal((await act(old, 'reveal', initial)).account, account)
+})
+
+test('payout preserves queue order and a failed match does not consume the next grant', async () => {
+  await clean()
+  const earlier = await claim(await student(), 30000, now - minute)
+  const s = await student(), later = await claim(s, 30000)
+  await register(s, later)
+  const donor = guest(), first = await match(donor, 30000, true, true)
+  assert.equal(first.status, 200)
+  assert.equal((await part(first.body.id)).parent, earlier)
+  assert(!first.body.immediate)
+  assert.equal((await match(donor, 30000, true, true)).status, 409)
+  assert((await mine(s, later)).payoutRegistered)
+  assert.equal((await direct(guest())).parent, later)
+})
+
+test('payout withdrawal racing a new match cannot both succeed and disclose the account', async () => {
+  await clean()
+  const s = await student(), parent = await claim(s, 30000), donor = guest()
+  await register(s, parent)
+  const ref = await requestRef(parent)
+  const { config, matchVersion } = await view(donor)
+  const [offer, withdrawal] = await Promise.all([
+    raw(donor, 'match', { max: 30000, split: true, sender: '연습후원', consent: true, directConsent: true, configRev: config.rev, matchVersion }),
+    raw(s, 'removePayout', ref),
+  ])
+  assert([200, 409].includes(offer.status))
+  assert([200, 409].includes(withdrawal.status))
+  if (offer.body.immediate) {
+    assert.equal(withdrawal.status, 409)
+    assert.equal((await act(donor, 'reveal', offer.body.id)).account, account)
+  } else {
+    assert.equal(withdrawal.status, 200)
+    if (offer.status === 200) await act(donor, 'reveal', offer.body.id, {}, 403)
+  }
+  assert.equal((await claimRow(parent)).payout, null)
+})
+
+test('payout registration expires after 24 hours before a match, even without a scheduled run', async () => {
+  for (const scheduled of [true, false]) {
+    await clean()
+    const s = await student(), id = await claim(s, 30000), donor = guest()
+    await register(s, id)
+    now += day
+    if (scheduled) {
+      await cron()
+      assert.equal((await claimRow(id)).payout, null)
+    }
+    const result = await match(donor, 30000, true, true)
+    assert.equal(result.status, 200)
+    assert(!result.body.immediate)
+    assert.equal((await part(result.body.id)).state, 'offered')
+    await act(donor, 'reveal', result.body.id, {}, 403)
+    assert.equal((await claimRow(id)).payout, null)
+  }
+})
+
+test('unopened payout expires once and the next donor must wait for new consent', async () => {
+  await clean()
+  const s = await student(), parent = await claim(s, 30000), donor = guest()
+  await register(s, parent)
+  const gift = await direct(donor)
+  assert.equal(gift.payoutUntil, now + day)
+  now += day
+  await Promise.all([cron(), cron()])
+  assert.equal(await part(gift.id), null)
+  assert.equal(await notices(gift.id, 'expired'), 1)
+  await balance(parent, 30000)
+  noAccount(await api(donor, 'reveal', { id: gift.id, rev: gift.rev }, 409))
+  const next = await match(guest(), 30000, true, true)
+  assert.equal(next.status, 200)
+  assert.equal((await part(next.body.id)).state, 'offered')
+})
+
+test('opening payout just before the unopened deadline starts a full ten minutes', async () => {
+  await clean()
+  const s = await student(), parent = await claim(s, 30000), donor = guest()
+  await register(s, parent)
+  const { id } = await direct(donor)
+  now += day - minute
+  const opened = await act(donor, 'reveal', id)
+  assert.equal(opened.transferExpiresAt, now + limit)
+  now += minute
+  await cron()
+  assert.equal((await act(donor, 'reveal', id)).remainingSeconds, 540)
+  now += limit - minute
+  await cron()
+  assert.equal((await part(id)).state, 'overdue')
+  assert.equal((await part(id)).payment, null)
+  assert.equal(await notices(id, 'expired'), 0)
+  await balance(parent, 0)
+  await answer(donor, id, 'none')
+  const next = await match(guest(), 30000, true, true)
+  assert.equal(next.status, 200)
+  assert.equal((await part(next.body.id)).state, 'offered')
 })
 
 ;(async () => {
