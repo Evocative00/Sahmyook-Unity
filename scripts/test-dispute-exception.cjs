@@ -69,6 +69,10 @@ async function run() {
   ])
   const action = { action: 'releaseDisputeOnce', id, version: 3, confirm: true }
   const view = async actor => (await api(actor)).disputes[0]
+  const invitations = dashboard => dashboard.inbox.filter(n => n.kind === 'payoutInvite')
+  const held = await api('student')
+  assert.deepEqual(invitations(held), [])
+  assert(!held.mine[0].needsRematchPayout)
   const originalCase = await stmt('SELECT * FROM disputes WHERE id=?', id).first()
   assert.equal((await view('owner')).canReleaseOnce, true)
   await api('participantTab', action, 403)
@@ -115,17 +119,79 @@ async function run() {
   assert.deepEqual(history, { releasedBy: 'exception', releasedAt: closed, expiredAt: 0, openedAt, deadline, studentAnswer: 'none', studentAt, donorAnswer: '', donorAt: 0 })
   assert.equal(await stmt("SELECT COUNT(*) n FROM match_events WHERE ref=? AND kind='resolved'", ref).first('n'), 1)
   assert.equal(await stmt("SELECT at FROM match_events WHERE ref=? AND kind='sent'", ref).first('at'), reportedAt)
-  assert.equal((await api('donor')).lapsed[0].releasedBy, 'exception')
-  assert.equal((await api('student')).mine[0].timeouts[0].releasedBy, 'exception')
-  const offer = { action: 'match', max: amount, split: true, sender: '테스트', consent: true }
-  await api('donor', offer, 409)
-  await api('other', offer)
+  // A release restores the balance but does not grant a new donor account access.
+  const [first, second] = await Promise.all([api('student'), api('student')])
+  const [mine] = first.mine
+  assert.equal(mine.timeouts[0].releasedBy, 'exception')
+  assert.equal(mine.canRegisterPayout, true)
+  assert.equal(mine.needsRematchPayout, true)
+  const invites = invitations(first)
+  assert.equal(invites.length, 1)
+  assert.deepEqual(invitations(second), invites)
+  const [notice] = invites
+  assert.equal(notice.ref, parent)
+  assert.equal(notice.amount, amount)
+  assert.equal(notice.role, 'student')
+  assert.equal(notice.renewal, true)
+  assert.equal(notice.rematch, true)
+  assert.equal(notice.read, false)
+  for (const actor of ['donor', 'other', 'owner']) {
+    const dashboard = await api(actor)
+    assert.deepEqual(invitations(dashboard), [])
+    assert(!dashboard.inbox.some(n => n.rematch || n.id === notice.id))
+    assert(!JSON.stringify(dashboard).includes('"needsRematchPayout"'))
+    if (actor === 'donor') assert.equal(dashboard.lapsed[0].releasedBy, 'exception')
+  }
+  const markRead = { action: 'readNotices', ids: [notice.id] }
+  await api('donor', markRead)
+  assert.deepEqual(invitations(await api('student')), invites)
+  await api('student', markRead)
+  await api('student', markRead)
+  const seen = await api('student')
+  assert.deepEqual(invitations(seen), [{ ...notice, read: true }])
+  assert.equal(seen.mine[0].needsRematchPayout, true)
+  assert.equal(seen.mine[0].canRegisterPayout, true)
+
+  // Exercise the two forms actually submitted by the public donation screen.
+  const offer = async (actor, instant, expected) => {
+    const { matchVersion, config } = await api(actor)
+    return api(actor, {
+      action: 'match', max: amount, split: false, sender: '테스트', cheer: '', consent: true,
+      matchVersion, configRev: config.rev,
+      ...(instant ? { instantOnly: true, directConsent: true } : { confirmOnly: true, confirmConsent: true }),
+    }, expected)
+  }
+  const waiting = await api('other')
+  assert.equal(waiting.instantWaiting, 0)
+  assert.equal(waiting.fundingImpact.confirmAmount, 0)
+  for (const actor of ['other', 'donor']) {
+    await offer(actor, true, 409)
+    await offer(actor, false, 409)
+  }
+  assert.equal((await api('owner')).queue.find(r => r.id === parent).parts.length, 0)
+  const payout = { ...require('./payout-fixture.cjs'), version: 'balance-v1' }
+  await api('student', { action: 'registerPayout', id: parent, rev: seen.mine[0].rev, payout })
+  const ready = await api('student')
+  assert(ready.mine[0].payoutRegistered && ready.mine[0].payoutBalance)
+  assert(!ready.mine[0].needsRematchPayout)
+  assert.deepEqual(invitations(ready), [])
+  assert.equal((await api('other')).instantWaiting, 1)
+  await offer('other', false, 409)
+  await offer('donor', true, 409)
+  const matched = await offer('other', true, 200)
+  assert.equal(matched.immediate, true)
+  assert.equal(matched.amount, amount)
+  const connected = (await api('owner')).queue.find(r => r.id === parent).parts
+  assert.equal(connected.length, 1)
+  assert.equal(connected[0].state, 'authorized')
+  assert.equal(connected[0].id, matched.id)
+  assert.deepEqual(invitations(await api('student')), [])
   assert.equal((await api('owner')).disputeHistory.student[0].rematches.length, 1)
   await api('donor', { action: 'reportLate', id: ref, confirm: true })
   const frozen = (await api('owner')).queue.find(r => r.id === parent)
   assert.equal(frozen.frozen, true)
   assert.equal(frozen.received, 0)
   assert.equal(frozen.timeouts[0].lateRole, 'donor')
-  console.log('Single-case release, unaltered evidence, role checks, replay protection and late transfer review passed')
+  console.log('Single-case release, private rematch notice, renewed payout consent, public donation forms and late transfer review passed')
 }
 run().finally(() => mf.dispose()).catch(error => { console.error(error); process.exitCode = 1 })

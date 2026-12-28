@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers'
 import type {RideNotice} from './data'
 import {pausedSql} from './transfer-sql'
+import {expiringRematches} from './rematch-notice-server'
 
 const sql=(q:string,...values:unknown[])=>env.DB!.prepare(q).bind(...values)
 const insert="INSERT INTO match_events(id,ref,kind,amount,at,student,donor) SELECT lower(hex(randomblob(16))),"
@@ -23,6 +24,7 @@ export async function settleDeadlines(){
  await env.DB!.batch([
   ...sources.map(({table,alias:t})=>sql(insert+t+".id,'expired',"+t+".amount,"+t+".expiresAt,r.student,"+t+".donor FROM "+table+" WHERE "+open(t)+" AND "+t+".expiresAt<=?",now)),
   sql("UPDATE requests SET changed=?,rev=rev+1 WHERE state='ready' AND id IN (SELECT parent FROM parts WHERE "+overdue+")",now,now),
+  expiringRematches(overdue,now),
   sql("DELETE FROM parts WHERE "+overdue,now),
   sql("UPDATE requests SET state='ready',donor=NULL,sender=NULL,cheer=NULL,email=NULL,expiresAt=NULL,changed=?,rev=rev+1 WHERE "+overdue,now,now),
   ...sources.map(({table,alias:t})=>sql(insert+t+".id,'reminder',"+t+".amount,?,r.student,"+t+".donor FROM "+table+" WHERE "+open(t)+" AND "+t+".expiresAt>? AND "+t+".expiresAt<=? AND NOT "+warned(t),now,now,soon))
@@ -46,7 +48,7 @@ export async function inbox(user:string):Promise<RideNotice[]>{
    CASE WHEN student=? THEN 'student' ELSE 'donor' END role,
    CASE WHEN student=? THEN studentRead ELSE donorRead END seen
    FROM match_events
-   WHERE (student=? OR donor=?) AND payoutConsentAt IS NULL AND kind<>'confirmationEnabled'
+   WHERE (student=? OR donor=?) AND payoutConsentAt IS NULL AND kind NOT IN ('confirmationEnabled','rematchReturned','rematchPayoutInvite')
     AND (kind<>'photoInvite' OR (donor IS NULL AND EXISTS(
      SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.student=match_events.student AND r.state='pending')))
     AND (kind<>'payoutInvite' OR (donor IS NULL AND EXISTS(

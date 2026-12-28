@@ -1233,6 +1233,106 @@ async function renewalNotices(actor) {
   return inbox.filter(n => n.kind === 'payoutInvite')
 }
 
+function rematchNotice(d, parent, amount) {
+  const row = d.mine.find(r => r.id === parent)
+  const invites = d.inbox.filter(n => n.kind === 'payoutInvite' && n.ref === parent)
+  assert(!d.inbox.some(n => n.kind === 'rematchPayoutInvite'))
+  assert.equal(!!row.needsRematchPayout, !!amount)
+  assert.equal(invites.length, amount ? 1 : 0)
+  if (!amount) return
+  const [n] = invites
+  assert.equal(row.canRegisterPayout, true)
+  assert.equal(n.role, 'student')
+  assert.equal(n.amount, amount)
+  assert.equal(n.renewal, true)
+  assert.equal(n.rematch, true)
+  noAccount(n)
+  return n
+}
+
+test('rematch consent is private, stable across reads, and renewed only for a new release', async () => {
+  const { s, donor, id, parent } = await expired(7700)
+  rematchNotice(await view(s), parent) // overdue, not yet released
+  await answer(donor, id, 'none')
+  // The applicant need not be online. Repeated scheduled runs must not
+  // deliver another copy, and must not change the available balance.
+  await cron()
+  await cron()
+  assert.equal(await notices(parent, 'rematchPayoutInvite'), 1)
+  const snapshots = await Promise.all([view(s), view(s)])
+  const first = rematchNotice(snapshots[0], parent, 7700)
+  assert.equal(first.read, false)
+  assert.deepEqual(rematchNotice(snapshots[1], parent, 7700), first)
+  await cron()
+  const other = await student(), unrelated = await claim(other, 7700, now + 1)
+  rematchNotice(await view(other), unrelated)
+  for (const actor of [other, donor, 'owner', null]) assert.deepEqual(await renewalNotices(actor), [])
+  await api(other, 'readNotices', { ids: [first.id] })
+  assert.deepEqual(rematchNotice(await view(s), parent, 7700), first)
+  await api(s, 'readNotices', { ids: [first.id] })
+  assert.deepEqual(rematchNotice(await view(s), parent, 7700), { ...first, read: true })
+  await register(s, parent, balancePayout)
+  rematchNotice(await view(s), parent)
+  const next = guest(), gift = await api(next, 'match', await instantForm(next, 7700))
+  assert.equal((await part(gift.id)).parent, parent)
+  rematchNotice(await view(s), parent)
+  await act(next, 'reveal', gift.id)
+  now += limit
+  await cron()
+  await answer(next, gift.id, 'none')
+  const second = rematchNotice(await view(s), parent, 7700)
+  assert.notEqual(second.id, first.id)
+  assert.equal(await notices(parent, 'rematchPayoutInvite'), 2)
+  assert.equal(second.read, false)
+  await api(next, 'reportLate', { id: gift.id, confirm: true })
+  rematchNotice(await view(s), parent) // no request for fresh consent during late-transfer review
+})
+
+for (const release of ['manual', 'expired']) {
+  test('rematch consent preserves the parent and open amount after an offered share is ' + release, async () => {
+    await clean()
+    const s = await student(), parent = await claim(s, 30000), donor = guest()
+    rematchNotice(await view(s), parent)
+    const retained = await matched(guest(), 22300)
+    await accept(s, retained)
+    const ref = await matched(donor, 7700)
+    if (release === 'manual') await act(donor, 'release', ref)
+    else now = (await part(ref)).expiresAt
+    const notice = rematchNotice(await view(s), parent, 7700)
+    assert.equal(notice.read, false)
+    assert.equal(await part(ref), null)
+    assert.equal((await part(retained)).state, 'authorized')
+    assert.deepEqual(rematchNotice(await view(s), parent, 7700), notice)
+    await act(s, 'report', retained, { category: 'missing', note: '미입금 확인 요청', confirm: true })
+    rematchNotice(await view(s), parent)
+  })
+}
+
+test('rematch consent skips a usable balance grant and the enabled student-confirmation path', async () => {
+  const { s, id } = await splitClaim(balancePayout)
+  const donor = guest(), gift = await direct(donor, 5000)
+  await act(donor, 'reveal', gift.id)
+  now += limit
+  await cron()
+  await answer(donor, gift.id, 'none')
+  const active = await view(s)
+  assert.equal(active.fundingImpact.instantAmount, 30000)
+  rematchNotice(active, id)
+  await cron()
+  assert.equal(await notices(id, 'rematchPayoutInvite'), 0)
+  await clean()
+  const parent = await claim(s, 7700), other = guest()
+  await enableConfirmation(parent, s)
+  const offer = await api(other, 'match', await confirmationForm(other, 7700))
+  await act(other, 'release', offer.id)
+  const enabled = await view(s)
+  assert.equal(enabled.fundingImpact.confirmAmount, 7700)
+  rematchNotice(enabled, parent)
+  await cron()
+  assert.equal(await notices(parent, 'rematchPayoutInvite'), 0)
+  assert.equal(await notices(parent, 'payoutRenewal'), 0)
+})
+
 test('payout renewal addresses only the partial applicant and prevents new manual offers', async () => {
   const { s, id, event, existing } = await renewalClaim()
   const other = await student(), donor = guest()

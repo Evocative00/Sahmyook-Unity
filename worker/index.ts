@@ -57,6 +57,8 @@ export default {
     }
     if(controller.cron==='* * * * *'){
       const {settleTransfers}=await import('../app/transfer-server')
+      const {settleDeadlines}=await import('../app/match-server')
+      const {queueRematchNotices}=await import('../app/rematch-notice-server')
       const {expirePayouts,prunePayoutLimits}=await import('../app/payout-server')
       const {settleReceipts}=await import('../app/receipt-followup-server')
       const {sendReceiptReminders}=await import('../app/match-mail-server')
@@ -67,7 +69,9 @@ export default {
         // An optional email failure must not roll back a notice or close.
         await sendReceiptReminders(now).catch(()=>{})
       }
-      await Promise.all([settleTransfers(5),expirePayouts(),prunePayoutLimits(),followUp()])
+      const [deadlines,,expired]=await Promise.all([settleDeadlines(),settleTransfers(5),expirePayouts(),prunePayoutLimits(),followUp()])
+      if(deadlines||expired)publicFunding.clear()
+      await queueRematchNotices()
       return
     }
     if(controller.cron!=='17 * * * *')return

@@ -23,7 +23,8 @@ import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,changeNotices,inbox,markRead} from '../match-server'
-import {confirmationEligible} from '../payout-policy'
+import {confirmationEligible,renewalRequired} from '../payout-policy'
+import {returnedOffer,withRematchNotices} from '../rematch-notice-server'
 import {isBalancePayout,assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout,sharesLeftForOwner} from '../payout-server'
 import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
 import {openLateSql,pausedSql,serverTime} from '../transfer-sql'
@@ -122,10 +123,6 @@ function claimCheckin(items:ReturnType<typeof parseScan>){
  return {coach,valid}
 }
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
-// A targeted renewal requires a fresh balance grant and an immediate checkout.
-// Older tabs cannot reserve a manual offer on these applications.
-const renewalRequired=`EXISTS(SELECT 1 FROM match_events e WHERE e.ref=r.id AND e.student=r.student
- AND e.kind='payoutRenewal' AND e.donor IS NULL)`
 const availability="SELECT r.id,r.created,r.student,r.payout,r.heldAccount,r.payoutUntil,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
@@ -326,7 +323,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  let displayConfig=legacyTab?{...config,urgentId:'suwings-upload-v1',
   urgent:'‘학적 증빙 제출’ 화면에서는 사진을 올리지 마세요. 브라우저에서 이 탭을 새로고침(F5)해 주세요. 이미 ‘수윙스 캡처 선택’이 보이면 그대로 진행하세요.'}:config
  if(legacyKey)mail.legacyKey=true
- const entries=user&&!operator?await inbox(user):[]
+ let entries=user&&!operator?await inbox(user):[]
+ if(user&&!operator&&!practice&&config.funding===1&&req.headers.has('x-ride-session')){
+  entries=await withRematchNotices(user,mine,entries)
+ }
  // Only the signed-in applicant may see a targeted reminder. A submission,
  // an expired final attempt or the event cutoff also retires unread notices.
  // Already open tabs do not know the new notification labels.
@@ -844,7 +844,8 @@ export async function performAction(req:Request,practice?:PracticeRole){
     sql("UPDATE parts SET state=?,changed=?,note=?,payment=?,sender=?,heldAccount=NULL,payoutUntil=NULL,accountOpenedAt=CASE WHEN state='offered' THEN 0 ELSE accountOpenedAt END,reportedAt=COALESCE(?,reportedAt),expiresAt=NULL,rev=rev+1 WHERE id=? AND rev=? AND state=?"+guardDeadline+guardConsent,next,changed,note,payment,sender,a==='send'?changed:null,id,r.rev,r.state,changed,...(a==='send'?[changed]:[])):
     sql('DELETE FROM parts WHERE id=? AND rev=? AND state=?'+guardDeadline,id,r.rev,r.state,changed)
    // Keep the parent summary and the per-donor transition in one transaction.
-   const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed),...(a==='receive'?[syncTimeout(id,changed)]:[])])
+   const result=await env.DB!.batch([change,...notices,parentUpdate(r.parent!,changed),...(a==='receive'?[syncTimeout(id,changed)]:[]),
+    ...(a==='release'?[returnedOffer(r.parent!,changed)]:[])])
    if(!result[0].meta.changes&&a==='send'&&r.transferExpiresAt&&r.transferExpiresAt<=Date.now()){
     await settleTransfers()
     throw new Alert(overdueText,409,'overdue')

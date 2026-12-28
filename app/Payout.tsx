@@ -109,7 +109,7 @@ export function ClaimPayout(){
  </section>
 }
 
-function PayoutOption({children}:{children:ReactNode}){
+function PayoutOption({rematch,children}:{rematch?:boolean;children:ReactNode}){
  const [enabled,setEnabled]=useState(false)
  useEffect(()=>{
   const clear=()=>setEnabled(false)
@@ -117,6 +117,10 @@ function PayoutOption({children}:{children:ReactNode}){
   return()=>window.removeEventListener('pagehide',clear)
  },[])
  return <section className="payout payout-resume" aria-label="교통비 수령 계좌">
+  {rematch&&<div role="status">
+   <strong className="payout-pending"><CircleAlert aria-hidden="true" size={18}/>새 후원자와 연결하려면 계좌를 다시 등록해 주세요</strong>
+   <p>교통비를 다시 신청할 필요는 없어요. 아래 ‘계좌 미리 등록’을 켜고 본인 계좌를 입력한 뒤 두 항목에 동의해 주세요.</p>
+  </div>}
   <label className="switch">
    <strong><Landmark size={18} aria-hidden="true"/>계좌 미리 등록 <small>선택</small></strong>
    <input data-payout-toggle type="checkbox" autoComplete="off" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>
@@ -129,9 +133,9 @@ function PayoutOption({children}:{children:ReactNode}){
 export function PayoutSetting({r,run}:{r:RecordView;run:Run}){
  const ref={id:r.id,rev:r.rev}
  const split=r.payoutSharesLeft!==undefined
- if(r.payoutRegistered)return <section className="payout">
+ if(r.payoutRegistered)return <section className="payout" data-payout-held={r.confirmPayout||undefined} tabIndex={r.confirmPayout?-1:undefined} aria-label="교통비 수령 계좌">
   <div className="row">
-   {r.confirmPayout?<strong className="payout-pending"><CircleAlert aria-hidden="true" size={18}/>즉시 후원 연결 보류</strong>:
+   {r.confirmPayout?<strong className="payout-pending"><CircleAlert aria-hidden="true" size={18}/>{r.needsRematchPayout?'새 후원자 연결을 위해 계좌 재등록이 필요해요':'즉시 후원 연결 보류'}</strong>:
     <strong><ShieldCheck aria-hidden="true" size={18}/>계좌 사전 등록 완료</strong>}
    <button type="button" className="link" onClick={()=>{
     if(window.confirm('미리 등록한 계좌를 삭제할까요? 다시 등록할 때까지 새 후원자가 연결되지 않아요. 교통비 신청과 이미 연결된 후원은 그대로 유지돼요.'))
@@ -153,6 +157,6 @@ export function PayoutSetting({r,run}:{r:RecordView;run:Run}){
   if(payout)void run('registerPayout',{...ref,payout},'전액 연결까지 최대 24시간 동안 즉시 제공할 계좌를 등록했어요.')
  }
  return <form method="post" noValidate onSubmit={submit}>
-  <PayoutOption><button className="btn main" type="submit">계좌 등록하기</button></PayoutOption>
+  <PayoutOption rematch={r.needsRematchPayout}><button className="btn main" type="submit">계좌 등록하기</button></PayoutOption>
  </form>
 }

@@ -140,7 +140,8 @@ export async function photo(file:File){
 export function AlumniBadge({children}:{children:ReactNode}){return <span className="alumni-badge"><GraduationCap aria-hidden="true"/>{children}</span>}
 export function RecordHead({r,personal=false,student=false}:{r:RecordView;personal?:boolean;student?:boolean}){
  const reviewing=r.parts?.some(p=>p.state==='hold')
- const status=r.autoClosed?'미확인 자동 마감':r.frozen?'송금 확인 필요':reviewing?'입금 확인 보류':r.state==='ready'&&r.parts?.length?'후원 진행 중':
+ const status=r.autoClosed?'미확인 자동 마감':r.frozen?'송금 확인 필요':reviewing?'입금 확인 보류':
+  student&&r.needsRematchPayout?'계좌 재등록 필요':r.state==='ready'&&r.parts?.length?'후원 진행 중':
   personal&&r.state==='authorized'?(student?'송금 알림 대기':r.transferExpiresAt||r.legacyTransfer?'송금 대기':'계좌 확인 전'):
   personal&&!student&&reportedLate(r)?'송금 확인 중':
   personal&&student&&r.state==='sent'?'입금 확인 필요':states[r.state]
@@ -181,7 +182,7 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {r.alumni&&<AlumniBadge>{student?'삼육대 동문 인증 후원자':'동문 인증 표시 중'}</AlumniBadge>}
  {r.cheer&&<div className="cheer"><b><Heart size={17} fill="currentColor"/>{student?'후원자가 보낸 응원':'내가 보낸 응원'}</b><p>{r.cheer}</p></div>}
  {s==='pending'&&<p>{r.ktx?.hold||'운영자가 증빙을 확인하고 있어요.'}</p>}
- {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&<p>{practice||r.payoutRegistered&&!r.confirmPayout?'후원자를 기다리고 있어요.':'심사를 통과했어요. 즉시 후원을 받으려면 계좌 제공 동의가 필요해요.'}</p>}
+ {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&!r.needsRematchPayout&&<p>{practice||r.payoutRegistered&&!r.confirmPayout?'후원자를 기다리고 있어요.':'심사를 통과했어요. 즉시 후원을 받으려면 계좌 제공 동의가 필요해요.'}</p>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&<PayoutSetting key={r.rev} r={r} run={run}/>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&typeof r.matchMail==='boolean'&&
   <MatchMailSetting key={String(r.matchMail)+String(r.receiptMail)} id={r.id} enabled={r.matchMail} receiptMail={r.receiptMail} run={run}/>}
@@ -235,6 +236,13 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  </article>
 }
 type RecordFocus=Pick<RideNotice,'ref'|'role'|'amount'>&{kind:RideNotice['kind']|'submitted'}
+function focusPayout(id:string){
+ const option=document.getElementById('record-'+id)?.querySelector<HTMLElement>('[data-payout-toggle],[data-payout-held]')
+ if(!option)return false
+ option.focus({preventScroll:true})
+ option.scrollIntoView({block:'center'})
+ return true
+}
 function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:PaymentSafety}){
  const signed=d.mail.verified,trip=d.taxi.current,settled=d.taxi.settlement
  const hasData=!!(d.inbox.length||d.mine.length||d.giving.length||d.lapsed?.length||d.disputes?.length||trip||settled)
@@ -251,10 +259,7 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
     if(photo){photo.focus({preventScroll:true});photo.scrollIntoView({block:'start'});return}
    }
    const card=document.getElementById('record-'+focus.ref)??document.getElementById('past-'+focus.ref)
-   if(focus.kind==='payoutInvite'){
-    const option=card?.querySelector<HTMLInputElement>('[data-payout-toggle]')
-    if(option){option.focus({preventScroll:true});option.scrollIntoView({block:'center'});return}
-   }
+   if(focus.kind==='payoutInvite'&&focusPayout(focus.ref))return
    const section=focus.kind==='submitted'&&focus.role==='student'?document.getElementById('my-applications'):null
    card?.focus({preventScroll:true});(section||card)?.scrollIntoView({block:'start'})
   },80)
@@ -265,6 +270,7 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
  const total=claims.reduce((n,r)=>n+r.amount,0)
  const incoming=d.mine.flatMap(r=>r.parts?.length?r.parts:active.includes(r.state)||r.state==='done'||r.state==='unconfirmed'?[r]:[])
  const past=d.mine.filter(r=>r.timeouts?.length&&!incoming.includes(r))
+ const rematch=d.mine.find(r=>r.needsRematchPayout)
  const verified=d.enrollment.state==='approved'||d.enrollment.state==='alumni'
  const label=({approved:'재학 인증 완료',alumni:'삼육대 동문 인증 완료',pending:(d.enrollment.kind==='alumni'?'졸업':'재학')+' 증빙 검토 중',rejected:'증빙 보완 필요',none:d.mail.school?'수윙스 재학 인증 필요':'동문 인증 필요'})[d.enrollment.state]
  const list=(rows:RecordView[],student:boolean)=>rows.map(r=><Card key={r.id} r={r} run={run} safety={safety} student={student} approved={signed&&!!d.mail.school&&d.enrollment.state==='approved'}/>)
@@ -318,6 +324,10 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
     <button key={id} type="button" aria-pressed={tab===id} onClick={()=>choose(id)}>{title}{n>0&&<span aria-hidden="true">{n}</span>}</button>)}
   </div>
   {tab===target&&ended}
+  {tab!=='apply'&&rematch&&<button type="button" className="btn soft" onClick={()=>{
+   choose('apply')
+   requestAnimationFrame(()=>focusPayout(rematch.id))
+  }}>새 후원자 연결을 위해 계좌 다시 등록하기<ChevronRight size={18} aria-hidden="true"/></button>}
   {tab==='apply'&&<section className="stack" id="my-applications">
    <div className="row"><h2>내 교통비 신청</h2>
     {!awaitingRecord&&d.mine.length>0&&access.approved&&<span className="small">{access.hasParking?'교내 주차비 신청 완료':access.complete&&access.left?'양쪽 모두 신청 완료':'남은 한도 '+won(access.left)}</span>}
@@ -630,7 +640,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const notices=usePhotoDeadline(d,offset)
  const photoInvite=!consolePage&&!loading&&!guided&&d.mail.verified&&notices.find(n=>n.kind==='photoInvite'&&!n.read)
  const invite=!consolePage&&!loading&&d.mail.verified&&!guided&&d.inbox.find(n=>
-  n.kind==='payoutInvite'&&n.role==='student'&&!n.read&&d.mine.some(r=>r.id===n.ref&&r.canRegisterPayout))
+  n.kind==='payoutInvite'&&n.role==='student'&&!n.read&&d.mine.some(r=>r.id===n.ref&&
+    (n.rematch?page!=='me'&&r.needsRematchPayout:r.canRegisterPayout)))
  const reminder=!consolePage&&!loading&&!guided&&page!=='me'&&!photoInvite&&!invite&&d.inbox.find(n=>
   (n.kind==='receiptNudge'||n.kind==='receiptFinal')&&n.role==='student'&&!n.read&&d.mine.some(r=>
     r.id===n.ref&&r.state==='sent'||r.parts?.some(p=>p.id===n.ref&&p.state==='sent')))
@@ -671,7 +682,9 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    </div>
  </aside>}
  {invite&&<aside className="payout payout-invite" aria-label="기존 교통비 신청 안내">
-   {invite.renewal?<><strong>남은 교통비를 후원받으려면 계좌를 다시 등록해 주세요</strong>
+   {invite.rematch?<><strong>새 후원자와 연결하려면 계좌를 다시 등록해 주세요</strong>
+    <p>기존 신청은 그대로예요. 남은 {won(invite.amount)}을 후원받으려면 마이페이지에서 본인 계좌를 등록하고 계좌 제공에 동의해 주세요.</p>
+   </>:invite.renewal?<><strong>남은 교통비를 후원받으려면 계좌를 다시 등록해 주세요</strong>
     <p>기존 신청과 후원 내역은 그대로예요. 마이페이지에서 ‘계좌 미리 등록’을 켜고 본인 계좌를 입력한 뒤 동의해 주세요.</p>
     <p>등록 후 최대 24시간 동안 남은 금액이 모두 연결될 때까지 인원 제한 없이 후원자가 바로 송금할 수 있어요. 계좌번호는 이 사이트에서만 입력하세요.</p>
    </>:<><strong>다시 신청하지 않고 계좌를 등록할 수 있어요</strong>

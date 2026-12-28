@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers'
+import {expiringRematches} from './rematch-notice-server'
 import {lock,unlock} from './private-fields'
 import {eligibleClaim} from './eligibility-server'
 import {payoutWindow,splitPayoutLimit,validAccount,validBank,validHolder} from './payout-policy'
@@ -77,7 +78,7 @@ export async function changePayout(id:string,student:string,rev:number,grant:Sto
   WHERE id=? AND student=? AND rev=? AND state IN ('pending','ready')${guard}`,
   grant?.payout??null,grant?.payoutUntil??null,id,student,rev,...(grant?[now]:[]))
  const [result]=await env.DB!.batch([update,sql(`UPDATE match_events SET studentRead=1
-  WHERE changes()>0 AND kind IN ('payoutInvite','payoutRenewal') AND ref=? AND student=? AND studentRead=0`,id,student)])
+  WHERE changes()>0 AND kind IN ('payoutInvite','payoutRenewal','rematchPayoutInvite') AND ref=? AND student=? AND studentRead=0`,id,student)])
  return result.meta.changes>0
 }
 
@@ -166,12 +167,13 @@ export async function expirePayouts(){
    UNION ALL SELECT 1 FROM parts WHERE ${unopened}
    UNION ALL SELECT 1 FROM parts WHERE ${unconfirmed} LIMIT 1`,now,now,now).first()
  if(!due)return false
- const [,,,removed]=await env.DB!.batch([
+ const [,,,,removed]=await env.DB!.batch([
   sql('UPDATE requests SET payout=NULL,heldAccount=NULL,payoutUntil=NULL,rev=rev+1 WHERE payoutUntil<=?',now),
   sql(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor)
    SELECT lower(hex(randomblob(16))),p.id,'expired',p.amount,p.payoutUntil,r.student,p.donor
    FROM (SELECT * FROM parts WHERE ${unopened}) p JOIN requests r ON r.id=p.parent`,now),
   sql(`UPDATE requests SET changed=?,rev=rev+1 WHERE id IN (SELECT parent FROM parts WHERE ${unopened})`,now,now),
+  expiringRematches(unopened,now),
   sql('DELETE FROM parts WHERE '+unopened,now),
   // Also erase the encrypted draft when nobody visits the site to settle the offer.
   sql('UPDATE parts SET heldAccount=NULL WHERE '+unconfirmed,now)
