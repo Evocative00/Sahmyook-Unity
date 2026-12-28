@@ -71,7 +71,22 @@
 .funding-impact dl,.funding-impact dd { margin: 0 }
 .funding-impact dd { font-weight: 700; color: var(--ink); font-size: 1.0625rem }
 .funding-breakdown>div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 8px }
-.funding-breakdown>div:first-child dd { color: var(--green) }
+.funding-breakdown>div:first-child { font-weight: 700 }
+.funding-detail {
+  background: #f5f8fc;
+  padding: 4px 12px;
+  font-size: .875rem;
+}
+.funding-available {
+  border-radius: 10px 10px 0 0;
+  margin-top: 6px;
+  padding-top: 9px;
+  color: var(--green);
+  font-weight: 700;
+}
+.funding-available dd { color: inherit }
+.funding-final { border-radius: 0 0 10px 10px; margin-bottom: 8px; padding-bottom: 9px }
+.funding-detail dd { font-size: 1rem }
 .funding-students {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
@@ -84,6 +99,7 @@
 .funding-students>div+div { border-left: 1px solid var(--line) }
 .funding-impact p { font-size: .875rem }
 @media(max-width:480px) {
+  .funding-detail { padding-inline: 8px }
   .funding-tabs button { flex-direction: column; font-size: .875rem }
   .funding-board table { font-size: .8125rem }
   .funding-sum strong { font-size: 1.0625rem }

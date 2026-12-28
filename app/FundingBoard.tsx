@@ -23,12 +23,14 @@ export function MyFunding({data:{myImpact}}:{data:Dashboard}){
  return <p className="note">이번 행사에서 신청자 {myImpact.students.toLocaleString('ko-KR')}명이 내 후원금 총 {won(myImpact.confirmed)}을 받았다고 확인했어요.</p>
 }
 
-export function FundingProgress({impact}:{impact:FundingImpact}){
- const {approved,confirmed,reserved,needed,applicants,supported,waiting}=impact
+export function FundingProgress({impact,practice=false}:{impact:FundingImpact;practice?:boolean}){
+ const {approved,confirmed,reserved,needed,instantAmount,confirmAmount,applicants,supported,waiting}=impact
  if(!approved)return <p className="funding-empty">영수증 검토가 끝나고 승인된 신청부터 집계해요.</p>
  // Never round an outstanding balance up to 100%.
  const percent=Math.floor(100*confirmed/approved)
  const unavailable=approved-confirmed-reserved-needed
+ const showOptions=!practice&&typeof instantAmount==='number'&&typeof confirmAmount==='number'
+ const needAccount=needed-instantAmount-confirmAmount
  return <div className="funding-impact">
   <div className="row">
    <span>이번 행사 수령 확인액</span>
@@ -40,9 +42,15 @@ export function FundingProgress({impact}:{impact:FundingImpact}){
   <progress aria-label="승인액 대비 수령 확인액" value={confirmed} max={approved}/>
   <dl className="funding-breakdown">
    <div><dt>추가로 필요한 후원금</dt><dd>{won(needed)}</dd></div>
+   {showOptions&&<>
+    <div className="funding-detail funding-available"><dt>지금 바로 후원 가능</dt><dd>{won(instantAmount)}</dd></div>
+    <div className={needAccount>0?'funding-detail':'funding-detail funding-final'}><dt>학생 확인 후 후원 가능</dt><dd>{won(confirmAmount)}</dd></div>
+    {needAccount>0&&<div className="funding-detail funding-final"><dt>계좌 재등록 대기</dt><dd>{won(needAccount)}</dd></div>}
+   </>}
    <div><dt>연결 후 수령 확인 전</dt><dd>{won(reserved)}</dd></div>
    {unavailable>0&&<div><dt>보류·마감 등으로 연결 불가</dt><dd>{won(unavailable)}</dd></div>}
   </dl>
+  {showOptions&&confirmAmount>0&&<p>‘학생 확인 후 후원’은 먼저 연결을 요청하는 방식이에요. 학생이 계좌를 입력하고 제공에 동의하면 송금할 수 있어요. 동의 기한은 후원 요청 화면에서 확인하세요.</p>}
   <dl className="funding-students">
    <div><dt>신청 승인</dt><dd>{applicants.toLocaleString('ko-KR')}명</dd></div>
    <div><dt>전액 수령</dt><dd>{supported.toLocaleString('ko-KR')}명</dd></div>
@@ -65,7 +73,7 @@ export function FundingBoard({data,practice=false}:{data:Dashboard;practice?:boo
   <div className="row">
    <h2>{practice?'연습용 후원 현황':'후원 현황'}</h2>
   </div>
-  {data.fundingImpact&&<FundingProgress impact={data.fundingImpact}/>}
+  {data.fundingImpact&&<FundingProgress impact={data.fundingImpact} practice={practice}/>}
   <div className="row">
    <h3>금액대별 누적 내역</h3>
    <div className="funding-sum" aria-live="polite">{view.heading} <strong>{won(view.amount)}</strong></div>

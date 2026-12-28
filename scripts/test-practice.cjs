@@ -172,7 +172,7 @@ async function exercise(mode) {
     const baseline = await json('/api', owner)
     assert.equal(baseline.config.accepting + baseline.config.funding, 0)
     assert.equal(baseline.stats.total, 7200)
-    const emptyImpact = { approved: 0, confirmed: 0, reserved: 0, needed: 0, applicants: 0, supported: 0, waiting: 0 }
+    const emptyImpact = { approved: 0, confirmed: 0, reserved: 0, needed: 0, instantAmount: 0, confirmAmount: 0, applicants: 0, supported: 0, waiting: 0 }
     assert.deepEqual(baseline.fundingImpact, emptyImpact)
     assert.equal(baseline.queue[0].id, live.id)
     assert.equal(baseline.queue[0].ktx, undefined)

@@ -656,7 +656,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  </aside>}
  {invite&&<aside className="payout payout-invite" aria-label="기존 교통비 신청 안내">
    <strong>다시 신청하지 않고 계좌를 등록할 수 있어요</strong>
-   <p>이미 접수한 교통비 신청은 그대로 유지돼요. 마이페이지에서 ‘계좌 미리 등록’을 켜고 동의하면, 승인 후 다음 후원자 한 명이 연결 즉시 송금할 수 있어요. 등록은 선택이며 계좌번호는 사이트 안에서만 입력하세요.</p>
+   <p>이미 접수한 교통비 신청은 그대로 유지돼요. 마이페이지에서 ‘계좌 미리 등록’을 켜고 동의하면, 승인 후 등록 기한 안에 연결되는 후원자가 바로 송금할 수 있어요. 등록은 선택이며 계좌번호는 사이트 안에서만 입력하세요.</p>
    <div className="row">
     <button type="button" className="btn main" disabled={busy} onClick={()=>{void run('readNotices',{ids:[invite.id]},'');openRecord(invite)}}>내 신청에서 계좌 등록하기</button>
     <button type="button" className="link" disabled={busy} onClick={()=>void run('readNotices',{ids:[invite.id]},'')}>닫기</button>

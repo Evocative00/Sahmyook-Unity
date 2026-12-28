@@ -36,6 +36,7 @@ function fundingFixture(t){
     payout TEXT,heldAccount TEXT,payoutUntil INTEGER);
   CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER);
   CREATE TABLE transfer_timeouts (parent TEXT,lateAt INTEGER,lateClosedAt INTEGER);
+  CREATE TABLE match_events (ref TEXT,kind TEXT,student TEXT,donor TEXT);
   CREATE TABLE student_mail (student TEXT,account TEXT,school INTEGER,code TEXT);
   CREATE TABLE enrollments (student TEXT,kind TEXT,state TEXT,hint TEXT);
   CREATE TABLE taxi_settlements (id TEXT,leader TEXT,confirmed INTEGER);
@@ -54,7 +55,7 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
  const baseline=await read()
  assert.equal(baseline.instantWaiting,0)
  assert.equal(baseline.verifiedMembers,1)
- assert.deepEqual(baseline.fundingImpact,{approved:0,confirmed:0,reserved:0,needed:0,applicants:0,supported:0,waiting:0})
+ assert.deepEqual(baseline.fundingImpact,{approved:0,confirmed:0,reserved:0,needed:0,instantAmount:0,confirmAmount:0,applicants:0,supported:0,waiting:0})
  assert.equal(baseline.stats.total,10000)
  db.exec(`
   INSERT INTO student_mail VALUES ('alumni-b','other',0,'other-mail');
@@ -65,7 +66,7 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
  `)
  const mixed=await read()
  assert.equal(mixed.verifiedMembers,2)
- assert.deepEqual(mixed.fundingImpact,{approved:11000,confirmed:7000,reserved:1500,needed:2500,applicants:2,supported:1,waiting:1})
+ assert.deepEqual(mixed.fundingImpact,{approved:11000,confirmed:7000,reserved:1500,needed:2500,instantAmount:0,confirmAmount:0,applicants:2,supported:1,waiting:1})
  assert.doesNotMatch(JSON.stringify(mixed),/student-|archived:|account|mail/)
  db.exec("UPDATE parts SET state='hold' WHERE state='sent'")
  assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0})
@@ -91,18 +92,50 @@ test('즉시 연결 건수는 같은 학생의 별도 신청을 구분하고, �
  assert.equal(baseline.fundingImpact.waiting,1)
  db.exec("UPDATE requests SET payout='private-grant',payoutUntil=(unixepoch()+60)*1000")
  const active=await read()
- assert.deepEqual(active,{...baseline,instantWaiting:2})
+ assert.deepEqual(active,{...baseline,instantWaiting:2,fundingImpact:{...baseline.fundingImpact,instantAmount:10000}})
  assert.doesNotMatch(JSON.stringify(active),/private-grant|payout|student-a|heldAccount/)
+ const check=async (count,available,awaiting)=>{
+  const {instantWaiting,fundingImpact:{needed,instantAmount}}=await read()
+  assert.deepEqual([instantWaiting,instantAmount,needed-instantAmount],[count,available,awaiting])
+ }
  db.exec("UPDATE requests SET heldAccount='manual' WHERE id='a'")
- assert.equal((await read()).instantWaiting,1)
+ await check(1,7000,3000)
  db.exec("UPDATE requests SET payoutUntil=unixepoch()*1000 WHERE id='b'")
- assert.equal((await read()).instantWaiting,0)
+ await check(0,0,10000)
  db.exec("UPDATE requests SET heldAccount=NULL,payoutUntil=(unixepoch()+60)*1000; UPDATE parts SET state='hold' WHERE parent='a'")
- assert.equal((await read()).instantWaiting,1)
+ await check(1,7000,0)
  db.exec("INSERT INTO transfer_timeouts VALUES ('b',1,0)")
- assert.equal((await read()).instantWaiting,0)
+ await check(0,0,0)
  db.exec("DELETE FROM transfer_timeouts; UPDATE enrollments SET state='rejected'")
- assert.equal((await read()).instantWaiting,0)
+ await check(0,0,0)
+})
+
+test('학생 확인 후 후원 가능액은 대상 신청의 남은 금액만 집계하고 즉시·재등록 대기액과 겹치지 않는다',async t=>{
+ const {db,read}=fundingFixture(t)
+ db.exec(`
+  INSERT INTO requests(id,student,state,amount,received) VALUES
+   ('a','student-a','ready',5000,0),('b','student-a','ready',7000,0),('c','student-a','ready',3000,0);
+  INSERT INTO parts VALUES ('a','offered',2000);
+  UPDATE requests SET payout='grant',payoutUntil=(unixepoch()+60)*1000 WHERE id='b';
+  INSERT INTO match_events VALUES
+   ('a','confirmationEnabled','student-a',NULL),('b','confirmationEnabled','student-a',NULL),
+   ('c','confirmationEnabled','student-b',NULL),('c','confirmationEnabled','student-a','donor');
+ `)
+ const check=async (instant,manual,account)=>{
+  const summary=await read()
+  const {needed,instantAmount,confirmAmount}=summary.fundingImpact
+  assert.deepEqual([instantAmount,confirmAmount,needed-instantAmount-confirmAmount],[instant,manual,account])
+  assert.doesNotMatch(JSON.stringify(summary),/student-|grant|confirmationEnabled|donor/)
+ }
+ await check(7000,3000,3000)
+ db.exec("UPDATE requests SET heldAccount='held' WHERE id='a'")
+ await check(7000,0,6000)
+ db.exec("UPDATE requests SET heldAccount=NULL; UPDATE parts SET state='hold'")
+ await check(7000,0,3000)
+ db.exec("UPDATE parts SET state='offered',amount=5000; UPDATE requests SET payoutUntil=unixepoch()*1000 WHERE id='b'")
+ await check(0,0,10000)
+ db.exec("DELETE FROM parts; DELETE FROM match_events WHERE ref='a'")
+ await check(0,0,15000)
 })
 
 test('가입·로그인·안내 간 조회만 공유하고, 홈·신청 전환 때 이전 응답을 버린다',async()=>{
@@ -158,9 +191,10 @@ test('공개 금액·건수만 10초 미만 보관하고, 변경 후 늦은 결�
  assert.equal((await cache.read(load)).stats.done,3)
  for(const instantWaiting of [0,2]){
   cache.clear()
-  const summary=await cache.read(async()=>({...first,instantWaiting,payout:'private'}))
-  assert.deepEqual(summary,{...first,instantWaiting})
-  assert.equal((await cache.read(load)).instantWaiting,instantWaiting)
+  const fundingImpact={needed:10000,instantAmount:instantWaiting?7000:0,confirmAmount:3000}
+  const summary=await cache.read(async()=>({...first,instantWaiting,fundingImpact,payout:'private'}))
+  assert.deepEqual(summary,{...first,instantWaiting,fundingImpact})
+  assert.deepEqual(await cache.read(load),summary)
  }
 })
 

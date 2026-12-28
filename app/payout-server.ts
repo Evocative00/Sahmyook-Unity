@@ -16,6 +16,10 @@ const heldPurpose=(id:string,student:string)=>JSON.stringify(['confirm-v1',id,st
 // every refresh. Authenticate it along with the application and original expiry.
 // The distinct format also prevents an older Worker from treating a split grant
 // as a single-use grant with an extended opening deadline.
+const balancePrefix='balance-v1:'
+const balancePurpose=(id:string,student:string,until:number)=>JSON.stringify(['balance-v1',id,student,until])
+export const isBalancePayout=(payout:string)=>payout.startsWith(balancePrefix)
+
 const splitPurpose=(id:string,student:string,until:number,left:number)=>
  JSON.stringify(['split-v1',id,student,until,left])
 async function sealSplit(id:string,student:string,until:number,left:number,details:unknown){
@@ -29,23 +33,28 @@ export function sharesLeftForOwner(payout:string){
 
 async function readGrant(g:Candidate){
  const {id,student,payout,payoutUntil}=g
+ if(isBalancePayout(payout)){
+  const details=await unlock(balancePurpose(id,student,payoutUntil),payout.slice(balancePrefix.length))
+  return {details,balance:true,sharesLeft:undefined}
+ }
  const sharesLeft=sharesLeftForOwner(payout)
  const details=sharesLeft?
   await unlock(splitPurpose(id,student,payoutUntil,sharesLeft),payout.slice(('split-v1:'+sharesLeft+':').length)):
   await unlock(purpose(id,student,payoutUntil),payout)
- return {details,sharesLeft}
+ return {details,sharesLeft,balance:false}
 }
 
 export async function preparePayout(id:string,student:string,input:unknown,now:number,atSubmission=false):Promise<Stored|null>{
  if(!input||typeof input!=='object'||Array.isArray(input))return null
  const {bank,holder,account,collect,share,version}=input as Record<string,unknown>
- const direct=share===true&&version===(atSubmission?'split-v1':'next-v1')
+ const direct=share===true&&(version==='balance-v1'||version===(atSubmission?'split-v1':'next-v1'))
  if(collect!==true||!direct||
   typeof bank!=='string'||!validBank(bank)||typeof holder!=='string'||!validHolder(holder)||
   typeof account!=='string'||!validAccount(account))return null
  const payoutUntil=now+payoutWindow
  const details={bank:bank.trim(),holder:holder.trim(),account:account.replace(/[- ]/g,'')}
- const payout=atSubmission?await sealSplit(id,student,payoutUntil,splitPayoutLimit,details):
+ const payout=version==='balance-v1'?balancePrefix+await lock(balancePurpose(id,student,payoutUntil),details):
+  atSubmission?await sealSplit(id,student,payoutUntil,splitPayoutLimit,details):
   await lock(purpose(id,student,payoutUntil),details)
  return {payout,payoutUntil}
 }
@@ -97,20 +106,21 @@ export async function assignOffer(o:Offer){
   const direct=o.direct&&(!bucket||!!await sql('SELECT 1 WHERE '+belowLimit,bucket).first())
   if(o.instantOnly&&!direct)return 'limited'
   const grant=direct?await sql(`SELECT id,student,payout,payoutUntil FROM (${select}) WHERE ${current}`,...args,created).first<Candidate>():null
-  // Only the legacy checkout may create a manual offer. An expired, withdrawn
-  // or consumed grant must never reserve any donor or student balance here.
+  // A manual offer requires its own checkout. An instant request must never
+  // reserve a balance after the grant expires, is withdrawn or is consumed.
   if(o.instantOnly&&!grant)return
   let payment:string|null=null,continuation:string|null=null,openUntil:number|null=null
   if(grant){
-   const {details,sharesLeft}=await readGrant(grant)
+   const {details,sharesLeft,balance}=await readGrant(grant)
    payment='v2:'+await lock('v2:'+partId+':'+user,details)
-   openUntil=sharesLeft?grant.payoutUntil:created+payoutWindow
-   if(sharesLeft&&sharesLeft>1){
+   openUntil=balance||sharesLeft?grant.payoutUntil:created+payoutWindow
+   if(balance)continuation=grant.payout
+   else if(sharesLeft&&sharesLeft>1){
     continuation=await sealSplit(grant.id,grant.student,grant.payoutUntil,sharesLeft-1,details)
    }
   }
   const filter=grant?` WHERE id=? AND student=? AND payout=? AND payoutUntil=? AND ${current}`+(bucket?' AND '+belowLimit:''):
-   direct?` WHERE NOT (${current})`:''
+   direct?` WHERE NOT (${current})`:" WHERE (payout IS NULL OR payout NOT LIKE 'balance-v1:%')"
   const compare=grant?[grant.id,grant.student,grant.payout,grant.payoutUntil,created]:direct?[created]:[]
   if(grant&&bucket)compare.push(bucket)
   const insert=sql(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,sender,cheer,rev,expiresAt,payment,accountOpenedAt,payoutUntil,heldAccount)
@@ -126,8 +136,9 @@ export async function assignOffer(o:Offer){
    SELECT ?,1,? WHERE changes()>0 ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,
    bucket,(window+1)*guestWindow))
   // 0028 consumes the exact old grant and advances rev on the winning insert.
-  // Restore a strictly smaller grant only in that same transaction, tied to
-  // this fresh payment. A loser must re-read the new ciphertext and balance.
+  // Keep the original deadline on a balance grant, decrement legacy shares.
+  // The same transaction re-checks the actual unallocated amount after INSERT.
+  // A full allocation, withdrawal or failed insert never restores permission.
   if(grant&&continuation)batch.push(sql(`UPDATE requests SET payout=?,payoutUntil=?
    WHERE id=? AND student=? AND state='ready' AND payout IS NULL AND heldAccount IS NULL
     AND ?>${serverTime}
