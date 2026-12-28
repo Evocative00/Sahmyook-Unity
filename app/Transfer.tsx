@@ -213,9 +213,11 @@ function LateReport({t,run}:{t:TransferTimeout;run:Run}){
 export function LapsedGifts({items,run,canGive}:{items?:TransferTimeout[];run:Run;canGive:boolean}){
  if(!items?.length)return null
  return <>{items.map((t,i)=><article key={t.id} className="box stack transfer-ended" tabIndex={-1} id={'record-'+t.id}>
-  <div className="row"><span className="tag off">연결 종료</span><strong>{won(t.amount)}</strong></div>
+  <div className="row"><span className="tag off">{t.releasedBy==='exception'?'운영자 예외 해제':'연결 종료'}</span><strong>{won(t.amount)}</strong></div>
   <h3>후원 연결이 종료되었습니다.</h3>
-  {!t.lateAt&&<p>미송금으로 종료된 금액은 다른 후원자와 연결될 수 있습니다.</p>}
+  {!t.lateAt&&<p>{t.releasedBy==='exception'
+   ?'송금 여부를 확인하지 못해 운영자가 예외적으로 연결을 해제했어요. 이미 이체했다면 아래에서 알려 주세요.'
+   :'미송금으로 종료된 금액은 다른 후원자와 연결될 수 있습니다.'}</p>}
   <p><b>이전에 확인한 계좌로 송금하지 말아 주세요.</b></p>
   <span className="small">연결 {showCode(t.id)}</span>
   {i===0&&canGive&&!openLate(t)&&<a className="btn main" href="#give"><Heart aria-hidden="true"/>다른 후원 참여하기</a>}
@@ -233,6 +235,10 @@ export function PastConnections({r,run}:{r:RecordView;run:Run}){
   {waiting?<p>교통비 신청은 유지되며 새로운 후원자를 기다리고 있습니다. 다시 신청하지 않아도 돼요.</p>
    :r.frozen?<p>송금 여부를 확인하는 동안 새 후원 연결을 잠시 멈췄어요. 교통비 신청은 그대로 유지돼요.</p>
    :r.state==='ready'&&<p>교통비 신청은 유지되며 새로운 후원자와 연결됐어요. ‘학생 동의 대기’인 연결만 계좌 제공 여부를 선택해 주세요.</p>}
-  {items.map(t=><div key={t.id} id={'past-'+t.id} tabIndex={-1} className="stack"><span className="small">연결 {showCode(t.id)} · {won(t.amount)}</span><LateReport t={t} run={run}/></div>)}
+  {items.map(t=><div key={t.id} id={'past-'+t.id} tabIndex={-1} className="stack">
+   <span className="small">연결 {showCode(t.id)} · {won(t.amount)}</span>
+   {t.releasedBy==='exception'&&<p>송금 여부를 확인하지 못해 운영자가 예외적으로 연결을 해제했어요. 이전 후원자에게 다시 송금을 요청하지 마세요.{!t.lateAt&&' 입금이 확인되면 아래에서 바로 알려 주세요.'}</p>}
+   <LateReport t={t} run={run}/>
+  </div>)}
  </section>
 }

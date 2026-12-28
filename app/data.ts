@@ -24,17 +24,17 @@ export type Dispute={
  id:string;ref:string;parent:string;amount:number;role?:'student'|'donor'|'operator'|'legacy'|'auto';automatic?:1|null;mine?:'student'|'donor'
  category:keyof typeof disputeCategories;state:'open'|'review'|'paid'|'released'|'cancelled'|'unconfirmed'
  opened:number;reviewed:number;closed:number;studentAnswer:Answer;donorAnswer:Answer;studentAt:number;donorAt:number
- version:number;detail?:string;resolution?:string;legacyDirect?:boolean
+ version:number;detail?:string;resolution?:string;legacyDirect?:boolean;canReleaseOnce?:boolean
 }
 export type DisputeParty='student'|'donor'
 export type PartyHistory={ids:string[];rematches:{caseId:string;ref:string;at:number}[]}
 export type DisputeHistory=Record<DisputeParty,PartyHistory[]>
-// A connection that passed its transfer deadline. Never carries account data.
+// Expired or exceptionally released connection. Never carries account data.
 export type TransferTimeout={
  id:string;parent:string;amount:number;mine?:'student'|'donor'
  openedAt?:number;deadline:number;expiredAt:number
  studentAnswer:''|'none'|'paid';studentAt:number;donorAnswer:''|'none'|'paid';donorAt:number
- releasedAt:number;releasedBy:''|'donor'|'operator'|'dispute';note?:string
+ releasedAt:number;releasedBy:''|'donor'|'operator'|'dispute'|'exception';note?:string
  lateAt:number;lateRole:''|'student'|'donor';lateAnswer:''|'none'|'paid'
  lateClosedAt:number;lateResult:''|'received'|'closed';lateNote?:string
  // Newer connections on the same claim. Operator only.

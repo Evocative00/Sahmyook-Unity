@@ -23,7 +23,7 @@
     "cloudflare:prepare": "node scripts/cloudflare.mjs prepare",
     "cloudflare:deploy": "node scripts/cloudflare.mjs deploy",
     "test:large": "npm run build && node scripts/test-event.cjs --large",
-    "test:accounts": "npm run build && node scripts/test-accounts.cjs && node scripts/test-taxi-custom.cjs && node scripts/test-ktx.cjs && node scripts/test-transfer.cjs && node scripts/test-receipt-followup.cjs && node scripts/test-proof-lifecycle.cjs",
+    "test:accounts": "npm run build && node scripts/test-dispute-exception.cjs && node scripts/test-accounts.cjs && node scripts/test-taxi-custom.cjs && node scripts/test-ktx.cjs && node scripts/test-transfer.cjs && node scripts/test-receipt-followup.cjs && node scripts/test-proof-lifecycle.cjs",
     "prebuild": "npm run prepare:ocr",
     "build": "vinext build && node scripts/build-admin-pages.mjs"
   },

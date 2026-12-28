@@ -62,6 +62,17 @@ function Decision({item:c,run,data}:CaseProps){
     {c.state==='unconfirmed'&&<Reopen item={c} run={run} data={data}/>}
   </>
   const unanswered=canCloseUnconfirmed(c,data.serverNow)
+  if(c.canReleaseOnce&&!unanswered&&c.studentAnswer==='none'&&!c.donorAnswer)return <div className="dd-pause">
+    <strong>후원자 미응답 · 송금 여부 미확인</strong>
+    <p>후원자가 송금 완료를 표시했습니다. 기존 연결을 해제하면 중복 입금될 수 있습니다. 기존 답변과 송금 표시를 보존하고, 양측에 추가 송금 중단을 안내합니다.</p>
+    <div className="row">
+      <span>이 신고 한 건만 다른 후원자에게 연결될 수 있도록 합니다.</span>
+      <button type="button" className="btn soft" onClick={()=>{
+        if(confirm('신고 '+showCode(c.id)+' · '+won(c.amount)+'\n후원자 미응답으로 송금 여부가 확인되지 않았습니다. 중복 입금 위험이 있습니다.\n기존 연결을 해제하고 이 건만 후원 대기로 돌릴까요?'))
+          void run('releaseDisputeOnce',{id:c.id,version:c.version,confirm:true},'기존 연결을 해제하고 후원 대기로 돌렸습니다.')
+      }}>이번 건만 후원 대기로 전환</button>
+    </div>
+  </div>
   if(!ready(c)&&!unanswered)return <div className="dd-pause">
     <strong>{issue(c)?'추가 확인 필요':'양측 답변 대기'}</strong>
     <p>{issue(c)?'양측 답변이 다르거나 문제가 남았습니다. 계좌번호와 다른 거래를 가린 이체확인증과 입금 내역에서 거래 시각·금액·처리 결과를 대조하세요.':'학생과 후원자가 각각 입금 내역과 송금 여부를 확인해야 합니다.'} 양측이 같은 결과를 확인할 때까지 수령 처리와 재배정을 보류합니다.</p>

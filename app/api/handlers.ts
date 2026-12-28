@@ -17,6 +17,7 @@ import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {buildDisputeHistory,historyQuery,type HistoryRow} from '../dispute-history-server'
+import {approvedOnce} from '../dispute-exception'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
@@ -32,7 +33,7 @@ import {donorSummaryQuery,fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
 import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
 import {supportContact} from '../support-contact'
-import {phases,defaults, type Config, type RecordView, type State, type Reconciliation, type ReconciliationEvent, type TransferTimeout} from '../data';
+import {phases,defaults, type Config, type Dispute, type RecordView, type State, type Reconciliation, type ReconciliationEvent, type TransferTimeout} from '../data';
 
 import {practiceAction,practiceIdentity,type PracticeRole} from './practice-server'
 import {failureLabels} from '../enrollment-feedback'
@@ -227,6 +228,9 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    if(confirmed)myImpact={confirmed:Number(confirmed),students:Number(students)}
   }
   disputes=cases.results
+  if(operator&&!practice){
+   for(const c of disputes)if(c.state==='review'&&await approvedOnce(c as Dispute,serverNow))c.canReleaseOnce=true
+  }
   const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
   // Cases are ordered newest first. A subsequent review supersedes the automatic close.
   const lastCase=new Map<string,boolean>()
@@ -473,6 +477,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
   return json({ok:true})
  }
  if(await settleAll()&&!practice)publicFunding.clear()
+ if(a==='releaseDisputeOnce'){
+  check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
+  return await disputeAction(b,user,admin)
+ }
  if(['startDispute','answerDispute','finishDispute','reopenDispute'].includes(a))return await disputeAction(b,user,admin)
  if(a==='readNotices'){
   check(user,'개인 내역을 먼저 불러오세요.',401)
