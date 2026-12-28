@@ -14,7 +14,7 @@ function label(n:RideNotice,current?:string){
  const student=n.role==='student'
  switch(n.kind){
   case 'photoInvite':return photoInviteTitle
-  case 'payoutInvite':return '기존 신청은 그대로 유지돼요. 마이페이지에서 수령 계좌를 미리 등록할 수 있어요.'
+  case 'payoutInvite':return n.renewal?'남은 교통비를 후원받으려면 수령 계좌를 다시 등록해 주세요.':'기존 신청은 그대로 유지돼요. 마이페이지에서 수령 계좌를 미리 등록할 수 있어요.'
   case 'approved':return '교통비 신청이 승인됐어요'
   case 'rejected':return '신청이 반려됐어요. 사유를 확인해 주세요'
   case 'matched':return student?(current==='offered'?'후원자가 연결됐어요. 동의 여부를 선택하세요':'후원자가 연결됐어요'):current==='offered'?'학생에게 동의를 요청했어요':'학생과 연결됐어요'
@@ -131,7 +131,7 @@ export function Inbox({data,run,onOpenRecord,onNotifications}:Props){
     {notices.length?<><p className="inbox-note">최근 40건까지 표시해요. 알림을 누르면 내역으로 이동해요.</p>
      <ul>{notices.map(n=><li key={n.id} className={n.read?'':'is-new'}>
       <button className="inbox-item" onClick={()=>select(n)}>
-       <span><span className="inbox-meta">{n.role==='student'?'신청':'후원'} · {won(n.amount)} · {showCode(n.ref)}</span>
+       <span><span className="inbox-meta">{n.renewal?'신청 잔액':n.role==='student'?'신청':'후원'} · {won(n.amount)} · {showCode(n.ref)}</span>
         <strong>{n.kind==='reminder'&&<Clock3 size={16}/>}{label(n,states.get(n.ref))}</strong>
         <time dateTime={new Date(n.at).toISOString()}>{when.format(n.at)}</time>{!n.read&&<em>안 읽음</em>}
        </span><ChevronRight size={17}/>

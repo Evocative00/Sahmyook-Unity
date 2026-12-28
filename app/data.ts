@@ -75,7 +75,7 @@ export type EnrollmentState={
 }
 export const phases={pre:'사전 인증',event:'총회 당일',return:'귀가 동행',settle:'후원·정산',closed:'행사 종료'} as const
 export type Phase=keyof typeof phases
-export type RideNotice={id:string;ref:string;kind:'photoInvite'|'payoutInvite'|'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder'|'unconfirmed'|'reopened'|'opened'|'overdue'|'unreceived'|'lapsed'|'late'|'lateClosed';role:'student'|'donor';amount:number;at:number;read:boolean}
+export type RideNotice={id:string;ref:string;renewal?:boolean;kind:'photoInvite'|'payoutInvite'|'approved'|'rejected'|'matched'|'accepted'|'sent'|'received'|'reported'|'reviewing'|'answered'|'released'|'resolved'|'expired'|'reminder'|'unconfirmed'|'reopened'|'opened'|'overdue'|'unreceived'|'lapsed'|'late'|'lateClosed';role:'student'|'donor';amount:number;at:number;read:boolean}
 export type FundingRange={range:'under5'|'5to10'|'10to20'|'over20';count:number;amount:number}
 export type FundingSummary={waiting:FundingRange[];progress:FundingRange[];done:FundingRange[]}
 export type FundingImpact={
