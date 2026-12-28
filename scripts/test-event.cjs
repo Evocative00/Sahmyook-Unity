@@ -238,6 +238,9 @@ async function drill() {
     ...ref(p), consent: true, bank: '모의', holder: '모의', account: '0'.repeat(10),
   }))
   await phase('모의 송금 표시', parts, 10, p => post(p.donor, 'send', { id: p.id, rev: p.rev + 1 }))
+  const closedProgress = await get()
+  assert.equal(closedProgress.fundingImpact, undefined)
+  assert.deepEqual(closedProgress.fundingTotals, { confirmed: 0, reported: total, autoClosed: 0 })
   await phase('학생 수령 확인', parts, 10, p => post(p.student, 'receive', { id: p.id, rev: p.rev + 2 }))
   const settled = await get(owner)
   const done = { waiting: 0, progress: 0, done: students.length, total }

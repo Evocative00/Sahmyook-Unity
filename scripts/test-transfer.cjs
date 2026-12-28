@@ -212,7 +212,7 @@ for (const [label, extra, viaCron] of [['600 seconds', 0, false], ['601 seconds'
   })
 }
 
-test('a timely report waits for the student and is never expired', async () => {
+test('a timely report stays reserved after automatic closure and permits late confirmation', async () => {
   const { s, donor, id, parent } = await linked()
   await act(donor, 'reveal', id)
   now += 5 * minute
@@ -220,9 +220,16 @@ test('a timely report waits for the student and is never expired', async () => {
   await Promise.all([1, 2, 3].map(() => api(donor, 'send', { id, rev })))
   assert.equal(await notices(id, 'sent'), 1)
   assert.equal((await part(id)).reportedAt, at)
-  now += 2 * day
+  now += 2 * day - 1
   await cron()
   assert.equal((await part(id)).state, 'sent')
+  assert.equal((await view('owner')).fundingImpact.reported, 30000)
+  now++
+  await cron()
+  assert.equal((await part(id)).state, 'unconfirmed')
+  assert.equal((await view('owner')).fundingImpact.autoClosed, 30000)
+  assert.equal((await view(s)).mine[0].parts[0].autoClosed, true)
+  assert.equal((await view(donor)).giving[0].autoClosed, true)
   assert.equal(await timeout(id), null)
   const before = (await view('owner')).stats
   assert.equal(before.total, 0, 'a report is not a receipt')

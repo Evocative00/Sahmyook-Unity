@@ -24,7 +24,7 @@ function MatchMail({stats}:{stats:NonNullable<MailCapacityState['matchMail']>}){
  const {used,limit,accepted,failed,skipped,paused}=stats
  return <section className="mail-delivery" aria-labelledby="match-mail-title">
   <div className="row">
-   <h3 id="match-mail-title">후원 연결 알림 메일</h3>
+   <h3 id="match-mail-title">후원 연결·수령 확인 메일</h3>
    <span className="small">한도 사용 {count(used)} / 하루 {count(limit)}</span>
   </div>
   {(paused||used>=limit)&&<p className="mail-webhook" role="status">
@@ -37,7 +37,8 @@ function MatchMail({stats}:{stats:NonNullable<MailCapacityState['matchMail']>}){
    <div><dt>발송 제외</dt><dd>{messages(skipped)}</dd></div>
   </dl>
   <p className="small">수신에 동의한 회원의 인증된 주소로만 보냅니다. Resend 접수 후에도 반송될 수 있습니다. 발송 제외 건은 한도에서 차감하지 않습니다.</p>
-  <p className="small">알림은 하루 5회까지, 인증번호 한도를 임시로 높인 동안만 300회까지 보냅니다. 두 한도는 별도이며 Resend 계정에서는 사용량을 합산합니다.</p>
+  <p className="small">수령 확인 안내에 {count(stats.receiptUsed??0)} 사용 · 공용 한도 중 하루 최대 {count(limit===300?100:2)}. 수령 확인 안내는 추가로 동의한 학생에게만 보내며 한도 부족 시 알림함에서 확인할 수 있어요.</p>
+  <p className="small">연결과 수령 확인 안내를 합쳐 하루 5회까지, 인증번호 한도를 임시로 높인 동안만 300회까지 보냅니다. 인증번호와 별도로 관리하며 Resend 계정에서는 사용량을 합산합니다.</p>
  </section>
 }
 
@@ -139,13 +140,13 @@ function MailControl({usage,run}:Props){
  const [saving,setSaving]=useState(false)
  async function toggle(){
   const warning=manualPaused
-   ?'학교 인증번호와 후원 연결 메일 발송을 재개할까요? 사용량과 기존 한도, Resend 대기 시간은 유지됩니다.'
-   :'가입·재설정용 인증번호와 후원 연결 메일 발송을 중지할까요? 이미 발급된 번호 확인과 Firebase 링크는 계속 이용할 수 있습니다.'
+   ?'학교 인증번호와 후원 연결·수령 확인 메일 발송을 재개할까요? 사용량과 기존 한도, Resend 대기 시간은 유지됩니다.'
+   :'가입·재설정용 인증번호와 후원 연결·수령 확인 메일 발송을 중지할까요? 이미 발급된 번호 확인과 Firebase 링크는 계속 이용할 수 있습니다.'
   if(saving||!confirm(warning))return
   setSaving(true)
   try{
    await run('mailPause',{paused:!manualPaused,previousRevision:pauseRevision},
-    manualPaused?'학교 인증번호와 후원 연결 메일 발송을 재개했습니다.':'학교 인증번호와 후원 연결 메일 발송을 일시 중지했습니다.')
+    manualPaused?'학교 인증번호와 후원 연결·수령 확인 메일 발송을 재개했습니다.':'학교 인증번호와 후원 연결·수령 확인 메일 발송을 일시 중지했습니다.')
   }finally{setSaving(false)}
  }
  return <div className="row mail-control">

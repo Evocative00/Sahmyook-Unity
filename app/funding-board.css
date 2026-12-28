@@ -45,6 +45,7 @@
 .funding-empty { text-align: center }
 .funding-impact {
   display: grid;
+  grid-template-columns: minmax(0,1fr);
   gap: 8px;
   font-variant-numeric: tabular-nums;
   color: var(--body);
@@ -54,23 +55,25 @@
 .funding-impact .row strong { color: var(--green); font-size: 1.25rem }
 .funding-amounts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px }
 .funding-amounts b { font-size: clamp(1.5rem,5vw,2rem); color: var(--ink); letter-spacing: -.02em }
-.funding-impact progress {
-  display: block;
-  appearance: none;
-  width: 100%;
-  height: 10px;
-  margin-bottom: 8px;
-  border: 0;
+.funding-meter {
+  display: flex;
+  height: 12px;
+  margin-block: 3px 5px;
   border-radius: 8px;
   overflow: hidden;
   background: var(--light);
 }
-.funding-impact progress::-webkit-progress-bar { background: var(--light) }
-.funding-impact progress::-webkit-progress-value { background: var(--primary); border-radius: 8px }
-.funding-impact progress::-moz-progress-bar { background: var(--primary); border-radius: 8px }
+.funding-received { background: #008666 }
+.funding-reported { background: var(--primary) }
+.funding-closed { background: repeating-linear-gradient(135deg,#659ce6 0 3px,#dbeafe 3px 6px) }
+.funding-legend { display: grid; gap: 3px }
+.funding-legend dt { display: flex; align-items: center; gap: 8px }
+.funding-legend i { flex: 0 0 10px; height: 10px; border-radius: 3px }
+.funding-explanation { border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 4px }
 .funding-impact dl,.funding-impact dd { margin: 0 }
-.funding-impact dd { font-weight: 700; color: var(--ink); font-size: 1.0625rem }
-.funding-breakdown>div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 8px }
+.funding-impact dd { font-weight: 700; color: var(--ink); font-size: 1.0625rem; overflow-wrap: normal }
+.funding-legend>div,.funding-breakdown>div { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 8px }
+.funding-legend dd,.funding-breakdown dd { min-width: 6em; text-align: right }
 .funding-breakdown>div:first-child { font-weight: 700 }
 .funding-detail {
   background: #f5f8fc;
@@ -99,6 +102,8 @@
 .funding-students>div+div { border-left: 1px solid var(--line) }
 .funding-impact p { font-size: .875rem }
 @media(max-width:480px) {
+  .funding-legend,.funding-breakdown { font-size: .875rem }
+  .funding-impact dd { font-size: 1rem }
   .funding-detail { padding-inline: 8px }
   .funding-tabs button { flex-direction: column; font-size: .875rem }
   .funding-board table { font-size: .8125rem }

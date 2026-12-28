@@ -2,6 +2,8 @@ import {env} from 'cloudflare:workers'
 import type {MailCapacityState} from '../data'
 import {addressId} from './mail-digest'
 import {pausedSql} from '../transfer-sql'
+import {normalSent,sentAt} from '../receipt-followup-sql'
+import {eligibleClaim} from '../eligibility-server'
 import {deliveryStats,holdKey} from './delivery-server'
 import type {Kind} from './deliver-mail'
 
@@ -53,6 +55,7 @@ export async function capacityState():Promise<MailCapacityState>{
   used,limit,until:byName.get(temporary)?.expires??0,pausedUntil:byName.get(pause)?.expires??0,resetAt:nextReset(now),
   manualPaused:pauseRevision%2===1,pauseRevision,turnstile:shieldReady(),
   matchMail:{used:count('match:stats:used'),limit:count(temporary)?matchRaised:matchDefault,
+   ...(count('match:stats:receipt')?{receiptUsed:count('match:stats:receipt')}:{}),
    accepted:count('match:stats:accepted'),failed:count('match:stats:failed'),skipped:count('match:stats:skipped'),
    paused:pauseRevision%2===1||byName.has(pause)||byName.has('match:pause')},
   signupUsed:Math.max(0,used-count(resets)),signupLimit:Math.floor(limit*9/10),
@@ -63,6 +66,7 @@ export async function capacityState():Promise<MailCapacityState>{
 // Offers have their own budget. Never take one of the six OTP slots per
 // second or the daily recovery reserve. The operator pause applies to both.
 const matchRaised=300,matchDefault=5
+const receiptRaised=100,receiptDefault=2
 export async function noteMatchMail(result:'accepted'|'failed'|'skipped',now:number){
  const until=nextReset(now)
  await q(`INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES(?,1,?)
@@ -80,33 +84,52 @@ export async function pauseMatchMail(until:number){
 export const matchMailOpen=`((p.state='offered' AND p.expiresAt>?2)
  OR (p.state='authorized' AND (p.payoutUntil>?2 OR (p.transferExpiresAt>?2 AND
   EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id AND m.kind='matched' AND m.payoutConsentAt IS NOT NULL)))))`
-export async function reserveMatchMail(part:string,email:string,cipher:string){
+// A single generic reminder covers the student's due splits. Keep a marker
+// for the full duration of this stage, including across the UTC quota reset.
+export type ReceiptStage=2|24
+const receiptSlot=(stage:ReceiptStage)=>'match:receipt:'+stage+':'
+const receiptWindow=(stage:ReceiptStage)=>(stage===2?22:24)*hour
+export function receiptMailOpen(stage:ReceiptStage,clock:'?1'|'?2'){
+ return `${normalSent('p','r')} AND ${sentAt('p')}<=${clock}-${stage*hour}
+   AND ${sentAt('p')}>${clock}-${(stage===2?24:48)*hour}
+   AND r.state='ready' AND r.email GLOB 'match-v2:*' AND ${eligibleClaim('r')}
+   AND NOT ${pausedSql('r.id')}
+   AND NOT EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket='${receiptSlot(stage)}'||m.address AND expires>${clock})`
+}
+export async function reserveMatchMail(part:string,email:string,cipher:string,stage?:ReceiptStage){
+ const address=stage?await addressId(email):null
  const [backoff,hold,once,recipient,cooldown]=await Promise.all([pauseKey(),holdKey(email),
-  addressId('match:part:'+part),addressId('match:daily:'+email),addressId('match:cooldown:'+email)])
+  stage?receiptSlot(stage)+address:addressId('match:part:'+part),addressId('match:daily:'+email),addressId('match:cooldown:'+email)])
+ const source=stage?`JOIN student_mail m ON m.student=r.student AND m.address=?11`:''
+ const eligible=stage?receiptMailOpen(stage,'?2'):`${matchMailOpen} AND r.state='ready' AND NOT ${pausedSql('r.id')}`
+ const receiptGate=stage?`WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:stats:receipt')>=
+   CASE WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket=?10) THEN ${receiptRaised} ELSE ${receiptDefault} END THEN -1`:''
+ const until=stage?'?12':'?11'
+ const receiptCount=stage?",('match:stats:receipt',?12)":''
  // A short burst may wait in this Worker. No provider call has yet occurred.
  for(let attempt=0;attempt<5;attempt++){
   const now=Date.now()
   const gate=`WITH gate AS MATERIALIZED (SELECT CASE
-    WHEN NOT EXISTS (SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id
-     WHERE p.id=?1 AND ${matchMailOpen} AND r.state='ready' AND r.email=?3
-     AND NOT ${pausedSql('r.id')}) THEN -1
+    WHEN NOT EXISTS (SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id ${source}
+     WHERE p.id=?1 AND r.email=?3 AND ${eligible}) THEN -1
     WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket IN (?4,?5,?6,?7,'match:pause')) THEN -1
     WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?8)=1 THEN -1
     WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?9)>=8 THEN -1
     WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:stats:used')>=
       CASE WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket=?10) THEN ${matchRaised} ELSE ${matchDefault} END THEN -1
+    ${receiptGate}
     WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:burst')>=2 THEN 1 ELSE 0 END AS status)`
-  const args=[part,now,cipher,backoff,hold,once,cooldown,manual,recipient,temporary]
+  const args=[part,now,cipher,backoff,hold,once,cooldown,manual,recipient,temporary,...(stage?[address]:[])]
   const [,decision,reserved]=await env.DB!.batch<{status:number}>([
    q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
    q(gate+' SELECT status FROM gate',...args),
-   q(gate+`,slots(bucket,expires) AS (VALUES (?6,?2+86400000),(?7,?2+60000),(?9,?11),
-     ('match:stats:used',?11),('match:burst',?2+1000))
+   q(gate+`,slots(bucket,expires) AS (VALUES (?6,?2+${stage?receiptWindow(stage):day}),(?7,?2+60000),(?9,${until}),
+     ('match:stats:used',${until}),('match:burst',?2+1000)${receiptCount})
      INSERT INTO auth_mail_quota(bucket,hits,expires) SELECT bucket,1,expires FROM slots,gate WHERE status=0
      ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,...args,nextReset(now))
   ])
-  if(reserved.meta.changes===5)return now
-  if(decision.results[0].status!==1||attempt===4)return null
+  if(reserved.meta.changes===(stage?6:5))return now
+  if(stage||decision.results[0].status!==1||attempt===4)return null
   await new Promise(resolve=>setTimeout(resolve,1100))
  }
  return null

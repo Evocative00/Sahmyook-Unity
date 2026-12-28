@@ -1,6 +1,6 @@
 import {env} from 'cloudflare:workers';
 import {lock,unlock,paymentReady} from '../private-fields'
-import {hasMatchMail,matchMailReady,prepareMatchMail,notifyMatch} from '../match-mail-server'
+import {hasMatchMail,hasReceiptMail,matchMailReady,prepareMatchMail,notifyMatch} from '../match-mail-server'
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
@@ -25,6 +25,8 @@ import {confirmationEligible} from '../payout-policy'
 import {isBalancePayout,assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout,sharesLeftForOwner} from '../payout-server'
 import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
 import {openLateSql,pausedSql,serverTime} from '../transfer-sql'
+import {normalSent,sentAt} from '../receipt-followup-sql'
+import {correctReceipt} from '../receipt-correction-server'
 import {donorSummaryQuery,fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
 import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
@@ -97,7 +99,7 @@ function error(e:unknown){
  if(e instanceof Error && /UNIQUE constraint/i.test(e.message))return json({error:'이미 접수된 신청 또는 진행 중인 연결이 있습니다. 내역을 확인해 주세요.'},409);
  return json({error:'처리하지 못했습니다. 새로고침하여 진행 상태를 먼저 확인해 주세요.'},500)
 }
-const basic=(r:Entry):RecordView=>({id:r.id,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed,expiresAt:r.state==='offered'?r.expiresAt:undefined,
+const basic=(r:Entry):RecordView=>({id:r.id,autoClosed:r.autoClosed||undefined,receiptDueAt:r.receiptDueAt||undefined,amount:r.amount,state:r.state,rev:r.rev,created:r.created,changed:r.changed,expiresAt:r.state==='offered'?r.expiresAt:undefined,
  transferExpiresAt:['authorized','overdue','sent'].includes(r.state)?r.transferExpiresAt??undefined:undefined,reportedAt:r.reportedAt??undefined});
 const paths=(r:Entry):string[]=>r.proof?JSON.parse(r.proof):[];
 const review=(r:Entry)=>({...basic(r),verifiedCode:!r.code.startsWith('direct:'),byMail:r.code.startsWith('mail:'),inbound:r.inbound,outbound:r.outbound,note:r.note||'',proof:paths(r).length});
@@ -180,6 +182,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  // Check the current gate after every cache hit. Only the isolated rehearsal
  // and the authenticated console can preview the event while funding is closed.
  const fundingImpact=practice||operator||config.funding===1?impact:undefined
+ // Closing the matching queue must not drop existing transfers from the public
+ // headline. Keep the private applicant counts and available amounts gated.
+ const fundingTotals=!fundingImpact&&impact&&(impact.reported||impact.autoClosed)?
+  {confirmed:impact.confirmed,reported:impact.reported||0,autoClosed:impact.autoClosed||0}:undefined
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
@@ -195,8 +201,9 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    disputeQuery(true,user),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
-   sql("SELECT * FROM requests WHERE student=? OR donor=? ORDER BY changed DESC",user,user),
-   sql("SELECT p.*,r.amount fullAmount,"+pausedSql('p.parent')+" paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
+   sql(`SELECT r.*,CASE WHEN ${normalSent()} THEN r.changed+172800000 END AS receiptDueAt
+    FROM requests r WHERE r.student=? OR r.donor=? ORDER BY r.changed DESC`,user,user),
+   sql(`SELECT p.*,r.amount fullAmount,CASE WHEN r.state='ready' AND ${normalSent('p')} THEN ${sentAt('p')}+172800000 END AS receiptDueAt,`+pausedSql('p.parent')+" paused,EXISTS(SELECT 1 FROM enrollments a WHERE a.student=p.donor AND a.state='alumni') alumni FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=? OR p.parent IN (SELECT id FROM requests WHERE student=?) ORDER BY p.changed DESC",user,user),
    disputeQuery(false,user),
    sql(donorSummaryQuery,user,user,user)
   ]
@@ -216,6 +223,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   }
   disputes=cases.results
   const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
+  // Cases are ordered newest first. A subsequent review supersedes the automatic close.
+  const lastCase=new Map<string,boolean>()
+  for(const c of disputes)if(!lastCase.has(String(c.ref)))lastCase.set(String(c.ref),!!c.automatic&&c.state==='unconfirmed')
+  for(const row of [...rows,...parts])if(row.state==='unconfirmed'&&lastCase.get(row.id))row.autoClosed=true
   const latest=new Map<string,Reconciliation>()
   if(operator){
    reconciliationLog=changes.results.map(v=>({
@@ -269,8 +280,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    }
    else if(r.student===user){
     if(practice==='student')info.practiceTrip=parseScan(r.scan)[0]?.practiceTrip
-    if(!practice&&(r.state==='pending'||r.state==='ready')&&(hasMatchMail(r.email)||matchMailReady()))
+    if(!practice&&(r.state==='pending'||r.state==='ready')&&(hasMatchMail(r.email)||matchMailReady())){
      info.matchMail=hasMatchMail(r.email)
+     if(hasReceiptMail(r.email))info.receiptMail=true
+    }
     if(!practice&&req.headers.has('x-ride-session')&&(r.state==='pending'||r.state==='ready')){
      if(r.payoutUntil&&r.payoutUntil>serverNow){
       info.payoutRegistered=true
@@ -307,7 +320,13 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const entries=user&&!operator?await inbox(user):[]
  // Only the signed-in applicant may see a targeted reminder. A submission,
  // an expired final attempt or the event cutoff also retires unread notices.
- const notices=entries.filter(n=>{
+ // Already open tabs do not know the new notification labels.
+ const notices=entries.map(n=>{
+  if(req.headers.get('x-ride-receipt-notices')==='1')return n
+  if(n.kind==='receiptNudge'||n.kind==='receiptFinal')return {...n,kind:'sent' as const}
+  if(n.kind==='receiptClosed')return {...n,kind:'unconfirmed' as const}
+  return n
+ }).filter(n=>{
   if(n.kind!=='photoInvite')return true
   if(practice||n.role!=='student'||!req.headers.has('x-ride-session')||
      !mail.verified||!mail.school||enrollment.state!=='approved'||
@@ -323,7 +342,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  })
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
+ return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
  }catch(e){return error(e)}
 }
 
@@ -651,7 +670,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    if(blocked==='hold')throw new Alert('신고 확인 중에는 새 후원을 연결할 수 없습니다. 내역에서 답변을 확인해 주세요.',409)
    if(blocked==='overdue')throw new Alert('송금 제한시간이 끝난 후원이 있습니다. 내역에서 송금 여부를 먼저 알려 주세요.',409)
    if(blocked==='active')throw new Alert('학생 동의나 송금을 기다리는 후원이 있습니다. 내역을 먼저 확인해 주세요.',409)
-   if(blocked==='limit')throw new Alert('수령 확인 대기가 '+pendingReceiptLimit+'건입니다. 한 건이 확인되면 다시 후원할 수 있습니다.',409)
+   if(blocked==='limit')throw new Alert('수령 확인 대기가 '+pendingReceiptLimit+'건입니다. 수령 확인이나 미확인 마감으로 대기 건수가 줄면 다시 후원할 수 있습니다.',409)
    if(version===null?pending>0:version!==await sql("SELECT COUNT(*) n FROM match_events WHERE donor=? AND kind='matched'",user).first('n'))
     throw new Alert('이전 후원 내역이 바뀌었습니다. 새로고침 후 다시 확인해 주세요.',409)
    if(confirmOnly)throw new Alert('지금 이 조건에 맞는 학생 확인 후 후원 건이 없어요. 연결되지 않았습니다.',409)
@@ -705,6 +724,14 @@ export async function performAction(req:Request,practice?:PracticeRole){
   if(a==='releaseUnopened'){requireAdmin();return await releaseUnopened(b,r)}
   const student=!!user&&r.student===user,donor=!!user&&r.donor===user
   check(admin||student||donor,'요청 권한이 없습니다.',403)
+  if(r.state==='unconfirmed'&&(a==='report'||a==='receive')){
+   check(!practice&&(student||donor),'당사자만 마감 내역을 정정할 수 있습니다.',403)
+   if(a==='receive')check(student,'신청자만 입금을 확인할 수 있습니다.',403)
+   if(a==='report')check(validReport(b),'신고 유형과 확인 항목을 선택하고 개인정보 없이 내용을 적어 주세요.')
+   check(await correctReceipt(r,a,b,student?'student':'donor',Date.now()),'최신 미확인 자동 마감 건인지 확인하세요. 다른 미확인 건은 운영진에게 재검토를 요청해 주세요.',409)
+   if(a==='report')await notify(a)
+   return json({ok:true})
+  }
   // Historical transfers may still be marked sent, received or disputed.
   // Do not make a new commitment or disclose an account without rechecking.
   if(a==='approve'||a==='accept'||a==='reveal'){

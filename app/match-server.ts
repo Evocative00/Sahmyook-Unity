@@ -58,6 +58,10 @@ export async function inbox(user:string):Promise<RideNotice[]>{
        AND r.state='ready' AND r.payout IS NULL AND r.heldAccount IS NULL AND r.payoutUntil IS NULL
        AND NOT ${pausedSql('r.id')}
        AND r.amount>COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0))))
+    AND (kind NOT IN ('receiptNudge','receiptFinal') OR (
+     (EXISTS(SELECT 1 FROM parts p WHERE p.id=match_events.ref AND p.state='sent')
+      OR EXISTS(SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.state='sent'))
+     AND (kind='receiptFinal' OR NOT EXISTS(SELECT 1 FROM match_events f WHERE f.ref=match_events.ref AND f.kind='receiptFinal'))))
     AND (kind<>'reminder'
      OR EXISTS(SELECT 1 FROM parts p WHERE p.id=ref AND p.state='offered')
      OR EXISTS(SELECT 1 FROM requests r WHERE r.id=ref AND r.state='offered'))

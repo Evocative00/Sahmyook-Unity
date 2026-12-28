@@ -58,7 +58,16 @@ export default {
     if(controller.cron==='* * * * *'){
       const {settleTransfers}=await import('../app/transfer-server')
       const {expirePayouts,prunePayoutLimits}=await import('../app/payout-server')
-      await Promise.all([settleTransfers(5),expirePayouts(),prunePayoutLimits()])
+      const {settleReceipts}=await import('../app/receipt-followup-server')
+      const {sendReceiptReminders}=await import('../app/match-mail-server')
+      const {publicFunding}=await import('../app/public-funding')
+      const now=Date.now()
+      const followUp=async()=>{
+        if(await settleReceipts(now))publicFunding.clear()
+        // An optional email failure must not roll back a notice or close.
+        await sendReceiptReminders(now).catch(()=>{})
+      }
+      await Promise.all([settleTransfers(5),expirePayouts(),prunePayoutLimits(),followUp()])
       return
     }
     if(controller.cron!=='17 * * * *')return
