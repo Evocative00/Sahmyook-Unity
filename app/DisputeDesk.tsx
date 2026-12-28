@@ -64,7 +64,8 @@ function Decision({item:c,run,data}:CaseProps){
   const unanswered=canCloseUnconfirmed(c,data.serverNow)
   if(c.canReleaseOnce&&!unanswered&&c.studentAnswer==='none'&&!c.donorAnswer)return <div className="dd-pause">
     <strong>후원자 미응답 · 송금 여부 미확인</strong>
-    <p>후원자가 송금 완료를 표시했습니다. 기존 연결을 해제하면 중복 입금될 수 있습니다. 기존 답변과 송금 표시를 보존하고, 양측에 추가 송금 중단을 안내합니다.</p>
+    <p>{data.queue.find(r=>r.id===c.parent)?.parts?.find(p=>p.id===c.ref)?.reportedAt
+      ?'후원자가 송금 완료를 표시했습니다.':'후원자가 계좌를 열었지만 송금 완료 표시는 없습니다.'} 기존 연결을 해제하면 중복 입금될 수 있습니다. 기존 답변과 이력을 보존하고 양측에 추가 송금 중단을 안내합니다.</p>
     <div className="row">
       <span>이 신고 한 건만 다른 후원자에게 연결될 수 있도록 합니다.</span>
       <button type="button" className="btn soft" onClick={()=>{

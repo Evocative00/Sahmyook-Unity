@@ -11,10 +11,14 @@ const sha = (text, encoding = 'base64') => createHash('sha256').update(text).dig
 const id = hex(6).toUpperCase(), ref = 'P' + hex(6).slice(1).toUpperCase(), parent = hex(6).toUpperCase()
 const amount = 9300, minute = 60000, created = Date.now() - 150 * minute
 const openedAt = created + minute, deadline = openedAt + 10 * minute, reportedAt = openedAt + minute
+const expired = process.argv.includes('--expired-share')
+const expiredAt = deadline + 1000, unreceived = expiredAt + minute
+const paid = expired ? 2700 : 0, total = amount + paid
+const sibling = 'P' + hex(6).slice(1).toUpperCase()
 const opened = created + 75 * minute, studentAt = opened + 5 * minute, reviewed = studentAt + minute
 const approval = sha([id, ref, parent, amount, opened, reviewed, studentAt].join('|'), 'hex')
 const source = fs.readFileSync(path.join(root, 'app/dispute-exception.ts'), 'utf8')
-const original = source.match(/const approval\s*=\s*['"]([a-f0-9]{64})['"]/)[1]
+const original = source.match(expired ? /const expiredApproval\s*=\s*['"]([a-f0-9]{64})['"]/ : /const approval\s*=\s*['"]([a-f0-9]{64})['"]/)[1]
 const files = fs.readdirSync(dist, { recursive: true }).filter(f => f !== 'index.js' && f.endsWith('.js'))
 const modules = ['index.js', ...files].map(file => {
   const filename = path.join(dist, file)
@@ -58,13 +62,19 @@ async function run() {
     stmt("INSERT INTO student_mail(student,address,code,account) VALUES(?,'student@example.test','mail:fixture','fixture')", student),
     stmt('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)', sha('student-session:' + session), student, Date.now() + 60 * minute),
     stmt("INSERT INTO enrollments(id,student,numberKey,state,note,hint,updated) VALUES(?,?,?,'approved','','suwings',?)", hex(), student, hex(), created),
-    stmt("INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev) VALUES(?,?,'mail:fixture',?,0,?,'ready',?,?,5)",
-      parent, student, amount, amount, created, opened),
+    stmt("INSERT INTO requests(id,student,code,inbound,outbound,amount,received,state,created,changed,rev) VALUES(?,?,'mail:fixture',?,0,?,?,'ready',?,?,5)",
+      parent, student, total, total, paid, created, opened),
     stmt(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev,accountOpenedAt,transferExpiresAt,reportedAt)
-      VALUES(?,?,?,?,'hold',?,?,4,?,?,?)`, ref, parent, donor, amount, created, opened, openedAt, deadline, reportedAt),
+      VALUES(?,?,?,?,'hold',?,?,4,?,?,?)`, ref, parent, donor, amount, created, opened, openedAt, deadline, expired ? null : reportedAt),
+    ...(expired ? [
+      stmt("INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev) VALUES(?,?,?,?,'done',?,?,3)",
+        sibling, parent, 'guest:' + sha(hex()), paid, created + minute, created + 2 * minute),
+      stmt(`INSERT INTO transfer_timeouts(id,parent,student,donor,amount,openedAt,deadline,expiredAt,studentAnswer,studentAt)
+        VALUES(?,?,?,?,?,?,?,?,'none',?)`, ref, parent, student, donor, amount, openedAt, deadline, expiredAt, unreceived),
+    ] : []),
     stmt(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,state,version,opened,reviewed,studentAnswer,studentAt)
       VALUES(?,?,?,?,?,?,'student','missing','모의 미입금','review',3,?,?,'none',?)`, id, ref, parent, amount, student, donor, opened, reviewed, studentAt),
-    ...Object.entries({ matched: created, opened: openedAt, sent: reportedAt, reported: opened, reviewing: reviewed })
+    ...Object.entries({ matched: created, opened: openedAt, ...(expired ? { overdue: deadline, unreceived } : { sent: reportedAt }), reported: opened, reviewing: reviewed })
       .map(([kind, at]) => stmt('INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,?,?,?,?,?)', hex(16), ref, kind, amount, at, student, donor)),
   ])
   const action = { action: 'releaseDisputeOnce', id, version: 3, confirm: true }
@@ -74,6 +84,9 @@ async function run() {
   assert.deepEqual(invitations(held), [])
   assert(!held.mine[0].needsRematchPayout)
   const originalCase = await stmt('SELECT * FROM disputes WHERE id=?', id).first()
+  const siblingRow = () => stmt('SELECT * FROM parts WHERE id=?', sibling).first()
+  const timeoutRow = () => stmt('SELECT * FROM transfer_timeouts WHERE id=?', ref).first()
+  const originalSibling = await siblingRow(), originalTimeout = await timeoutRow()
   assert.equal((await view('owner')).canReleaseOnce, true)
   await api('participantTab', action, 403)
   for (const who of ['student', 'donor']) {
@@ -100,6 +113,23 @@ async function run() {
   assert(!(await view('owner')).canReleaseOnce)
   await api('owner', action, 409)
   await stmt("UPDATE disputes SET donorAnswer='',donorAt=0 WHERE id=?", id).run()
+  if (expired) {
+    await stmt('UPDATE parts SET reportedAt=? WHERE id=?', reportedAt, ref).run()
+    await api('owner', action, 409)
+    await stmt('UPDATE parts SET reportedAt=NULL WHERE id=?', ref).run()
+    const sent = hex(16)
+    await stmt("INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,'sent',?,?,?,?)", sent, ref, amount, reportedAt, student, donor).run()
+    await api('owner', action, 409)
+    await stmt('DELETE FROM match_events WHERE id=?', sent).run()
+    await stmt("UPDATE transfer_timeouts SET donorAnswer='paid', donorAt=? WHERE id=?", Date.now(), ref).run()
+    await api('owner', action, 409)
+    await stmt("UPDATE transfer_timeouts SET donorAnswer='', donorAt=0 WHERE id=?", ref).run()
+    await stmt("UPDATE parts SET state='unconfirmed' WHERE id=?", sibling).run()
+    await api('owner', action, 409)
+    await stmt("UPDATE parts SET state='done' WHERE id=?", sibling).run()
+    assert.deepEqual(await timeoutRow(), originalTimeout)
+    assert.deepEqual(await siblingRow(), originalSibling)
+  }
   assert.deepEqual(await stmt('SELECT * FROM disputes WHERE id=?', id).first(), originalCase)
   const race = await Promise.all([api('owner', action, 'race'), api('owner', action, 'race')])
   assert.deepEqual(race.sort(), [200, 409])
@@ -112,13 +142,20 @@ async function run() {
   assert(!board.disputes[0].canReleaseOnce)
   const claim = board.queue.find(r => r.id === parent)
   assert.equal(claim.state, 'ready')
-  assert.equal(claim.received, 0)
+  assert.equal(claim.received, paid)
   assert.equal(claim.remaining, amount)
-  assert.equal(claim.parts.length, 0)
-  const history = await stmt('SELECT releasedBy,releasedAt,expiredAt,openedAt,deadline,studentAnswer,studentAt,donorAnswer,donorAt FROM transfer_timeouts WHERE id=?', ref).first()
-  assert.deepEqual(history, { releasedBy: 'exception', releasedAt: closed, expiredAt: 0, openedAt, deadline, studentAnswer: 'none', studentAt, donorAnswer: '', donorAt: 0 })
+  assert.deepEqual(claim.parts.map(p => p.id), expired ? [sibling] : [])
+  if (expired) {
+    assert.deepEqual(await siblingRow(), originalSibling)
+    const history = await timeoutRow()
+    assert.deepEqual(history, { ...originalTimeout, releasedBy: 'exception', releasedAt: closed, note: history.note })
+    assert.equal(await stmt("SELECT COUNT(*) n FROM match_events WHERE ref=? AND kind='sent'", ref).first('n'), 0)
+  } else {
+    const history = await stmt('SELECT releasedBy,releasedAt,expiredAt,openedAt,deadline,studentAnswer,studentAt,donorAnswer,donorAt FROM transfer_timeouts WHERE id=?', ref).first()
+    assert.deepEqual(history, { releasedBy: 'exception', releasedAt: closed, expiredAt: 0, openedAt, deadline, studentAnswer: 'none', studentAt, donorAnswer: '', donorAt: 0 })
+    assert.equal(await stmt("SELECT at FROM match_events WHERE ref=? AND kind='sent'", ref).first('at'), reportedAt)
+  }
   assert.equal(await stmt("SELECT COUNT(*) n FROM match_events WHERE ref=? AND kind='resolved'", ref).first('n'), 1)
-  assert.equal(await stmt("SELECT at FROM match_events WHERE ref=? AND kind='sent'", ref).first('at'), reportedAt)
   // A release restores the balance but does not grant a new donor account access.
   const [first, second] = await Promise.all([api('student'), api('student')])
   const [mine] = first.mine
@@ -168,7 +205,7 @@ async function run() {
     await offer(actor, true, 409)
     await offer(actor, false, 409)
   }
-  assert.equal((await api('owner')).queue.find(r => r.id === parent).parts.length, 0)
+  assert.equal((await api('owner')).queue.find(r => r.id === parent).parts.length, claim.parts.length)
   const payout = { ...require('./payout-fixture.cjs'), version: 'balance-v1' }
   await api('student', { action: 'registerPayout', id: parent, rev: seen.mine[0].rev, payout })
   const ready = await api('student')
@@ -181,7 +218,7 @@ async function run() {
   const matched = await offer('other', true, 200)
   assert.equal(matched.immediate, true)
   assert.equal(matched.amount, amount)
-  const connected = (await api('owner')).queue.find(r => r.id === parent).parts
+  const connected = (await api('owner')).queue.find(r => r.id === parent).parts.filter(p => p.id !== sibling)
   assert.equal(connected.length, 1)
   assert.equal(connected[0].state, 'authorized')
   assert.equal(connected[0].id, matched.id)
@@ -190,8 +227,9 @@ async function run() {
   await api('donor', { action: 'reportLate', id: ref, confirm: true })
   const frozen = (await api('owner')).queue.find(r => r.id === parent)
   assert.equal(frozen.frozen, true)
-  assert.equal(frozen.received, 0)
+  assert.equal(frozen.received, paid)
+  assert.deepEqual(await siblingRow(), originalSibling)
   assert.equal(frozen.timeouts[0].lateRole, 'donor')
-  console.log('Single-case release, private rematch notice, renewed payout consent, public donation forms and late transfer review passed')
+  console.log(expired ? 'Expired partial share' : 'Reported transfer', 'single-case release, private rematch notice, renewed payout consent, public donation forms and late transfer review passed')
 }
 run().finally(() => mf.dispose()).catch(error => { console.error(error); process.exitCode = 1 })
