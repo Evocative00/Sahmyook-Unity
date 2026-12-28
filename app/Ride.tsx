@@ -1,12 +1,12 @@
 'use client';
 import {useEffect,useState,useCallback,useRef, type ReactNode} from 'react';
-import {LogOut,CarTaxiFront,ChevronRight,Ticket,UserRound,Check,Menu,X,RefreshCw,ShieldCheck,House,Heart,Info,Route,LogIn,GraduationCap} from 'lucide-react';
+import {Camera,LogOut,CarTaxiFront,ChevronRight,Ticket,UserRound,Check,Menu,X,RefreshCw,ShieldCheck,House,Heart,Info,Route,LogIn,GraduationCap} from 'lucide-react';
 import {FundingBoard,FundingProgress,MyFunding} from './FundingBoard'
 import {EmergencyCall} from './EmergencyCall'
 import {UrgentNotice} from './UrgentNotice'
 import {AssemblyNotice} from './AssemblyNotice'
 import {ktxEvent} from './ktx'
-import {ktxPhotoMode} from './ktx-checkin'
+import {ktxPhotoMode,photoInviteDeadline,photoInviteTitle} from './ktx-checkin'
 import {Inbox} from './Inbox'
 import {MatchMailSetting} from './MatchMail'
 import {PayoutSetting} from './Payout'
@@ -242,6 +242,10 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
   choose(target)
   const timer=setTimeout(()=>{
    if(['reported','reviewing','answered','resolved','released','unconfirmed','reopened'].includes(focus.kind)&&focusDispute(focus.ref))return
+   if(focus.kind==='photoInvite'){
+    const photo=document.getElementById('onsite-photo')
+    if(photo){photo.focus({preventScroll:true});photo.scrollIntoView({block:'start'});return}
+   }
    const card=document.getElementById('record-'+focus.ref)??document.getElementById('past-'+focus.ref)
    if(focus.kind==='payoutInvite'){
     const option=card?.querySelector<HTMLInputElement>('[data-payout-toggle]')
@@ -329,6 +333,19 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
   </>}
   <p className="small">로그인은 이 탭에서 최대 12시간 유지됩니다. 공용 기기에서는 사용 후 로그아웃하세요. 비회원으로 참여한 내역은 로그아웃한 뒤 해당 브라우저나 개인 조회키로 확인할 수 있어요.</p>
  </div>
+}
+// Also hide the reminder in an idle tab if the next network refresh is late.
+function usePhotoDeadline(data:Dashboard,offset:number){
+ const end=data.inbox.some(n=>n.kind==='photoInvite')?photoInviteDeadline(data.ktxMission):0
+ const [,tick]=useState(0)
+ useEffect(()=>{
+  if(!end)return
+  const update=()=>tick(i=>i+1)
+  const timer=window.setTimeout(update,Math.max(0,end-Date.now()-offset+10))
+  document.addEventListener('visibilitychange',update)
+  return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',update)}
+ },[end,offset])
+ return Date.now()+offset<end?data.inbox:data.inbox.filter(n=>n.kind!=='photoInvite')
 }
 export default function Ride({consolePage=false,logout,practiceAvailable}:{consolePage?:boolean,logout?:string,practiceAvailable?:boolean}){
  const ownerConsole=consolePage&&logout==='/owner'
@@ -419,7 +436,10 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   let status=0
   try{
    const headers:Record<string,string>=consolePage?{'x-ride-console':'1'}:login?loginHeaders(login):receiptHeaders(readKey())
-   if(login)headers['x-ride-enrollment']=enrollmentFormat
+   if(login){
+    headers['x-ride-enrollment']=enrollmentFormat
+    headers['x-ride-photo-invite']='1'
+   }
    if(scope&&!consolePage)headers['x-ride-summary']=scope==='access'?'access':'public'
    const res=await fetch('/api',{cache:'no-store',headers,signal})
    if(i!==counter.current)return 'cancelled'
@@ -602,6 +622,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
  const menuCall=!consolePage&&page!=='taxi'&&page!=='login'&&page!=='verify'
  const guided=page==='apply'&&!studentsOnly&&!!d.config.accepting&&eligibility(d).canSelf
+ const notices=usePhotoDeadline(d,offset)
+ const photoInvite=!consolePage&&!loading&&!guided&&d.mail.verified&&notices.find(n=>n.kind==='photoInvite'&&!n.read)
  const invite=!consolePage&&!loading&&d.mail.verified&&!guided&&d.inbox.find(n=>
   n.kind==='payoutInvite'&&n.role==='student'&&!n.read&&d.mine.some(r=>r.id===n.ref&&r.canRegisterPayout))
  const openRecord=(n:RideNotice)=>{
@@ -616,7 +638,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
  <nav aria-label="주요 메뉴">{navLinks}</nav>
  {!consolePage&&!loading&&!d.mail.verified&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
- {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox {...props} onNotifications={setNotifications} onOpenRecord={openRecord}/>}
+ {!consolePage&&(d.mail.verified||!!(d.mine.length||d.giving.length||d.inbox.length))&&<Inbox data={{...d,inbox:notices}} run={run} onNotifications={setNotifications} onOpenRecord={openRecord}/>}
  {ownerConsole?<button className="personal" type="button" disabled={busy} onClick={signOutOwner} aria-label="운영자 로그아웃"><LogOut aria-hidden="true"/>로그아웃</button>:!consolePage&&(d.mail.verified||guest)&&<a className="personal" href="/#me" onClick={()=>toggle(false)}><UserRound/>{guest?'비회원 내역':'마이페이지'}{inProgress&&<i/>}</a>}
  <button ref={menuButton} className={menuCall?'hamburger all-menu':'hamburger'} type="button" aria-label="전체 메뉴" aria-expanded={menu} aria-controls={menu?'public-menu':undefined} onClick={()=>toggle(!menu)}>{menu?<X/>:<Menu/>}</button>
  {menu&&<nav id="public-menu" ref={menuPanel} className="shown" aria-label="전체 메뉴">{navLinks}{menuCall&&<EmergencyCall/>}</nav>}
@@ -624,6 +646,14 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
+ {photoInvite&&<aside className="payout payout-invite" aria-label="현장 사진 제출 안내">
+   <strong><Camera size={20} aria-hidden="true"/>{photoInviteTitle}</strong>
+   <p>마이페이지에서 촬영 미션을 확인하세요. 시간이 지났다면 현장에서 새 미션을 받고 5분 안에 사진을 제출해 주세요.</p>
+   <div className="row">
+    <button type="button" className="btn main" disabled={busy} onClick={()=>{void run('readNotices',{ids:[photoInvite.id]},'');openRecord(photoInvite)}}>현장 인증으로 이동</button>
+    <button type="button" className="link" disabled={busy} onClick={()=>void run('readNotices',{ids:[photoInvite.id]},'')}>닫기</button>
+   </div>
+ </aside>}
  {invite&&<aside className="payout payout-invite" aria-label="기존 교통비 신청 안내">
    <strong>다시 신청하지 않고 계좌를 등록할 수 있어요</strong>
    <p>이미 접수한 교통비 신청은 그대로 유지돼요. 마이페이지에서 ‘계좌 미리 등록’을 켜고 동의하면, 승인 후 다음 후원자 한 명이 연결 즉시 송금할 수 있어요. 등록은 선택이며 계좌번호는 사이트 안에서만 입력하세요.</p>

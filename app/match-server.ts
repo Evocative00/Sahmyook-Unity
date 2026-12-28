@@ -46,6 +46,8 @@ export async function inbox(user:string):Promise<RideNotice[]>{
    CASE WHEN student=? THEN studentRead ELSE donorRead END seen
    FROM match_events
    WHERE (student=? OR donor=?) AND payoutConsentAt IS NULL
+    AND (kind<>'photoInvite' OR (donor IS NULL AND EXISTS(
+     SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.student=match_events.student AND r.state='pending')))
     AND (kind<>'payoutInvite' OR (donor IS NULL AND EXISTS(
      SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.student=match_events.student
        AND r.state IN ('pending','ready') AND r.payoutUntil IS NULL

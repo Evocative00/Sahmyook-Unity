@@ -28,6 +28,12 @@ export type KtxMission={
 }
 export type KtxReview={id:string;rev:number;gesture:number;submitted:number;similar:number}
 
+export const photoInviteTitle='오늘 '+checkinClosesAt+' 전에 현장 인증 사진을 제출해 주세요'
+export function photoInviteDeadline(m:KtxMission|undefined){
+ if(!m||m.state!=='issued'||m.submitted!=null)return 0
+ return m.attempts>=ktxMaxAttempts?Math.min(m.expires,ktxWindow.end):ktxWindow.end
+}
+
 export const checkinExpired='현장 인증 시간이 끝났어요. 운영진에게 문의해 주세요.'
 export const checkinRequired='총회 현장 미션 사진으로 한 번 인증해 주세요.'
 // Only the approved photo's submission time gates attendance. Operators

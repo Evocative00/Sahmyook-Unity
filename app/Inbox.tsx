@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Bell,BellRing,CheckCheck,ChevronRight,Clock3,X} from 'lucide-react'
 import {showCode,won,type Dashboard,type RideNotice} from './data'
+import {photoInviteTitle} from './ktx-checkin'
 import {transferMinutes} from './transfer-policy'
 import type {Run} from './Ride'
 import {storedKey} from './Receipt'
@@ -12,6 +13,7 @@ const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric
 function label(n:RideNotice,current?:string){
  const student=n.role==='student'
  switch(n.kind){
+  case 'photoInvite':return photoInviteTitle
   case 'payoutInvite':return '기존 신청은 그대로 유지돼요. 마이페이지에서 수령 계좌를 미리 등록할 수 있어요.'
   case 'approved':return '교통비 신청이 승인됐어요'
   case 'rejected':return '신청이 반려됐어요. 사유를 확인해 주세요'

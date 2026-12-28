@@ -151,7 +151,7 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
  if(m&&submitted===m.id)return <Submitted submitted={null}/>
  if(active&&open&&m){
   const checked=!!session&&session===currentLogin()?.session
-  return <section className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="총회 현장 인증">
+  return <section id={standalone?undefined:'onsite-photo'} tabIndex={-1} className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="총회 현장 인증">
    {!standalone&&<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>총회 현장 인증</h3><MissionHelp contact={d.config.contact}/></div>}
    <MissionCamera key={m.id+'-'+m.rev} mission={m} seconds={seconds} configRev={d.config.rev}
     checked={checked} onConsent={value=>consent(value?currentLogin()?.session||'':'')}
@@ -166,7 +166,7 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
   finally{setIssuing(false)}
  }
  const instructions=standalone&&!ended&&!exhausted
- return <section className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="총회 현장 인증">
+ return <section id={standalone?undefined:'onsite-photo'} tabIndex={-1} className={standalone?'ktx-checkin ktx-standalone':'box ktx-checkin'} aria-label="총회 현장 인증">
   {!standalone?<div className="ktx-head"><Camera size={20} aria-hidden="true"/><h3>총회 현장 인증</h3><span>{status}</span></div>:
    (ended||exhausted)&&<h2>{status}</h2>}
   {instructions?<MissionSteps attempts={m?.attempts??0} open={open}/>:
