@@ -104,6 +104,8 @@ const answer = (who, id, value, status) => act(who, 'answerTransfer', id, { answ
 // Drain the pool so each case only sees its own claim.
 async function clean() {
   for (const t of ['disputes', 'match_events', 'parts', 'transfer_timeouts', 'requests']) await db.prepare('DELETE FROM ' + t).run()
+  // Miniflare can supply a default guest IP. Keep its counters local to each case.
+  await db.prepare("DELETE FROM auth_mail_quota WHERE bucket GLOB 'payout:*'").run()
 }
 async function linked(amount = 30000, max = amount) {
   await clean()
@@ -696,7 +698,9 @@ test('payout burst on a shared guest network falls back to manual consent withou
       assert.equal((await act(donor,'reveal',result.body.id)).account,account)
     }
   }
-  const quota=await one("SELECT * FROM auth_mail_quota WHERE bucket GLOB 'payout:*'")
+  const {results}=await db.prepare("SELECT bucket,hits FROM auth_mail_quota WHERE bucket GLOB 'payout:*'").all()
+  assert.equal(results.length,1)
+  const [quota]=results
   assert.equal(quota.hits,6)
   assert(!quota.bucket.includes('192.0.2.12'))
   now+=10*minute
