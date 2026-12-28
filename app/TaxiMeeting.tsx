@@ -5,6 +5,7 @@ import {Support} from './Support'
 import {Note,type Run} from './Ride'
 import {showCode,type Dashboard,type MyTrip,type TaxiSettlement,type TaxiSignal} from './data'
 import {TaxiBadge,Portrait} from './TaxiBadge'
+import {TaxiMeetingMap} from './TaxiMeetingMap'
 import {LeaveTrip,TripActions} from './TaxiActions'
 import {directionTag} from './taxi-text'
 import {taxiStatus} from './taxi-status'
@@ -53,6 +54,7 @@ function Roster({trip:t,run,active,now}:Pick<Props,'trip'|'run'|'now'>&{active:b
     <Portrait alias={p.alias}/>
     <div><b>{p.alias}{p.me?' (나)':''}</b>{p.leader&&<span>대표</span>}
      <p>{p.signal?signals[p.signal]:p.arrived?'도착했어요':p.ready?'참여 확인':'참여 중'}</p>
+     {p.fallback&&<p className="tx-proposed">대체 장소 제안</p>}
     </div>
     {p.approved&&(t.pinUntil||0)>now?<span className="tag">탑승 동의</span>:p.arrived&&<span className="tag">도착</span>}
    </li>)}
@@ -140,6 +142,7 @@ export function Meeting({trip:t,data,run,now}:Props){
  return <section className="box stack ticket taxi-meeting" tabIndex={-1}>
   <div className="row"><h2>내 택시 동행 <span className="tag off">{directionTag[t.direction]}</span></h2><span className="tag" role="status">{mins>0?'출발 '+timeLeft+' 전':mins===0?'출발 시간':'출발 '+(-mins)+'분 경과'}</span></div>
   <TaxiBadge trip={t}/>
+  {data.taxi.verified&&<TaxiMeetingMap trip={t} active={active} run={run}/>}
   {t.size===1&&t.state==='paused'?<div className="tx-next" role="status">
    <b>이 시간에는 새 일행을 받지 않아요.</b>
    <p>다른 방을 찾으려면 동행에서 나와 주세요.</p>

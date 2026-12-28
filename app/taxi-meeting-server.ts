@@ -7,13 +7,17 @@ const reply=(error?:string,status=409)=>Response.json(error?{error}:{ok:true},{s
 const stale='조 구성이 바뀌었거나 처리할 수 없는 상태예요. 새로고침하고 다시 확인해 주세요.'
 const names=['토끼','고래','곰','고양이']
 const signals:TaxiSignal[]=['here','walking','late','looking','calling','cancel','ready']
-const releaseAfter="CASE WHEN signal='late' THEN 600000 ELSE 300000 END"
+// Prefix the existing signal so a proposal cannot check anyone in, remove the
+// late grace period, or change a boarding vote. Normal signals replace both.
+const releaseAfter="CASE WHEN signal IN ('late','fallback:late') THEN 600000 ELSE 300000 END"
 
 // Only return a roster to an active member. No seat tokens or student keys
 // leave the query, and only the elected representative can see the PIN.
 export async function meetingDetails(t:MyTrip,user:string,now:number){
  const {results}=await q(`SELECT m.student=? me, m.student=s.leader leader, m.arrived,m.marker,m.ready,m.seat,
-   CASE WHEN m.signal='calling' AND m.student IS NOT s.leader THEN NULL ELSE m.signal END signal,
+   substr(m.signal,1,9)='fallback:' fallback,
+   CASE WHEN m.signal IN ('calling','fallback:calling') AND m.student IS NOT s.leader THEN NULL
+    WHEN substr(m.signal,1,9)='fallback:' THEN nullif(substr(m.signal,10),'') ELSE m.signal END signal,
    m.approved=s.round approved,s.round,s.pinUntil,
    CASE WHEN s.leader=? AND s.pinUntil>? THEN s.pin END pin,
    (m.arrived=0 AND ?>=t.departure+${releaseAfter}) removable
@@ -22,12 +26,12 @@ export async function meetingDetails(t:MyTrip,user:string,now:number){
    WHERE m.trip=? AND m.team=? AND coalesce(s.confirmed,0)=0 AND EXISTS(
      SELECT 1 FROM members self WHERE self.trip=m.trip AND self.team=m.team AND self.student=? AND self.stamp=?)
    ORDER BY m.rowid`,user,user,now,now,t.id,t.team,user,t.stamp)
-  .all<{me:number;leader:number;arrived:number;marker:string;seat:number|null;signal:TaxiSignal|null;ready:number;approved:number;round:string|null;pin:string|null;pinUntil:number|null;removable:number}>()
+  .all<{me:number;leader:number;arrived:number;marker:string;seat:number|null;signal:TaxiSignal|null;fallback:number|null;ready:number;approved:number;round:string|null;pin:string|null;pinUntil:number|null;removable:number}>()
  if(!results.length)return
  t.round=results[0].round||t.sign
  t.pinUntil=results[0].pinUntil||undefined
  t.pin=results[0].pin||undefined
- t.roster=results.map((m,i)=>({alias:names[m.seat??i],me:!!m.me,leader:!!m.leader,arrived:!!m.arrived,signal:m.signal,ready:!!m.ready,approved:!!m.approved&&(m.pinUntil??0)>now}))
+ t.roster=results.map((m,i)=>({alias:names[m.seat??i],me:!!m.me,leader:!!m.leader,arrived:!!m.arrived,signal:m.signal,...(m.fallback?{fallback:true}:{}),ready:!!m.ready,approved:!!m.approved&&(m.pinUntil??0)>now}))
  t.removable=results.filter(m=>m.removable).length
  if(t.removable)t.removalKey=results.filter(m=>m.removable).map(m=>m.marker).join(',')
  t.size=t.roster.length
@@ -51,6 +55,17 @@ export async function meetingAction(b:Record<string,unknown>,user:string,now:num
   return alert.meta.changes?reply():reply('접수 중인 신고가 있거나 조가 변경됐어요. 위급할 때는 112로 신고하세요.')
  }
  if(b.action==='taxiSignal'){
+  if(b.signal==='fallback'||b.signal==='fallbackOff'){
+   const r=await (b.signal==='fallbackOff'
+    ?q(`UPDATE members SET signal=nullif(substr(signal,10),'') WHERE ${active} AND substr(signal,1,9)='fallback:'`,user,trip,stamp)
+    :q(`UPDATE members SET signal='fallback:'||coalesce(signal,'')
+      WHERE ${active} AND signal IS NOT 'cancel' AND coalesce(substr(signal,1,9),'')<>'fallback:'
+      AND EXISTS(SELECT 1 FROM trips t WHERE t.id=members.trip AND t.departure<=?)
+      AND EXISTS(SELECT 1 FROM members m WHERE m.trip=members.trip AND m.team=members.team AND m.student<>members.student)
+      AND EXISTS(SELECT 1 FROM members m WHERE m.trip=members.trip AND m.team=members.team AND m.arrived=0)`,
+     user,trip,stamp,now+900000)).run()
+   return r.meta.changes?reply():reply(stale)
+  }
   const signal=text(b.signal) as TaxiSignal
   if(!signals.includes(signal))return reply('목록에서 상태를 선택해 주세요.',400)
   const r=await q(`UPDATE members SET signal=?,ready=?,arrived=CASE

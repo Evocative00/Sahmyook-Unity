@@ -9,6 +9,8 @@ import {AssemblyNotice} from './AssemblyNotice'
 import {ktxEvent} from './ktx'
 import {ktxPhotoMode,photoInviteDeadline,photoInviteTitle} from './ktx-checkin'
 import {Inbox} from './Inbox'
+import {TaxiWatches,useTaxiWatches,VacancyBanner} from './TaxiWatches'
+import type {Vacancy} from './taxi-watch'
 import {MatchMailSetting} from './MatchMail'
 import {PayoutSetting} from './Payout'
 import {hasLiveActivity,isAccessPage,readScope,refreshDelay,refreshGate,type ReadScope} from './refresh-policy'
@@ -512,7 +514,14 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
   go();window.addEventListener('hashchange',go);window.addEventListener('storage',changed);window.addEventListener('pageshow',restored)
   return ()=>{invalidate();window.removeEventListener('hashchange',go);window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored)}
  },[sync,consolePage,invalidate,ownerConsole])
- const participating=hasLiveActivity(d)
+ const [vacancy,reviewVacancy]=useState<Vacancy>()
+ const watches=useTaxiWatches(d,offset,consolePage,room=>{
+  const open=()=>{reviewVacancy(room);toggle(false);jump('taxi')}
+  if(applicationGuard.current)applicationGuard.current.ask(open)
+  else open()
+ })
+ useEffect(()=>{if(!d.mail.verified)reviewVacancy(undefined)},[d.mail.verified])
+ const participating=hasLiveActivity(d)||!!watches?.items.length
  const gathering=d.taxi.currents?.find(t=>t.selfService&&!t.confirmed&&t.departure-d.serverNow<=900000&&t.departure-d.serverNow>=-1800000)
  const meetingOpen=!!gathering&&(page==='taxi'||page==='me')
  useEffect(()=>{
@@ -666,7 +675,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const refresh=<button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button>
  const heading=<div className="row heading"><h1>{title}</h1>{refresh}</div>
  const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
- return <>
+ return <TaxiWatches.Provider value={watches}>
  <header className={consolePage?undefined:"public-header"}><div className="wrap bar"><a className="brand" href="/#home" onClick={()=>toggle(false)}><img src="/syu.png" alt="삼육대학교" width="40" height="40"/>삼육동행</a><span className="badge">비공식 · 자율 운영</span>
  <nav aria-label="주요 메뉴">{navLinks}</nav>
  {!consolePage&&!loading&&!d.mail.verified&&<a className="signin-link" href="/#login" onClick={()=>toggle(false)}>로그인</a>}
@@ -712,6 +721,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  </aside>}
  {!consolePage&&!loading&&!meetingOpen&&gathering&&<a href="#taxi" className="menu-row" aria-live="polite"><CarTaxiFront aria-hidden="true"/><div><strong>{gathering.destination} {gathering.direction==='inbound'?'출발':'도착'} · {gathering.team}조</strong><span>{gathering.departure<=d.serverNow?'조원과 만나셨나요?':gathering.departure-d.serverNow<=300000?'출발까지 5분 이내예요.':'이제 집결지에 모일 시간이에요.'} 내 동행 확인하기</span></div><ChevronRight aria-hidden="true"/></a>}
  {(warning||notice)&&<div role="alert" className={'toast '+(warning?'alert':'')}>{warning||notice}<button onClick={()=>{fail('');notify('');if(!loading)setReadError(undefined)}} aria-label="닫기"><X/></button></div>}
+ {!loading&&!busy&&!readError&&(page==='taxi'||page==='home'||page==='me')&&<VacancyBanner/>}
  {missing?<NotFound/>:loading?<ReadState page={page} problem={readError} busy={busy} retry={retry} contact={d.config.contact}/>:title==='홈'?<Home data={d} offset={offset}/>:<div className={'inner '+(page==='admin'?'wide':'')}>
  {!guided&&heading}
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'?<ServerOffset.Provider value={offset}>
@@ -719,10 +729,10 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    refresh={refresh} legacyIntro={guided?heading:undefined}/></div></ServerOffset.Provider>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:
- page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><SupportAddress.Provider value={d.config.contact}><History {...props} focus={focus} safety={{guard:payments,retry:refreshPayment,takeFirstOpen}}/></SupportAddress.Provider></ServerOffset.Provider>}</fieldset>
+ page==='taxi'?<Taxi {...props} requested={vacancy} consumed={()=>reviewVacancy(undefined)}/>:<ServerOffset.Provider value={offset}><SupportAddress.Provider value={d.config.contact}><History {...props} focus={focus} safety={{guard:payments,retry:refreshPayment,takeFirstOpen}}/></SupportAddress.Provider></ServerOffset.Provider>}</fieldset>
  {page==='me'&&<div style={{marginTop:16}}><Support contact={d.config.contact}/></div>}
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>
  <footer><div className="wrap row"><div><b>삼육동행</b><p>학생·동문·시민이 자율 운영하는 비공식 서비스입니다.</p><p className="credit"><a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/logo-ui/" target="_blank" rel="noreferrer">마크</a> · <a href="https://www.syu.ac.kr/about-sahmyook/symbols-ui/character/" target="_blank" rel="noreferrer">수야·수호</a> © 삼육대학교</p></div><div className="links"><Support contact={d.config.contact} mode="link"/><a href="/#guide">이용 및 개인정보 안내</a>{consolePage&&d.admin&&<a href="/admin">운영 관리</a>}{ownerConsole?<button type="button" onClick={signOutOwner} disabled={busy}>운영자 로그아웃</button>:consolePage&&logout&&<a href={logout} target="_top">운영자 로그아웃</a>}</div></div></footer>
- </>
+ </TaxiWatches.Provider>
 }

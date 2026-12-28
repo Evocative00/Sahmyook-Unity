@@ -1,0 +1,11 @@
+.tx-vacancy{width:min(100%,680px);margin:0 auto 14px;display:flex;align-items:center;border-radius:16px;background:#e9f3ff;color:#1252a5;padding:4px 6px}
+.tx-vacancy button{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;color:inherit;border-radius:12px}
+.tx-vacancy .tx-vacancy-room{flex:1;gap:10px;padding:9px 10px;text-align:left}
+.tx-vacancy-room svg{flex:none}
+.tx-vacancy-room>span{flex:1;display:grid;gap:2px;font-size:.92rem;overflow-wrap:anywhere}
+.tx-vacancy-room b{color:var(--navy);font-size:1rem}
+.tx-vacancy button:hover{background:#dceaff}
+.ride-inbox .tx-vacancy-list strong{color:var(--navy)}
+.ride-inbox .tx-vacancy-list em{margin-left:0}
+.ride-inbox .tx-vacancy-list .inbox-item{padding-block:12px}
+.ride-inbox .tx-vacancy-list li.is-new{background:#eff6ff}
