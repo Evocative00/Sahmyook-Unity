@@ -13,6 +13,8 @@ import {actionId,RoomConsent,RoomRow,RoomTime,showTicket,type PickRoom} from './
 import {openLegs,RecruitSheet} from './TaxiRecruit'
 import {ListPicker,type PickGroup} from './ListPicker'
 import {inTime,timeBands} from './taxi-places'
+import {catalogTime,stationMatches,stationOptions,stationQuery} from './taxi-station-choices'
+import {findStation} from './taxi-stations'
 import {directionText,emptyText,noAreaText,recruitText} from './taxi-text'
 import './taxi-search.css'
 import './taxi-meeting.css'
@@ -27,7 +29,7 @@ function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boole
  const {slot:t,status,rooms}=row
  const open=status==='모집 중',inbound=t.direction==='inbound'
  const depart=when(t.departure)
- const createLabel=flexible(t)?'시간 정해 방 만들기':'새 방 만들기'
+ const createLabel=flexible(t)&&!catalogTime(t)?'시간 정해 방 만들기':'새 방 만들기'
  const relativeTime=(ms:number)=>{
   const date=when(ms)
   return date.slice(0,-5)===depart.slice(0,-5)?date.slice(-5):date
@@ -65,7 +67,7 @@ function RoomReview({choice,slots,now,run,back,choose}:{choice:RoomChoice;slots:
  const creating=choice.mode==='create'
  const [base]=useState(()=>current?.slot)
  const [time,setTime]=useState(()=>base?hhmm(base.departure):'')
- const picker=creating&&base&&flexible(base)?timeChoices(slots,base,now,time):null
+ const picker=creating&&base&&flexible(base)&&!catalogTime(base)?timeChoices(slots,base,now,time):null
  // The card used to open the form may close before a later time the student picked.
  const target=current??(base&&picker?.source&&picker.departure>base.departure?{slot:picker.source,size:0}:null)
  const departure=picker?picker.source&&picker.departure:target?.slot.departure
@@ -130,22 +132,27 @@ function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
  const times=[...new Set(visible.map(t=>t.departure))].sort((a,b)=>a-b)
  const sameDay=times.length<2||when(times[0]).slice(0,-5)===when(times[times.length-1]).slice(0,-5)
  const option=(value:string,label=value)=>({value,label})
- // Every area is listed. One without a departure explains itself instead of emptying the screen.
+ // In a new area, a verified student can start the first room from the empty list.
  const regionGroups:PickGroup[]=[{name:'',options:[option('','전체 지역')]},...areaGroups.map(({name,areas})=>({name,
   options:[option(name,name+' 전체'),...[...new Set([...areas,...areasIn(name,[...used,region])])].filter(a=>a&&a!==name).map(a=>option(a))]}))]
  const pickRegion=(area:string)=>{
-  if(!area||used.some(r=>r===area||directionOf(r)===area))setRegion(area)
+  if(!area||used.some(r=>r===area||directionOf(r)===area)||
+    canRecruit&&stationOptions(slots,leg,now).some(s=>s.region===area||directionOf(s.region)===area))setRegion(area)
   else setMissing(area)
  }
  const timeGroups:PickGroup[]=[{name:'',options:[option('','모든 출발 시간'),...(Number(time)>0&&!times.includes(Number(time))?[option(time,when(Number(time))+' 마감')]:[])]},
   {name:'시간대',options:timeBands.map(([id,label,from,to])=>option(id,label+' ('+from+'~'+to+'시)'))},
   {name:'출발 시각',options:times.map(t=>option(String(t),sameDay?when(t).slice(-5):when(t)))}]
  const keyword=searchKey(query)
+ const stationMatch=(name:string)=>{
+  const station=findStation(name)
+  return !!station&&stationMatches(station,query)
+ }
  const canRecruit=verified&&openLegs(data,now).includes(leg)
  const narrowed=!!(query||region||time||openOnly)
  const filtered=visible.filter(t=>(!region||t.region===region||directionOf(t.region||'')===region)&&inTime(t.departure,time)&&
   (!openOnly||phase(t,now)==='모집 중')&&
-  searchKey(t.destination+' '+when(t.departure)+' '+(t.region||'')).includes(keyword))
+  (searchKey(t.destination+' '+when(t.departure)+' '+(t.region||'')).includes(keyword)||stationMatch(t.destination)))
  const results=rankDepartures(filtered,now)
  const count=results.reduce((total,row)=>total+row.rooms.length,0)
  const upcoming=results.filter(row=>row.status==='모집 예정').length
@@ -175,10 +182,10 @@ function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
     <a href={data.mail.verified?'#verify':'#login'}>{data.mail.verified?'인증 확인':'로그인'}</a>
    </div>}
    {canRecruit&&<button type="button" className="btn main" aria-haspopup="dialog" onClick={()=>recruit(true)}><Plus aria-hidden="true"/>{recruitText.open}</button>}
-   {recruiting&&<RecruitSheet data={data} run={run} now={now} leg={leg}
+   {recruiting&&<RecruitSheet data={data} run={run} now={now} leg={leg} initialQuery={stationQuery(query)} initialArea={region}
     close={()=>recruit(false)} done={d=>{recruit(false);go(d)}} choose={next=>{recruit(false);choose(next)}}/>}
    {visible.length>0&&<label className="trip-search"><Search size={19} aria-hidden="true"/>
-    <input aria-label="역 이름, 지역 또는 시간 검색" type="search" maxLength={60} placeholder="역 이름, 지역 또는 시간 검색" value={query} onChange={e=>search(e.target.value)}/>
+    <input aria-label="역 이름, 지역 또는 시간 검색" type="search" maxLength={60} placeholder="역 이름, 노선, 초성 또는 시간 검색" value={query} onChange={e=>search(e.target.value)}/>
    </label>}
    <div className="trip-areas">
     <ListPicker id="trip-region" label="지역" value={region} groups={regionGroups} open={filter==='region'} setOpen={on=>setFilter(on?'region':'')} onPick={pickRegion}/>
