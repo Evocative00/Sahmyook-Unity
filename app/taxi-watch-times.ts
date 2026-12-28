@@ -1,5 +1,5 @@
 import type {TaxiDirection,TripSlot} from './data'
-import {bookingLead,fiveMinutes,flexible,studentTime} from './taxi-rooms.ts'
+import {earliestDeparture,fiveMinutes,flexible,studentTime} from './taxi-rooms.ts'
 import {stationRoute} from './taxi-station-choices.ts'
 
 // Use the same windows as recruitment. Only a flexible parent can supply
@@ -8,6 +8,6 @@ export function watchTimes(slots:TripSlot[],leg:TaxiDirection,destination:string
  const {here}=stationRoute(slots,leg,destination,now)
  const times=new Set(here.map(s=>s.departure))
  const latest=here.filter(s=>flexible(s)&&!studentTime(s)).at(-1)
- if(latest)for(const t of fiveMinutes(now+bookingLead+1,latest.departure))times.add(t)
+ if(latest)for(const t of fiveMinutes(earliestDeparture(latest,now),latest.departure))times.add(t)
  return [...times].sort((a,b)=>a-b)
 }

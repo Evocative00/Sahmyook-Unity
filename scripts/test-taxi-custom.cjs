@@ -19,8 +19,12 @@ const clock = {
   contents: `import worker from './index.js'
     let time
     Date.now = () => time
-    export default { fetch(req, env, ctx) {
+    export default { async fetch(req, env, ctx) {
       time = Number(req.headers.get('x-local-clock'))
+      if (new URL(req.url).pathname === '/hourly') {
+        await worker.scheduled({ cron: '17 * * * *', scheduledTime: time }, env, ctx)
+        return new Response(null, { status: 204 })
+      }
       return worker.fetch(req, env, ctx)
     } }`,
 }
@@ -55,7 +59,7 @@ async function test() {
     const ddl = fs.readFileSync(path.join(folder, file), 'utf8').split('--> statement-breakpoint')
     await db.batch(ddl.map(q => q.trim()).filter(Boolean).map(q => db.prepare(q)))
   }
-  for (const name of ['a', 'b', 'c', 'd', 'unverified']) {
+  for (const name of ['a', 'b', 'c', 'd', 'unverified', 'night1', 'night2', 'night3']) {
     const student = 'student:' + name, token = hex()
     const digest = createHash('sha256').update('student-session:' + token).digest('base64')
     headers[name] = { 'x-ride-session': token }
@@ -396,6 +400,81 @@ async function test() {
   assert((await homeTicket('d')).confirmed)
   assert.equal(external, 0)
   console.log('대체 장소 제안·취소 통과 · 조원 공개 범위, 지각 유예, 도착·탑승 동의 및 출발 확정 유지')
+
+  // A rolling window opens the night before its Korean departure date.
+  // Keep an ordinary operator schedule alongside it to catch accidental renewal.
+  const dayMs = 86400000
+  const next = time => at(time) + dayMs
+  const rolling = { id: 'R0123456789A' }
+  await db.prepare("UPDATE student_sessions SET expires=? WHERE student LIKE 'student:night%' OR student='student:d'")
+    .bind(next('23:55') + dayMs).run()
+  const seed = db.prepare(`INSERT INTO trips(id,destination,meeting,departure,direction,state,sign,region,opensAt,closesAt,selfService)
+    VALUES(?,?,?,?,'inbound','open','ABCDE',?,?,?,1)`)
+  await seed.bind(rolling.id, anchor.destination, anchor.meeting, next('23:55'), anchor.region, at('23:45'), next('23:45')).run()
+  await seed.bind('AB0123456789', override.destination, override.meeting, next('23:55'), override.region, next('00:00'), next('23:45')).run()
+  const midnight = create(rolling.id, next('00:00'))
+  now = at('23:45') - 1
+  await enter('night1', midnight, 409)
+  now++
+  await enter('night1', create(rolling.id, at('23:56')), 409)
+  await enter('night1', station('서울역', rolling, at('23:59')), 409)
+  await enter('night1', midnight)
+  const night = await ticket('night1')
+  assert.equal(night.departure, next('00:00'))
+  assert.equal(night.closesAt, at('23:50'))
+  await enter('night2', join(night))
+  for (const actor of ['night1', 'night2']) await api(actor, 'taxiLeave', ref(await ticket(actor)))
+  now = next('03:01')
+  const routes = (await slot('night1', rolling.id)).reservedStations
+  assert(routes.includes(override.destination) && !routes.includes('서울역'))
+  await enter('night1', station('서울역', rolling, next('03:11')), 409)
+  await enter('night1', station('서울역', rolling, next('03:27')))
+  const dawn = await ticket('night1')
+  assert.equal(dawn.destination, '서울역')
+  assert.equal(dawn.departure, next('03:27'))
+  await enter('night2', join(dawn))
+  assert.equal((await ticket('night2')).team, dawn.team)
+  for (const actor of ['night1', 'night2']) await api(actor, 'taxiLeave', ref(await ticket(actor)))
+
+  const hourly = async time => {
+    now = time
+    const result = await mf.dispatchFetch('http://taxi.test/hourly', { headers: { 'x-local-clock': String(now) } })
+    assert.equal(result.status, 204)
+  }
+  const future = () => db.prepare('SELECT * FROM trips WHERE departure>?').bind(next('23:55')).all().then(r => r.results)
+  await hourly(next('22:17'))
+  await hourly(next('22:17'))
+  await hourly(next('23:17'))
+  const renewed = await future()
+  assert.equal(renewed.length, 1)
+  const [following] = renewed
+  assert.match(following.id, /^R[A-F0-9]{11}$/)
+  assert.equal(following.opensAt, next('23:45'))
+  assert.equal(following.closesAt, next('23:45') + dayMs)
+  assert.equal(following.departure, next('23:55') + dayMs)
+  assert.equal(following.state, 'open')
+  for (const key of ['direction', 'destination', 'meeting', 'region']) assert.equal(following[key], anchor[key])
+
+  // Pausing stops both current and already scheduled recruitment, preserving passengers.
+  await api('night3', 'taxiPauseRecruitment', { checked: true }, 403)
+  await api('owner', 'taxiPauseRecruitment', {}, 400)
+  await enter('night1', create(rolling.id, next('23:40')))
+  const beforePause = await ticket('night1')
+  await enter('night2', join(beforePause))
+  await api('owner', 'taxiPauseRecruitment', { checked: true })
+  await enter('night3', join(beforePause), 409)
+  for (const actor of ['night1', 'night2']) {
+    const current = await ticket(actor)
+    assert.equal(current.id, beforePause.id)
+    assert.equal(current.team, beforePause.team)
+    assert.equal(current.size, 2)
+  }
+  for (const id of [rolling.id, following.id, 'AB0123456789']) assert.equal((await slot('owner', id)).state, 'paused')
+  assert((await homeTicket('d')).confirmed)
+  await hourly(next('22:17') + dayMs)
+  assert.equal((await future()).length, 1)
+  assert.equal(external, 0)
+  console.log('택시 상시 모집 통과 · 자정과 새벽 3시, 중복 없는 연장, 운영자 일괄 중지 및 기존 동행 보존')
 }
 
 test().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => mf.dispose())

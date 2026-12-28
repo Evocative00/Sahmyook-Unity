@@ -8,7 +8,7 @@ import type {Dashboard,TaxiDirection,TaxiRoom,TripSlot} from './data'
 import {areaGroups,areasIn,directionOf} from './taxi-areas'
 import {LastTrain,Meeting,Settlement} from './TaxiMeeting'
 import {cutoff,phase,routeName,useTripTime,when} from './taxi-time'
-import {availableChoice,flexible,hhmm,rankDepartures,studentTime,timeChoices,type RoomChoice} from './taxi-rooms'
+import {allDayWindow,availableChoice,flexible,hhmm,rankDepartures,studentTime,suggestedDeparture,timeChoices,type RoomChoice} from './taxi-rooms'
 import {actionId,RoomConsent,RoomRow,RoomTime,showTicket,type PickRoom} from './TaxiRoomForm'
 import {openLegs,RecruitSheet} from './TaxiRecruit'
 import {TaxiWatchPicker} from './TaxiWatchPicker'
@@ -39,16 +39,17 @@ function DepartureCard({row,verified,first,choose}:{row:Departure;verified:boole
  }
  const target:RoomChoice={trip:t.id,mode:'create'}
  const full=t.fullTeams||0,departed=t.confirmedTeams||0
+ const freeTime=open&&allDayWindow(t)&&!rooms.length&&!full&&!departed&&!t.occupancy
  const roomRow=(room:TaxiRoom,i:number)=><RoomRow key={room.team} slot={t} room={room} recommended={first&&i===0} choose={choose}/>
  return <article className={'trip-card'+(open?'':' inactive')}>
   <div className="row">
    <h3>{inbound?t.destination:'삼육대'} <ArrowRight aria-label="에서" size={16}/> {inbound?'삼육대':t.destination}</h3>
    <span className={'tag '+(open?'':status==='모집 예정'?'pending':'off')}>{status}</span>
   </div>
-  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{depart} 출발
-   {flexible(t)&&<small>{studentTime(t)?'학생이 정한 시간':'추천 시간'}</small>}
+  <div className="trip-departure"><Clock3 size={16} aria-hidden="true"/>{freeTime?'출발 시각 직접 선택':depart+' 출발'}
+   {!freeTime&&flexible(t)&&<small>{studentTime(t)||allDayWindow(t)?'학생이 정한 시간':'추천 시간'}</small>}
   </div>
-  <span className="small">{t.region&&t.region+' · '}{status==='모집 예정'&&t.opensAt?relativeTime(t.opensAt)+' 모집 시작 · ':''}{relativeTime(cutoff(t))+' 마감'}</span>
+  <span className="small">{t.region&&t.region+' · '}{status==='모집 예정'&&t.opensAt?relativeTime(t.opensAt)+' 모집 시작 · ':''}{freeTime?'각 방은 출발 10분 전 마감':relativeTime(cutoff(t))+' 마감'}</span>
   {open&&verified&&<>
    {rooms.length?<div className="room-list">
     {rooms.slice(0,3).map(roomRow)}
@@ -69,7 +70,7 @@ function RoomReview({choice,slots,now,run,back,choose}:{choice:RoomChoice;slots:
  const current=availableChoice(slots,choice,now)
  const creating=choice.mode==='create'
  const [base]=useState(()=>current?.slot)
- const [time,setTime]=useState(()=>base?hhmm(base.departure):'')
+ const [time,setTime]=useState(()=>base?hhmm(suggestedDeparture(base,now)):'')
  const picker=creating&&base&&flexible(base)&&!catalogTime(base)?timeChoices(slots,base,now,time):null
  // The card used to open the form may close before a later time the student picked.
  const target=current??(base&&picker?.source&&picker.departure>base.departure?{slot:picker.source,size:0}:null)
@@ -130,7 +131,8 @@ function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
  const choose:PickRoom=next=>go(slots.find(s=>s.id===next.trip)?.direction??leg,next)
  const [query,search]=useState(''),[region,setRegion]=useState(''),[time,setTime]=useState('')
  const [openOnly,setOpenOnly]=useState(false),[filter,setFilter]=useState<''|'region'|'time'>(''),[missing,setMissing]=useState(''),[recruiting,recruit]=useState(false)
- const visible=slots.filter(t=>t.departure>now&&t.state==='open'&&t.direction===leg)
+ const visible=slots.filter(t=>t.departure>now&&t.state==='open'&&t.direction===leg&&
+  !(t.id.startsWith('R')&&t.opensAt&&t.opensAt>now))
  const used=visible.map(t=>t.region||'')
  const times=[...new Set(visible.map(t=>t.departure))].sort((a,b)=>a-b)
  const sameDay=times.length<2||when(times[0]).slice(0,-5)===when(times[times.length-1]).slice(0,-5)
