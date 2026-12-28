@@ -179,6 +179,7 @@ function ManageTrip({data,run,t}:{t:TripSlot}&Props){
   <div className="row"><h3>{route(t)}</h3><span className={'tag '+(!open||expired?'off':future?'pending':'')}>{status}</span></div>
   <div><b>{when(t.departure)} 출발{custom?' · 학생 지정':''}</b><p>{t.region?t.region+' · ':''}{t.meeting} 집결</p>
    {custom&&<p className="small">{parent?'기준 회차 '+parent.destination+' '+when(parent.departure):'기준 회차 종료'} · 참여 중인 방은 별도로 종료하세요.</p>}
+   {!custom&&t.id.startsWith('R')&&<p className="small"><b>상시 모집</b> · 매일 23시 45분부터 다음 날 출발을 받아요. 다음 회차가 이미 등록돼 있으면 해당 회차도 확인하세요.</p>}
    {network&&<p className="small"><b>수도권 전철역 모집 기준</b> · 같은 방향에서 별도 회차가 없는 역도 이 회차의 모집 시간과 상태를 따릅니다.</p>}
    {!custom&&flexible(t)&&<p className="small">이 회차를 닫으면 연결된 학생 지정 시간에도 새 참여가 중단돼요. 기존 모임은 유지돼요. 회차 종료 시 참여자가 없는 학생 지정 시간도 함께 종료해요.</p>}
    <p className="small">모집 {t.opensAt?when(t.opensAt):'공개 즉시'} ~ {when(cutoff)}</p></div>
@@ -202,6 +203,11 @@ export function TaxiManager({data,run}:Props){
  const {slots,alerts=[]}=data.taxi
  const now=useTripTime(data)
  const live={...data,serverNow:now}
+ const active=slots.filter(t=>!studentTime(t)&&t.state==='open'&&(t.closesAt??t.departure)>now)
+ function pause(){
+  if(confirm('학교행과 귀가행의 현재 모집과 예약된 모집을 모두 닫을까요? 자동 연장도 중단됩니다. 기존 방과 참여자는 유지돼요.'))
+   run('taxiPauseRecruitment',{checked:true},'새 모집과 자동 연장을 중단했어요. 기존 동행은 유지됩니다.')
+ }
  return <div className="stack tm-manager">
   {alerts.length>0&&<section className="box stack tm-alerts">
    <h2><ShieldAlert aria-hidden="true"/>확인할 신고 {alerts.length}건</h2>
@@ -210,6 +216,11 @@ export function TaxiManager({data,run}:Props){
     <div><strong>{route(a)} · {a.team}조</strong><p>{reasons[a.reason]} · {when(a.at)} 접수</p><p className="small">{when(a.departure)} 출발 회차</p></div>
     <button type="button" className="btn soft" onClick={()=>run('taxiAlertRead',{id:a.id},'신고를 확인 처리했어요.')}>확인 처리</button>
    </div>)}
+  </section>}
+  {active.length>0&&<section className="box stack">
+   <h2>택시 동행 모집 중단</h2>
+   <p className="small">학교행과 귀가행의 새 방 만들기와 참여를 모두 멈춰요. 예약된 모집과 자동 연장도 중단하고, 이미 모인 일행은 그대로 유지해요.</p>
+   <button type="button" className="btn soft" onClick={pause}>모집 전체 닫기</button>
   </section>}
   {slots.length>0&&<button type="button" className="link" onClick={()=>document.getElementById('tm-list')?.scrollIntoView({block:'start'})}>등록한 회차 {slots.length}개 바로 보기 ↓</button>}
   <CreateTrips key={data.config.date} data={live} run={run}/>

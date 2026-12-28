@@ -6,7 +6,7 @@ import {RoomConsent,RoomTime,showTicket,type PickRoom} from './TaxiRoomForm'
 import {LastTrain} from './TaxiMeeting'
 import {areaGroups} from './taxi-areas'
 import {looksPrivate} from './taxi-places'
-import {bookingLead,hhmm,phase,timeChoices} from './taxi-rooms'
+import {bookingLead,hhmm,phase,seoulDate,timeChoices} from './taxi-rooms'
 import {stationOptions,stationRoute} from './taxi-station-choices'
 import {StationPicker} from './StationPicker'
 import {directionText,recruitText} from './taxi-text'
@@ -32,7 +32,7 @@ export function RecruitSheet({data,run,now,leg,close,done,choose,initialQuery=''
  const legs=openLegs(data,now)
  const [direction,setDirection]=useState(()=>legs.includes(leg)?leg:legs[0]??leg)
  const [place,setPlace]=useState('')
- const [time,setTime]=useState('')
+ const [selection,setSelection]=useState({day:'',value:''})
  const [typed,setTyped]=useState({area:'',name:'',detail:''})
  const [state,setState]=useState<'idle'|'busy'|'failed'|'preview'>('idle')
  const busy=state==='busy',inbound=direction==='inbound',custom=place===other
@@ -44,6 +44,11 @@ export function RecruitSheet({data,run,now,leg,close,done,choose,initialQuery=''
 
  const choices=useMemo(()=>stationOptions(data.taxi.slots,direction,now),[data.taxi.slots,direction,now])
  const {here,base,network}=stationRoute(data.taxi.slots,direction,place,now)
+ // A rollover must not reinterpret a previous selection as tomorrow's ride.
+ const day=seoulDate((base??here[0])?.departure??now)
+ const changedDay=!!selection.value&&selection.day!==day
+ const time=changedDay?'':selection.value
+ const setTime=(value:string)=>setSelection({day,value})
  const picker=base&&timeChoices(here,base,now,time)
  const available=picker?here.filter(s=>s.rooms?.length&&s.departure!==picker.departure&&
   picker.presets.some(p=>p.id===s.id.slice(0,12))).slice(0,3):[]
@@ -56,8 +61,9 @@ export function RecruitSheet({data,run,now,leg,close,done,choose,initialQuery=''
  // Only a deliberate route change should set a default. A cutoff must never move a booking.
  function selectRoute(next:TaxiDirection,name:string){
   if(direction===next&&place===name)return
-  const {initial}=stationRoute(data.taxi.slots,next,name,now)
-  setDirection(next);setPlace(initial||name===other?name:'');setTime(initial);setState('idle')
+  const route=stationRoute(data.taxi.slots,next,name,now)
+  setDirection(next);setPlace(route.initial||name===other?name:'')
+  setSelection({day:seoulDate((route.base??route.here[0])?.departure??now),value:route.initial});setState('idle')
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
@@ -102,7 +108,8 @@ export function RecruitSheet({data,run,now,leg,close,done,choose,initialQuery=''
      {hhmm(s.departure)} · {s.rooms![0].size}/4명
     </button>)}</div>
    </div>}
-   {picker?<RoomTime picker={picker} time={time} setTime={setTime} choose={choose}/>
+   {changedDay&&here.length>0&&<p role="status">출발 날짜가 바뀌었어요. 시각을 다시 골라 주세요.</p>}
+   {picker?<RoomTime key={day} picker={picker} time={time} setTime={setTime} choose={choose}/>
     :!custom&&here.length>0&&<label className="field">출발 시각
      <select value={time} onChange={e=>setTime(e.target.value)}>
       {!fixed&&<option disabled value={time}>{time} (모집 마감)</option>}

@@ -76,8 +76,12 @@ export default {
     }
     if(controller.cron!=='17 * * * *')return
     await pruneDeliveryHistory(controller.scheduledTime).catch(()=>{})
-    try{await maintainProofs(controller.scheduledTime)}
-    catch{throw Error('Private proof cleanup incomplete')}
+    const [proofs,taxi]=await Promise.allSettled([
+      maintainProofs(controller.scheduledTime),
+      import('../app/taxi-daily-server').then(m=>m.renewTaxiDays(controller.scheduledTime))
+    ])
+    if(proofs.status==='rejected')throw Error('Private proof cleanup incomplete')
+    if(taxi.status==='rejected')throw Error('Taxi schedule renewal incomplete')
   },
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, pages?:Pages) {
     if (!import.meta.env.DEV && env.TRUST_SITES_AUTH !== '1') {
