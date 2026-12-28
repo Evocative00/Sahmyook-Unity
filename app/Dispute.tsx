@@ -31,7 +31,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
   const [error,setError]=useState('')
   const [note,setNote]=useState('')
   const title=useId(),hint=useId(),warning=useId()
-  if(!['authorized','overdue','sent'].includes(r.state))return null
+  if(!r.autoClosed&&!['authorized','overdue','sent'].includes(r.state))return null
   if(!open)return <button type="button" className="link dr-trigger" onClick={()=>setOpen(true)}>
     <MessageCircleWarning size={18} aria-hidden="true"/>송금·수령 문제 신고
   </button>
@@ -82,7 +82,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
 }
 
 const labels={open:'신고 접수',review:'운영자 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
-export const disputeTitle=(c:Dispute)=>c.state==='released'&&!c.reviewed?'운영자 연결 해제':disputeCategories[c.category]
+export const disputeTitle=(c:Dispute)=>c.automatic?'수령 미확인 자동 마감':c.state==='released'&&!c.reviewed?'운영자 연결 해제':disputeCategories[c.category]
 const isOpen=(c:Dispute)=>c.state==='open'||c.state==='review'
 const when=(ms:number)=>koreaStamp(ms).slice(0,16)
 const answerLabel=(answer:Answer,student:boolean)=>{
@@ -95,6 +95,7 @@ function nextStep(c:Dispute){
   if(c.state==='paid')return '전액 수령으로 처리가 끝났어요. 다시 송금하지 마세요.'
   if(c.state==='cancelled')return '신청이 취소됐어요. 이 연결로는 송금하지 마세요.'
   if(c.state==='released')return '연결이 해제됐어요. 이 연결로는 송금하지 마세요.'
+  if(c.automatic)return '마감 당시 수령 확인이 없어 재배정에서 제외했어요. 최신 상태는 후원 내역에서 확인하세요. 미입금이나 금액 차이는 해당 연결에서 신고할 수 있어요.'
   if(c.state==='unconfirmed')return '입금 여부를 확인하지 못해 수령액에서 제외했고 다시 배정하지 않아요. 추가 송금하지 마세요. 뒤늦게 입금이나 이체가 확인되면 운영진에게 신고 번호만 알려 주세요.'
   const mine=c.mine==='student'?c.studentAnswer:c.donorAnswer
   if(!mine)return '은행 앱에서 실제 거래 내역을 확인하고 아래에서 답변해 주세요.'
@@ -139,12 +140,12 @@ function Case({c,run,superseded=false}:{c:Dispute;run:Run;superseded?:boolean}){
       <span className={'tag '+(active?'hold':'off')}>{labels[c.state]}</span>
       <strong>{won(c.amount)}</strong>
     </div>
-    <h3>{disputeTitle(c)} · 신고 {showCode(c.id)}</h3>
-    <div className="small">연결 {showCode(c.ref)} · {when(c.opened)} 접수
+    <h3>{disputeTitle(c)} · {c.automatic?'기록':'신고'} {showCode(c.id)}</h3>
+    <div className="small">연결 {showCode(c.ref)} · {when(c.opened)} {c.automatic?'마감':'접수'}
       {!!c.reviewed&&<div>{when(c.reviewed)} 검토 시작</div>}
-      {!!c.closed&&<div>{when(c.closed)} 처리 완료</div>}
+      {!c.automatic&&!!c.closed&&<div>{when(c.closed)} 처리 완료</div>}
     </div>
-    <dl className="dr-status">
+    {!c.automatic&&<dl className="dr-status">
       {(['student','donor'] as const).map(who=>{
         const student=who==='student',at=student?c.studentAt:c.donorAt
         const answer=student?c.studentAnswer:c.donorAnswer
@@ -154,8 +155,8 @@ function Case({c,run,superseded=false}:{c:Dispute;run:Run;superseded?:boolean}){
             {!!at&&<span className="small">{when(at)}</span>}</dd>
         </div>
       })}
-    </dl>
-    {!!c.resolution&&<p><strong>운영자 처리 내용</strong>　{c.resolution}</p>}
+    </dl>}
+    {!c.automatic&&!!c.resolution&&<p><strong>운영자 처리 내용</strong>　{c.resolution}</p>}
     <p>{superseded?'재검토 전 기록입니다. 이 연결의 최신 신고에서 진행 상황을 확인하세요. 추가 송금하지 마세요.':nextStep(c)}</p>
     {active&&<AnswerButtons c={c} run={run}/>}
   </article>
@@ -168,7 +169,7 @@ export function MyDisputes({data,run}:{data:Dashboard;run:Run}){
   const latest=new Map<string,string>()
   for(const c of [...active,...closed])if(!latest.has(c.ref))latest.set(c.ref,c.id)
   return <section id="my-disputes" tabIndex={-1} className="box dr-panel" aria-label="신고 내역">
-    <div className="row"><h2>신고 내역</h2><span className="small">한국 시각 기준</span></div>
+    <div className="row"><h2>{cases.some(c=>c.automatic)?'신고·마감 내역':'신고 내역'}</h2><span className="small">한국 시각 기준</span></div>
     {!!active.length&&<p className="dr-stop"><AlertCircle size={19} aria-hidden="true"/>처리 중인 {active.length}건은 추가 송금을 멈춰 주세요. {disputePause}</p>}
     {active.map(c=><Case c={c} key={c.id} run={run}/>)}
     {!!closed.length&&<details><summary>처리 완료 {closed.length}건</summary>

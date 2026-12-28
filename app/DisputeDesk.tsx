@@ -17,7 +17,7 @@ type Result='paid'|'released'|'cancelled'|'unconfirmed'
 const stateNames={open:'신고 접수',review:'검토 중',paid:'수령 확인',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
 const decisionNames={paid:'수령 확인 후 종결',released:'연결 해제 후 종결',cancelled:'신청 취소 후 종결',unconfirmed:'미확인 종료'}
 const closedLabel=(c:Dispute)=>stateNames[c.state]+(c.state==='unconfirmed'?'':' 종결')
-const roles={student:'학생',donor:'후원자',operator:'운영자',legacy:'이전 신고 · 역할 미확인'}
+const roles={auto:'48시간 자동 마감',student:'학생',donor:'후원자',operator:'운영자',legacy:'이전 신고 · 역할 미확인'}
 const outcomes={
   paid:'학생이 확인한 전액을 수령액에 반영하고 신고를 종결합니다.',
   released:'이 연결을 해제합니다. 신청이 열려 있고 다른 신고가 없으면 해당 금액을 후원 대기로 돌립니다.',
@@ -63,7 +63,7 @@ function Decision({item:c,run,data}:CaseProps){
   const unanswered=canCloseUnconfirmed(c,data.serverNow)
   if(!ready(c)&&!unanswered)return <div className="dd-pause">
     <strong>{issue(c)?'추가 확인 필요':'양측 답변 대기'}</strong>
-    <p>{issue(c)?'양측의 답변이 다르거나 해결되지 않은 문제가 있습니다.':'학생과 후원자가 각각 입금 내역과 송금 여부를 확인해야 합니다.'} 양측이 같은 결과를 확인할 때까지 수령 처리와 재배정을 보류합니다.</p>
+    <p>{issue(c)?'양측 답변이 다르거나 문제가 남았습니다. 계좌번호와 다른 거래를 가린 이체확인증과 입금 내역에서 거래 시각·금액·처리 결과를 대조하세요.':'학생과 후원자가 각각 입금 내역과 송금 여부를 확인해야 합니다.'} 양측이 같은 결과를 확인할 때까지 수령 처리와 재배정을 보류합니다.</p>
     {!issue(c)&&c.reviewed>0&&(!c.studentAnswer||!c.donorAnswer)&&
       <p>검토 시작 24시간 후({koreaStamp(c.reviewed+unansweredDelay)})에도 답변이 없으면 양측에 연락을 시도한 뒤 미확인 종료할 수 있습니다.</p>}
   </div>
@@ -130,7 +130,7 @@ function CaseRow({item:c,run,review,data}:CaseProps&Pick<Props,'review'>){
         <button type="button" className="link" onClick={()=>review(c.parent)}>신청 내역 보기</button>
       </div>
       <div className="dd-private">
-        <div className="row"><b>신고자 · {roles[c.role||'legacy']}</b><span><LockKeyhole size={15} aria-hidden="true"/>운영자 전용</span></div>
+        <div className="row"><b>{c.role==='auto'?'마감 방식':'신고자'} · {roles[c.role||'legacy']}</b><span><LockKeyhole size={15} aria-hidden="true"/>운영자 전용</span></div>
         <p>{c.detail||'등록된 상세 내용이 없습니다.'}</p>
       </div>
       <div className="dd-answers">

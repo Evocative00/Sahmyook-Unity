@@ -7,6 +7,7 @@ import {copiedSchoolAddress} from './auth/school-address'
 import type {Run} from './Ride'
 
 const retention='발송을 위해 미국의 Resend가 수신 주소와 메일 내용을 최대 30일간 보관해요.'
+const timing='후원자가 송금을 알린 뒤 2시간과 24시간이 지나도 수령 확인이 없으면 학교 메일로 안내해요. 여러 건은 묶어서 보낼 수 있어요.'
 
 // Older sessions have no sealed recipient. Keep the address in this input
 // only, outside of application drafts, storage and normal form serialization.
@@ -32,44 +33,63 @@ function recipient(form:HTMLFormElement,token?:string){
 // Keep an opt-out when the applicant goes back to edit their receipts.
 export function useClaimMail(available:boolean){
  const [choice,choose]=useState<boolean>()
+ const [receipts,remind]=useState(false)
  const login=available?currentLogin():null
  const token=login?.noticeToken
  const enabled=available&&(choice??!!token)
  const field=available&&<div className="match-mail">
   <label className="agree">
-   <input type="checkbox" checked={enabled} onChange={e=>choose(e.target.checked)}/>
+   <input type="checkbox" checked={enabled} onChange={e=>{choose(e.target.checked);remind(false)}}/>
    <span><b>후원자가 연결되면 학교 메일로 알림 받기</b> (선택)
     {enabled&&token&&<span className="small">{login?.masked}</span>}
    </span>
   </label>
+  {enabled&&<label className="agree">
+   <input type="checkbox" checked={receipts} onChange={e=>remind(e.target.checked)}/>
+   <span><b>수령 확인 메일도 받기</b> (선택)<br/><span className="small">{timing}</span></span>
+  </label>}
   {enabled&&!token&&<SchoolRecipient/>}
   {enabled&&<p className="small">{retention} 마이페이지에서 끌 수 있어요.</p>}
  </div>
- return {field,read:(form:HTMLFormElement)=>enabled?recipient(form,token):undefined}
+ return {field,read:(form:HTMLFormElement)=>{
+  if(!enabled)return
+  const who=recipient(form,token)
+  return who&&receipts?{...who,receipts:true}:who
+ }}
 }
 
-export function MatchMailSetting({id,enabled,run}:{id:string;enabled:boolean;run:Run}){
+export function MatchMailSetting({id,enabled,receiptMail=false,run}:{id:string;enabled:boolean;receiptMail?:boolean;run:Run}){
  const [editing,edit]=useState(false)
+ const [receipts,remind]=useState(receiptMail)
  const token=currentLogin()?.noticeToken
- const needsAddress=!enabled&&!token
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
-  const matchMail=enabled?undefined:recipient(e.currentTarget,token)
-  if(matchMail===null)return
-  void run('setMatchMail',{id,enabled:!enabled,...(matchMail?{matchMail}:{})},
-   enabled?'이 신청의 후원 연결 메일을 껐어요.':'새 후원자가 연결되면 학교 메일로 알려드려요.')
+  if(!editing)return
+  const who=recipient(e.currentTarget,token)
+  if(!who)return
+  void run('setMatchMail',{id,enabled:true,matchMail:receipts?{...who,receipts:true}:who},
+   receipts?'후원 연결과 수령 확인 안내를 학교 메일로 보내요.':'새 후원자가 연결될 때만 학교 메일로 알려드려요.')
  }
  return <form className="match-mail" method="post" noValidate onSubmit={submit}>
   <div className="row">
-   <strong><Mail size={18} aria-hidden="true"/>후원 연결 메일 {enabled?'켜짐':'꺼짐'}</strong>
-   {needsAddress?<button className="link" type="button" aria-expanded={editing} onClick={()=>edit(!editing)}>{editing?'취소':'알림 켜기'}</button>:
-    <button className="link" type="submit">{enabled?'알림 끄기':'알림 켜기'}</button>}
+   <strong><Mail size={18} aria-hidden="true"/>학교 메일 {enabled?receiptMail?'연결·수령 확인':'연결만':'꺼짐'}</strong>
+   <button className="link" type="button" aria-expanded={editing} onClick={()=>{remind(receiptMail);edit(!editing)}}>
+    {editing?'취소':!enabled?'알림 켜기':receiptMail?'변경':'수령 알림 추가'}
+   </button>
   </div>
-  {!enabled&&<p className="small">새 후원자가 연결되면 학교 메일로 알려드려요. {retention}</p>}
-  {enabled&&<p className="small">메일이 늦거나 오지 않을 수 있으니 알림함에서도 연결 상태를 확인해 주세요.</p>}
-  {needsAddress&&editing&&<>
-   <SchoolRecipient focus/>
-   <button className="btn main" type="submit">이 신청의 메일 알림 켜기</button>
+  {editing?<><p className="small">새 후원자가 연결되면 인증한 학교 메일로 알려드려요. {retention}</p>
+   <label className="agree">
+    <input type="checkbox" checked={receipts} onChange={e=>remind(e.target.checked)}/>
+    <span><b>수령 확인 메일도 받기</b> (선택)<br/><span className="small">{timing}</span></span>
+   </label>
+   {!token&&<SchoolRecipient focus/>}
+   <button className="btn main" type="submit" disabled={enabled&&receiptMail===receipts}>
+    {receipts?'연결·수령 확인 메일 받기':'연결 메일만 받기'}
+   </button>
+  </>:<p className="small">{receiptMail?timing:'후원 연결과 수령 확인 메일을 신청별로 설정할 수 있어요.'} 메일이 오지 않으면 알림함을 확인해 주세요.</p>}
+  {enabled&&<>
+   <button className="link" type="button" onClick={()=>void run('setMatchMail',{id,enabled:false},
+    '이 신청의 학교 메일 알림을 껐어요.')}>이 신청의 메일 알림 끄기</button>
   </>}
  </form>
 }

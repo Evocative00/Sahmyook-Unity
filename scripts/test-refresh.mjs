@@ -33,9 +33,10 @@ function fundingFixture(t){
  const read=()=>fundingSummary({prepare:query=>({all:()=>({results:db.prepare(query).all()})})})
  db.exec(`
   CREATE TABLE requests (id TEXT,student TEXT,state TEXT,amount INTEGER,received INTEGER,settlement TEXT DEFAULT NULL,
-    payout TEXT,heldAccount TEXT,payoutUntil INTEGER);
-  CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER);
-  CREATE TABLE transfer_timeouts (parent TEXT,lateAt INTEGER,lateClosedAt INTEGER);
+    payout TEXT,heldAccount TEXT,payoutUntil INTEGER,donor TEXT,changed INTEGER);
+  CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER,id TEXT,donor TEXT,changed INTEGER,reportedAt INTEGER,transferExpiresAt INTEGER);
+  CREATE TABLE transfer_timeouts (parent TEXT,lateAt INTEGER,lateClosedAt INTEGER,id TEXT);
+  CREATE TABLE disputes (ref TEXT,role TEXT,state TEXT,closed INTEGER);
   CREATE TABLE match_events (ref TEXT,kind TEXT,student TEXT,donor TEXT);
   CREATE TABLE student_mail (student TEXT,account TEXT,school INTEGER,code TEXT);
   CREATE TABLE enrollments (student TEXT,kind TEXT,state TEXT,hint TEXT);
@@ -62,20 +63,72 @@ test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·
   INSERT INTO requests(id,student,state,amount,received) VALUES
    ('5','student-a','done',3000,0),('6','student-a','ready',5000,1000),
    ('7','student-b','done',1000,0),('8','student-b','done',2000,0);
-  INSERT INTO parts VALUES ('6','done',1000),('6','sent',1500);
+  INSERT INTO parts(parent,state,amount,id,donor,changed) VALUES ('6','done',1000,'p1','d1',1),('6','sent',1500,'p2','d2',2);
  `)
  const mixed=await read()
  assert.equal(mixed.verifiedMembers,2)
- assert.deepEqual(mixed.fundingImpact,{approved:11000,confirmed:7000,reserved:1500,needed:2500,instantAmount:0,confirmAmount:0,applicants:2,supported:1,waiting:1})
+ const summary={approved:11000,confirmed:7000,reserved:1500,needed:2500,instantAmount:0,confirmAmount:0,applicants:2,supported:1,waiting:1}
+ assert.deepEqual(mixed.fundingImpact,{...summary,reported:1500})
  assert.doesNotMatch(JSON.stringify(mixed),/student-|archived:|account|mail/)
  db.exec("UPDATE parts SET state='hold' WHERE state='sent'")
- assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0})
+ assert.deepEqual((await read()).fundingImpact,{...summary,needed:0,waiting:0})
  db.exec("UPDATE parts SET state='unconfirmed' WHERE state='hold'")
- assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,reserved:0})
+ assert.deepEqual((await read()).fundingImpact,{...summary,reserved:0})
  db.exec("UPDATE enrollments SET state='rejected'")
- assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0,reserved:0})
+ assert.deepEqual((await read()).fundingImpact,{...summary,needed:0,waiting:0,reserved:0})
  db.exec("UPDATE requests SET state='partial' WHERE id='6'; DELETE FROM parts WHERE state='unconfirmed'")
- assert.deepEqual((await read()).fundingImpact,{...mixed.fundingImpact,needed:0,waiting:0,reserved:0})
+ assert.deepEqual((await read()).fundingImpact,{...summary,needed:0,waiting:0,reserved:0})
+})
+
+test('송금 알림은 정상 연결별로 집계하고 지연·신고·충돌·종료 후 제보는 제외한다',async t=>{
+ const {db,read}=fundingFixture(t)
+ db.exec(`
+  INSERT INTO requests(id,student,state,amount,received,donor,changed) VALUES
+   ('direct','student-a','sent',3000,0,'d1',1),('split','student-a','ready',11500,1000,NULL,1),
+   ('old','archived:p','sent',9000,0,'d2',1);
+  INSERT INTO parts VALUES
+   ('split','done',1000,'paid','a',1,1,2),('split','sent',5000,'current','b',2,1,2),
+   ('split','sent',2000,'late','c',2,2,2),('split','overdue',1000,'overdue','d',1,NULL,1),
+   ('split','hold',1000,'hold','e',1,1,2),('split','sent',1500,'conflict','f',1,1,2);
+  INSERT INTO disputes VALUES ('conflict','student','open',0);
+ `)
+ const check=async amount=>{
+  const {fundingImpact:impact,stats}=await read()
+  assert.deepEqual([impact.approved,impact.confirmed,impact.supported,impact.reserved,impact.reported||0,impact.autoClosed||0],
+   [14500,1000,0,13500,amount,0])
+  assert.equal(stats.total,11000)
+ }
+ await check(8000)
+ db.exec("INSERT INTO transfer_timeouts VALUES ('split',1,0,'earlier')")
+ await check(3000)
+ db.exec("UPDATE transfer_timeouts SET lateClosedAt=2; INSERT INTO disputes VALUES ('direct','donor','review',0)")
+ await check(5000)
+ db.exec("INSERT INTO transfer_timeouts VALUES ('split',0,0,'current')")
+ await check(0)
+})
+
+test('자동 미확인 마감은 후원 진행액에만 남고 재검토·수동 마감·수령 시 중복 합산하지 않는다',async t=>{
+ const {db,read}=fundingFixture(t)
+ db.exec(`
+  INSERT INTO requests(id,student,state,amount,received) VALUES
+   ('direct','student-a','unconfirmed',3000,0),('split','student-a','unconfirmed',6000,1000);
+  INSERT INTO parts(parent,state,amount,id) VALUES ('split','done',1000,'paid'),('split','unconfirmed',5000,'closed');
+  INSERT INTO disputes VALUES ('direct','auto','unconfirmed',1),('closed','auto','unconfirmed',2);
+ `)
+ const check=async (closed,received=1000)=>{
+  const {fundingImpact:i,stats}=await read()
+  assert.deepEqual([i.approved,i.confirmed,i.reported||0,i.autoClosed||0,i.needed,i.supported],[9000,received,0,closed,0,0])
+  assert.equal(stats.total,10000+received)
+ }
+ await check(0)
+ db.exec("INSERT INTO match_events(ref,kind) VALUES ('direct','receiptClosed'),('closed','receiptClosed'),('closed','receiptClosed')")
+ await check(8000)
+ db.exec("UPDATE parts SET state='hold' WHERE id='closed'; INSERT INTO disputes VALUES ('closed','operator','review',0)")
+ await check(3000)
+ db.exec("UPDATE parts SET state='unconfirmed' WHERE id='closed'; UPDATE disputes SET state='unconfirmed',closed=3 WHERE closed=0")
+ await check(3000)
+ db.exec("UPDATE requests SET state='done' WHERE id='direct'")
+ await check(0,4000)
 })
 
 test('즉시 연결 건수는 같은 학생의 별도 신청을 구분하고, 유효한 동의와 잔액이 있는 신청만 센다',async t=>{
@@ -84,7 +137,7 @@ test('즉시 연결 건수는 같은 학생의 별도 신청을 구분하고, �
   INSERT INTO requests(id,student,state,amount,received) VALUES
    ('a','student-a','ready',5000,0),('b','student-a','ready',7000,0),
    ('c','student-a','ready',1000,0),('d','student-a','pending',1000,0);
-  INSERT INTO parts VALUES ('a','authorized',2000),('c','authorized',1000);
+  INSERT INTO parts(parent,state,amount) VALUES ('a','authorized',2000),('c','authorized',1000);
  `)
  const baseline=await read()
  assert.equal(baseline.instantWaiting,0)
@@ -104,7 +157,7 @@ test('즉시 연결 건수는 같은 학생의 별도 신청을 구분하고, �
  await check(0,0,10000)
  db.exec("UPDATE requests SET heldAccount=NULL,payoutUntil=(unixepoch()+60)*1000; UPDATE parts SET state='hold' WHERE parent='a'")
  await check(1,7000,0)
- db.exec("INSERT INTO transfer_timeouts VALUES ('b',1,0)")
+ db.exec("INSERT INTO transfer_timeouts VALUES ('b',1,0,'other')")
  await check(0,0,0)
  db.exec("DELETE FROM transfer_timeouts; UPDATE enrollments SET state='rejected'")
  await check(0,0,0)
@@ -115,7 +168,7 @@ test('학생 확인 후 후원 가능액은 대상 신청의 남은 금액만 �
  db.exec(`
   INSERT INTO requests(id,student,state,amount,received) VALUES
    ('a','student-a','ready',5000,0),('b','student-a','ready',7000,0),('c','student-a','ready',3000,0);
-  INSERT INTO parts VALUES ('a','offered',2000);
+  INSERT INTO parts(parent,state,amount) VALUES ('a','offered',2000);
   UPDATE requests SET payout='grant',payoutUntil=(unixepoch()+60)*1000 WHERE id='b';
   INSERT INTO match_events VALUES
    ('a','confirmationEnabled','student-a',NULL),('b','confirmationEnabled','student-a',NULL),

@@ -19,12 +19,21 @@ const origin = 'https://sudonghaeng.kr'
 const sent = [], unexpected = [], privateValues = new Set([address('alice'), address('bob'), resend])
 const provider = Promise.withResolvers()
 let throttleNext = false
+const cronHarness = {
+  type: 'ESModule', path: path.join(dist, 'match-test-clock.js'),
+  contents: `import worker from './index.js'
+    export default { async fetch(req, env, ctx) {
+      if(new URL(req.url).pathname!=='/tick') return worker.fetch(req,env,ctx)
+      await worker.scheduled({ cron: '* * * * *', scheduledTime: Date.now() }, env, ctx)
+      return new Response('ok')
+    } }`,
+}
 const mf = new Miniflare({
   compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
   cf: false, d1Databases: ['DB'], d1Persist: false, r2Buckets: ['BUCKET'], r2Persist: false,
   modulesRoot: dist,
-  modules: ['index.js', ...fs.readdirSync(dist, { recursive: true }).filter(f => f !== 'index.js' && f.endsWith('.js'))]
-    .map(file => ({ type: 'ESModule', path: path.join(dist, file) })),
+  modules: [cronHarness, ...fs.readdirSync(dist, { recursive: true }).filter(f => f.endsWith('.js'))
+    .map(file => ({ type: 'ESModule', path: path.join(dist, file) }))],
   bindings: {
     TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'organizer@example.test',
     FIREBASE_PROJECT_ID: project, FIREBASE_WEB_KEY: 'AIza' + 'f'.repeat(35),
@@ -215,6 +224,82 @@ async function checkLimits(db, id) {
   console.log('Match limits, pauses, burst, address hold, provider 429, inbox and independent OTP budget passed')
 }
 
+async function checkReminders(db, id, part, login) {
+  const email = address('carol'), start = sent.length, hour = 3600000
+  const tick = async () => assert.equal((await mf.dispatchFetch(origin + '/tick')).status, 200)
+  const run = (sql, ...args) => db.prepare(sql).bind(...args).run()
+  const dropCooldown = () => run('DELETE FROM auth_mail_quota WHERE bucket IN (?,?)',
+    bucket('match:cooldown:' + email), 'match:burst')
+  const update = matchMail => api('carol', 'setMatchMail', { id, enabled: !!matchMail, matchMail })
+  const optIn = { ...login, receipts: true }
+  const old = await db.prepare('SELECT email FROM requests WHERE id=?').bind(id).first('email')
+  assert.match(old, /^match-v1:/)
+  const age = hours => run('UPDATE parts SET reportedAt=? WHERE parent=?', Date.now() - hours * hour, id)
+  const initial = Date.now() - 3 * hour
+  await run(`UPDATE parts SET amount=1500,state='sent',payment=NULL,reportedAt=?,changed=? WHERE id=?`, initial, initial, part)
+  await run(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,reportedAt,rev)
+    VALUES('P00000000AAA',?,'another-donor',1000,'sent',?,?,?,1)`, id, initial, initial, initial)
+  await dropCooldown()
+  await tick()
+  assert.equal(sent.length, start, 'Existing connection-only opt-in got a reminder')
+  await api('carol','setMatchMail',{id,enabled:true,matchMail:{...login,receipts:'true'}},true)
+  await api('carol','setMatchMail',{id,enabled:true,matchMail:{address:address('bob'),receipts:true}},true)
+  await update(optIn)
+  const active = await mine('carol', id)
+  assert.equal(active.receiptMail, true)
+  assert.equal((await api('admin')).queue.find(r=>r.id===id).receiptMail, undefined)
+  await age(1)
+  await tick()
+  await age(3)
+  await run("UPDATE parts SET state='hold' WHERE id=?", part)
+  await tick()
+  await run("UPDATE parts SET state='sent' WHERE id=?", part)
+  await run("UPDATE parts SET transferExpiresAt=reportedAt WHERE parent=?", id)
+  await tick()
+  await run('UPDATE parts SET transferExpiresAt=NULL WHERE parent=?', id)
+  await run("INSERT OR REPLACE INTO auth_mail_quota(bucket,hits,expires) VALUES('match:stats:receipt',100,?)",Date.now()+hour)
+  await tick()
+  assert.equal(sent.length,start,'Premature, disputed, late or over-budget reminder sent')
+  await run("DELETE FROM auth_mail_quota WHERE bucket='match:stats:receipt'")
+  const before = (await api('admin')).mail.manager.capacity
+  await Promise.all([tick(),tick()])
+  assert.equal(sent.length, start + 1, 'Expected one reminder per student across splits and concurrent cron')
+  const first = sent.at(-1)
+  assert.match(first.key,/^receipt\/2\//)
+  assert(!first.key.includes(part)&&!first.key.includes(id))
+  assert.match(first.body.text,/은행 앱/)
+  assert.deepEqual(first.body.to,[email])
+  const { to, ...content } = first.body
+  for (const value of [...privateValues, offer.sender, offer.cheer, payment.bank, payment.holder, payment.account,id,part]) {
+    assert(!JSON.stringify(content).includes(value), 'Private information in receipt reminder')
+  }
+  const after = (await api('admin')).mail.manager.capacity
+  assert.equal(after.matchMail.receiptUsed,1)
+  assert.equal(after.matchMail.used,before.matchMail.used+1)
+  assert.equal(after.used,before.used)
+  await dropCooldown()
+  await tick()
+  assert.equal(sent.length,start+1,'Duplicate 2-hour reminder')
+  await age(25)
+  await update(undefined)
+  await tick()
+  await update(login)
+  await tick()
+  assert.equal(sent.length,start+1,'Opt-out or downgrade ignored')
+  await update(optIn)
+  await tick()
+  assert.equal(sent.length,start+2)
+  assert.match(sent.at(-1).key,/^receipt\/24\//)
+  assert.match(sent.at(-1).body.subject,/마지막 안내/)
+  await dropCooldown()
+  await tick()
+  await age(49)
+  await tick()
+  assert.equal(sent.length,start+2,'Duplicate final reminder after expiry')
+  assert.equal(await db.prepare('SELECT email FROM requests WHERE id=?').bind(id).first('email'),null)
+  console.log('Receipt reminders: explicit opt-in, stage gates, shared quota, split grouping, cron races and final erasure passed')
+}
+
 async function main() {
   const db = await mf.getD1Database('DB')
   const drizzle = path.join(root, 'drizzle')
@@ -320,7 +405,9 @@ async function main() {
   await api('bob', 'cancel', ref(await mine('bob', next)))
   const carol = await student('carol', '2025000003')
   privateValues.add(address('carol'))
-  const { id: direct } = await api('carol', 'apply', { ...bill(6), matchMail: carol })
+  const { id: direct } = await api('carol', 'apply', { ...bill(6), matchMail: { ...carol, receipts: true } })
+  assert.equal((await mine('carol', direct)).receiptMail, true)
+  assert.match(await stored(direct), /^match-v2:/)
   await approve(direct)
   const count = sent.length
   const dashboard = await api('donor')
@@ -340,6 +427,8 @@ async function main() {
     assert(!JSON.stringify(directMessage).includes(value), 'Private information in direct match email')
   }
   console.log('Immediate match mail uses no account details or further consent request')
+  await api('carol','setMatchMail',{id:direct,enabled:true,matchMail:carol})
+  await checkReminders(db, direct, immediate.id, carol)
   assert.deepEqual(unexpected, [])
 }
 

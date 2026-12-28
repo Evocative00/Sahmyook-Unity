@@ -16,7 +16,7 @@ const allowed=(v:unknown)=>typeof v==='string'&&validDisputeText(v)
 const invalidText='연락처, 계좌번호, 링크 없이 2~160자로 작성해 주세요.'
 
 export function disputeQuery(operator:boolean,user:string|null){
- const columns='id,ref,parent,amount,category,state,version,opened,reviewed,closed,studentAnswer,donorAnswer,studentAt,donorAt,resolution'
+ const columns="id,ref,parent,amount,category,state,version,opened,reviewed,closed,studentAnswer,donorAnswer,studentAt,donorAt,resolution,CASE WHEN role='auto' THEN 1 END automatic"
  const order=" ORDER BY CASE WHEN closed=0 THEN 0 ELSE 1 END,opened DESC,rowid DESC"
  // Both parties see the financial outcome. Never select report text or private identities for participants.
  return operator?q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect FROM disputes"+order):
@@ -65,6 +65,11 @@ export async function releaseUnopened(b:Body,r:Connection&Pick<RecordView,'rev'|
 
 // Preserve the closed record and collect fresh answers. Reopening never restores
 // the encrypted account or exposes it to either party.
+export function reopenParent(parent:string,now:number){
+ return q(`UPDATE requests SET changed=?,rev=rev+1,
+   state=CASE WHEN state='unconfirmed' AND amount>(SELECT SUM(amount) FROM parts WHERE parent=requests.id)
+              THEN 'unconfirmed' ELSE 'ready' END WHERE id=? AND changes()>0`,now,parent)
+}
 async function reopen(b:Body,c:Internal,now:number){
  if(b.confirm!==true||!allowed(b.note))return fail(invalidText)
  if(c.state!=='unconfirmed'||!c.closed)return fail(stale,409)
@@ -83,9 +88,7 @@ async function reopen(b:Body,c:Internal,now:number){
  const hold=q(`UPDATE ${direct?'requests':'parts'} SET state='hold',changed=?,rev=rev+1
    WHERE id=? AND state='unconfirmed' AND changes()>0`,now,c.ref)
  const batch=[create,hold,notify(c,'reopened',now)]
- if(!direct)batch.push(q(`UPDATE requests SET changed=?,rev=rev+1,
-   state=CASE WHEN state='unconfirmed' AND amount>(SELECT SUM(amount) FROM parts WHERE parent=requests.id)
-              THEN 'unconfirmed' ELSE 'ready' END WHERE id=? AND changes()>0`,now,c.parent))
+ if(!direct)batch.push(reopenParent(c.parent,now))
  const [result]=await env.DB!.batch(batch)
  return result.meta.changes?complete():fail('최신 종료 건인지 확인하세요. 대조가 끝난 신청은 대조를 먼저 취소해 주세요.',409)
 }

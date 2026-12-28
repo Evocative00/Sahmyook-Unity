@@ -288,7 +288,7 @@ async function exercise(mode) {
     await practice(donor, { action: 'send', ...ref(authorized) })
     const sent = await share()
     assert.equal(sent.state, 'sent')
-    assert.deepEqual((await practice(student)).fundingImpact, { ...approvedImpact, reserved: 3500, needed: 0, waiting: 0 })
+    assert.deepEqual((await practice(student)).fundingImpact, { ...approvedImpact, reported: 3500, reserved: 3500, needed: 0, waiting: 0 })
     assert.equal((await practice(admin)).stats.total, 0)
     assert.equal(await sandbox.prepare('SELECT payment FROM parts WHERE id=?').bind(sent.id).first('payment'), null)
     await blocked(donor, { action: 'reveal', ...ref(sent) })

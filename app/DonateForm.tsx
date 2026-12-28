@@ -16,7 +16,7 @@ export function donationStatus(d:Dashboard){
  const reason=blocked==='hold'?'신고 처리 중에는 새 후원을 연결할 수 없어요. 내역에서 해당 신고를 확인해 주세요.'
   :blocked==='overdue'?'송금 제한시간이 끝난 후원이 있어요. 후원 내역에서 송금 여부를 먼저 알려 주세요. 추가로 송금하지 마세요.'
   :blocked==='active'?'진행 중인 후원이 있어요. 후원 내역에서 최신 상태를 확인해 주세요. 이미 이체했다면 다시 송금하지 마세요.'
-  :blocked==='limit'?'수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 학생이 수령을 확인하면 다시 후원할 수 있어요.'
+  :blocked==='limit'?'수령 확인 대기는 최대 '+pendingReceiptLimit+'건이에요. 수령 확인이나 미확인 마감으로 대기 건수가 줄면 다시 후원할 수 있어요.'
   :!d.config.funding?'현재 후원 연결을 받고 있지 않습니다.'
   :!d.stats.waiting?'대기 중인 신청이 없습니다.'
   :d.instantWaiting===0&&!d.fundingImpact?.confirmAmount?'남은 금액은 현재 연결 대기 중이에요. 후원 가능한 신청이 생기면 여기에 표시돼요.':''

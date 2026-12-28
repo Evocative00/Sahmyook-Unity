@@ -343,7 +343,7 @@ function FirebaseForm({apiKey,run,login,open,pilot}:{apiKey:string;run:Run;login
    {mode!=='login'&&pilotChoice}
    {mode==='reset'&&useCode&&pilot==='school'&&<p className="small">가입 후 이메일 인증이나 첫 로그인을 마치지 않았다면 Firebase 링크를 선택하세요.</p>}
    <Agree key={mode+kind+(mode!=='login'&&useCode?'code':'link')}>Google Firebase의 계정 및 이메일 인증 처리{mode!=='login'&&useCode?'와 Resend의 학교 이메일 주소 및 인증번호 처리':''}에 동의합니다. {mode!=='reset'&&'로그인 정보는 현재 탭에서 최대 12시간 유지됩니다.'}</Agree>
-   {mode!=='reset'&&!alumni&&school&&<p className="small">후원 연결 메일을 신청할 수 있도록 인증한 학교 주소를 암호화해 이 탭에 로그인 동안만 보관해요.</p>}
+   {mode!=='reset'&&!alumni&&school&&<p className="small">후원 알림 메일을 신청할 수 있도록 인증한 학교 주소를 암호화해 이 탭에 로그인 동안만 보관해요.</p>}
    {mode==='reset'&&<Note>보낸 사람은 삼육동행(noreply@sudonghaeng.kr)이에요. 메일이 보이지 않으면 정크 메일함도 확인하세요.</Note>}
    <div className="stack mail-actions">
     <button type="submit" disabled={mode==='reset'&&seconds>0} className="btn main"><Mail aria-hidden="true"/>{mode==='reset'&&seconds?'재요청까지 '+waitLabel(seconds):submitLabel}</button>
