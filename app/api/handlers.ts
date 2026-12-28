@@ -18,6 +18,7 @@ import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
 import {buildDisputeHistory,historyQuery,type HistoryRow} from '../dispute-history-server'
 import {approvedOnce} from '../dispute-exception'
+import {canReviewReceipt,reviewReceiptOnce} from '../receipt-review-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
@@ -248,8 +249,14 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   for(const t of timeouts)if(t.releasedAt)past.set(t.parent,[...past.get(t.parent)||[],t])
   if(!operator)lapsed=timeouts.filter(t=>t.mine==='donor'&&t.releasedAt)
   const grouped=new Map<string,RecordView[]>()
+  if(operator&&!practice){
+   await Promise.all(parts.filter(p=>p.state==='done'&&p.reportedAt==null).map(async p=>{
+    if(await canReviewReceipt(p))p.canReviewReceipt=true
+   }))
+  }
   for(const p of parts){
    const v={...basic(p),payoutUntil:!operator&&p.state==='authorized'&&p.payoutUntil||undefined,accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,timeout:timedOut.get(p.id),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
+   if(operator&&p.canReviewReceipt)v.canReviewReceipt=true
    // Only the donor needs to know whether a legacy payment can be reported
    // without reopening the account. Do not disclose the time it was viewed.
    if(!operator&&p.donor===user)giving.push({...v,legacyTransfer:p.state==='authorized'&&!p.transferExpiresAt&&p.accountOpenedAt!==0||undefined})
@@ -386,6 +393,14 @@ export async function performAction(req:Request,practice?:PracticeRole){
  if(a==='studentLogout')return endSession(req.headers.get('x-ride-session')||'')
  if(a==='mailConfirm')return await mailAction(b,false)
  const {user,admin}=practice?practiceIdentity(practice):await identity(req)
+ if(a==='reviewReceiptOnce'){
+  check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
+  const id=str(b.id,12)
+  check(b.confirm===true&&b.release===true&&/^P[A-F0-9]{11}$/.test(id),'연결 번호와 재검토 후 해제 동의를 확인하세요.')
+  const part=await sql('SELECT id,parent,amount,rev,state,created,accountOpenedAt,changed,reportedAt FROM parts WHERE id=?',id).first<Entry>()
+  check(part&&part.rev===b.rev&&await reviewReceiptOnce(part),'승인한 수령 내역과 현재 상태가 다릅니다. 최신 내역을 확인하세요.',409)
+  return json({ok:true})
+ }
  if(['save','issue','revoke','reconcile','archive','releaseUnopened','reopenDispute','approve','reject','resolve','cleanup'].includes(a))check(admin,'운영자 전용입니다.',403)
  if(!admin||['apply','match','accept','reveal','send','receive'].includes(a))check(user,'개인 조회키가 필요합니다. 내역에서 복원해 주세요.',401)
  if(a==='registerPayout'||a==='removePayout'){

@@ -195,6 +195,12 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {s==='overdue'&&<TransferRelease r={r} run={run} now={now}/>}
  {!r.parent&&<TransferHistory r={r} run={run}/>}
  {!practice&&['authorized','overdue','sent'].includes(s)&&<ReportForm r={r} run={run}/>}
+ {!practice&&s==='done'&&r.parent&&r.canReviewReceipt&&<button type="button" className="btn soft" onClick={()=>{
+   const message='연결 '+showCode(r.id)+' · '+won(r.amount)+'\n이 건만 수령 완료를 정정하고 후원 대기로 돌릴까요?\n\n'+
+    '학생이 미입금을 재확인했지만 후원자의 송금 여부는 확인되지 않아 중복 입금될 수 있습니다. 기존 수령 기록을 보존하고 집계에서 제외합니다.\n'+
+    '양측에 기존 연결의 송금 중단을 안내합니다. 새 후원자와 연결하려면 학생이 다시 계좌를 등록해야 합니다.'
+   if(window.confirm(message))void run('reviewReceiptOnce',{id:r.id,rev:r.rev,confirm:true,release:true},'수령 확인을 정정하고 후원 대기로 돌렸습니다. 기존 연결에 추가 송금 중단을 안내했습니다.')
+  }}>수령 정정 후 후원 대기로 전환</button>}
  {s==='hold'&&desk&&<><Note>신고가 접수되어 이 연결은 보류 중입니다. 양측 답변과 처리 결과를 신고 관리에서 확인하세요.</Note>
  <button className="btn soft" type="button" onClick={()=>desk(r.id)}>신고 관리 열기</button></>}
  {s==='unconfirmed'&&!r.parts?.length&&desk&&<><Note>수령 집계와 재배정에서 제외된 금액입니다. 뒤늦게 입금 제보가 오면 신고 관리에서 재검토하세요.</Note>
