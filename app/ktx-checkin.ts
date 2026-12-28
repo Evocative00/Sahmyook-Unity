@@ -12,7 +12,7 @@ export const ktxMaxAttempts=3
 export const ktxDuration=5*60_000
 // This event's photo window continues after midnight in Seoul. The end is exclusive.
 const opensAt='13:00'
-const closingDate='2026-12-29',closesAt='01:06'
+const closingDate='2026-12-29',closesAt='03:00'
 export const checkinClosesAt=closingDate.slice(5,7)+'월 '+closingDate.slice(8)+'일 '+closesAt
 export const ktxWindow={
  start:Date.parse(ktxEvent+'T'+opensAt+':00+09:00'),
