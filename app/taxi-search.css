@@ -25,6 +25,7 @@
 .pick-value svg:last-child{transition:transform .15s}
 .pick-value[aria-expanded=true]{background:white;box-shadow:inset 0 0 0 2px var(--primary)}
 .pick-value[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.pick-value:disabled{color:var(--muted)}
 .pick-value[data-invalid]{box-shadow:inset 0 0 0 1px var(--warn)}
 .pick-list{order:1;grid-column:1/-1;max-height:min(320px,46dvh);overflow-y:auto;overscroll-behavior:contain;border:1px solid #dbe1e9;border-radius:12px;background:white}
 .pick-list b{position:sticky;top:0;display:block;padding:8px 14px;background:var(--light);font-size:.875rem;font-weight:600;color:var(--body)}
@@ -83,7 +84,8 @@
 .time-picker{display:grid;gap:10px}
 .time-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:1.0625rem;font-weight:650}
 .time-label small{font-size:.875rem;color:var(--muted);font-weight:500}
-.time-value{gap:10px;min-height:56px;padding-inline:16px;font-size:1.375rem;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums}
+.time-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.time-value{min-height:56px;padding-inline:14px 12px;font-size:1.375rem;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums}
 .time-presets{display:flex;gap:8px;flex-wrap:wrap}
 .time-presets button{flex:1 1 auto;min-height:44px;padding:7px 10px;border-radius:12px;border:1px solid var(--line);font-weight:600;color:var(--body)}
 .time-presets button[aria-pressed=true]{background:var(--mint);border-color:#88b8ff;color:#1555bb}

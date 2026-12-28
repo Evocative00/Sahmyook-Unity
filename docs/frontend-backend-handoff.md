@@ -16,7 +16,7 @@
 | 학교행 모집 | 있음 | 이름을 ‘학교로 가요’로 통일 | 연동 | 지원 기준 |
 | 귀갓길 모집 | 있음 | 이름을 ‘집으로 가요’로 통일 | 연동 | 지원 기준 |
 | 직접 모집 | 역 카드 안의 버튼으로만 가능 | 목록 위 ‘동행 모집하기’ 창 추가 | 연동 `taxiJoin` (`mode: create`) | 운영진이 연 역에서만 가능 |
-| 시간 직접 선택 | 분 단위 입력 | 5분 단위 목록에서 고르도록 변경 | 연동 `departure` | 서버는 1분 단위도 받음. 서버에서도 5분 단위로 제한할지 |
+| 시간 직접 선택 | 분 단위 입력 | 시와 분을 각각 목록에서 고르도록 변경. 분은 5분 단위 | 연동 `departure` | 서버는 1분 단위도 받음. 서버에서도 5분 단위로 제한할지 |
 | 장소 직접 선택 | 운영진이 등록한 역만 가능 | 등록된 역 선택은 연동, 자유 입력은 화면만 구현 | **자유 입력은 미연동** | 새 API 필요 |
 | 지역 유지 | 27개 권역 | 이름, 순서와 데이터를 그대로 유지 | 연동 | 없음 |
 | 기타 지역 세분화 | ‘기타’ 하나 | 4개 권역 추가 | 운영자 회차 등록에서 사용 가능 | 필요한 권역인지 확인 |
@@ -81,7 +81,7 @@
 | 버튼 한 줄과 나가기 모달 | `app/TaxiActions.tsx` `TripActions`, `LeaveTrip` |
 | 동행 모집하기 창 | `app/TaxiRecruit.tsx` `RecruitSheet` |
 | 방 만들기와 모집 창이 함께 쓰는 시각·동의 입력 | `app/TaxiRoomForm.tsx` `RoomTime`, `RoomConsent` |
-| 5분 단위 시각 목록 | `app/TimePicker.tsx`, 간격은 `app/taxi-rooms.ts` `fiveMinutes` |
+| 시·분 목록 | `app/TimePicker.tsx`, 간격은 `app/taxi-rooms.ts` `fiveMinutes` |
 | 지역·시간·시각이 함께 쓰는 목록 | `app/ListPicker.tsx` |
 | 목록과 필터 | `app/Taxi.tsx` `TripSearch` |
 

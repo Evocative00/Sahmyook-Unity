@@ -1,11 +1,11 @@
-import {useLayoutEffect,useRef,type KeyboardEvent,type ReactNode} from 'react'
+import {useLayoutEffect,useRef,type KeyboardEvent} from 'react'
 import {Check,ChevronDown} from 'lucide-react'
 
 export type PickGroup={name:string;options:{value:string;label:string}[]}
 type Props={id:string;label:string;value:string;groups:PickGroup[];open:boolean;setOpen:(open:boolean)=>void;onPick:(value:string)=>void
- className?:string;icon?:ReactNode;describedBy?:string;invalid?:boolean;disabled?:boolean}
+ className?:string;describedBy?:string;invalid?:boolean;disabled?:boolean}
 // One list for areas and times, instead of a browser popup that differs on every device.
-export function ListPicker({id,label,value,groups,open,setOpen,onPick,className='',icon,describedBy,invalid,disabled}:Props){
+export function ListPicker({id,label,value,groups,open,setOpen,onPick,className='',describedBy,invalid,disabled}:Props){
  const trigger=useRef<HTMLButtonElement>(null),list=useRef<HTMLDivElement>(null)
  const current=groups.flatMap(g=>g.options).find(o=>o.value===value)?.label||value||'선택'
  const rows=()=>[...list.current?.querySelectorAll<HTMLButtonElement>('[role=option]')??[]]
@@ -31,7 +31,7 @@ export function ListPicker({id,label,value,groups,open,setOpen,onPick,className=
  return <>
   <button type="button" id={id} ref={trigger} className={'pick-value '+className} aria-label={label+': '+current} aria-haspopup="listbox" aria-expanded={open}
    aria-controls={open?id+'-list':undefined} aria-describedby={describedBy} data-invalid={invalid||undefined} disabled={disabled} onClick={()=>setOpen(!open)}>
-   {icon}<span>{current}</span><ChevronDown size={18} aria-hidden="true"/></button>
+   <span>{current}</span><ChevronDown size={18} aria-hidden="true"/></button>
   {open&&<div className="pick-list" id={id+'-list'} ref={list} role="listbox" aria-label={label} onKeyDown={move}>
    {groups.filter(g=>g.options.length).map(g=><div key={g.name} role="group" aria-label={g.name||undefined}>
     {g.name&&<b aria-hidden="true">{g.name}</b>}
