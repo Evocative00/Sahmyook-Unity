@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
+import {liveCameraFrame,missionFrame} from '../app/ktx-camera.ts'
 import {assemblyHours,assemblyPhase,assemblyStart} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
@@ -51,6 +52,27 @@ test('현장 미션은 한국 시간 13시부터 23시 직전까지 발급하며
  assert.equal(checkinHold(end-1,end+1),'')
  assert.match(checkinHold(end,end+1),/끝났/)
  assert.equal(new Set(ktxGestures).size,5)
+})
+test('기존에 발급한 미션 번호에도 같은 손동작을 안내한다',()=>{
+ const poses=[/엄지.*따봉/,/브이/,/세 개/,/주먹/,/손바닥/]
+ assert.equal(ktxGestures.length,poses.length)
+ poses.forEach((pose,i)=>assert.match(ktxGestures[i],pose))
+})
+test('촬영 중인 카메라의 재생 가능한 화면만 사용하고 중단·일시 정지·다른 영상은 거부한다',()=>{
+ const track={readyState:'live',muted:false,enabled:true}
+ const stream={active:true,getVideoTracks:()=>[track]}
+ const video={srcObject:stream,readyState:2,paused:false,ended:false,videoWidth:960,videoHeight:1280}
+ assert.equal(liveCameraFrame(video,stream),true)
+ for(const change of [{paused:true},{ended:true},{readyState:1},{videoWidth:0},{videoHeight:0},{srcObject:null},{srcObject:{...stream}}]){
+  assert.throws(()=>missionFrame({...video,...change},stream),/frame unavailable/)
+ }
+ assert.equal(liveCameraFrame(video,null),false)
+ for(const change of [{active:false},{getVideoTracks:()=>[]},...[
+   {muted:true},{enabled:false},{readyState:'ended'}
+ ].map(patch=>({getVideoTracks:()=>[{...track,...patch}]}))]){
+  const source={...stream,...change}
+  assert.throws(()=>missionFrame({...video,srcObject:source},source),/frame unavailable/)
+ }
 })
 test('미션 사진만 크기 및 형식을 재검사해 손상된 파일과 과대 요청을 거부',()=>{
  for(const value of [null,undefined,'data:image/png;base64,qwertyui','data:image/jpeg;base64,'+'A'.repeat(1_300_000),

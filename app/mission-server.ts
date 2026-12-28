@@ -84,7 +84,7 @@ export async function reviewMission(b:Input){
  if(b.approved){
   const {results}=await missionList().all<Parameters<typeof reviewQueue>[0][number]>()
   const item=reviewQueue(results,b.id)[0]
-  check(item&&item.rev===b.rev&&b.confirmed===true&&b.similar===item.similar,'손동작과 총회 배경, 유사 사진 여부를 다시 확인해 주세요.',409)
+  check(item&&item.rev===b.rev&&b.confirmed===true&&b.similar===item.similar,'지정된 손동작과 70주년기념관 실내외 배경, 유사 사진 여부를 다시 확인해 주세요.',409)
  }else{
   check(typeof b.note==='string'&&b.note.trim()&&b.note.trim().length<=100&&!/[\u0000-\u001f]/.test(b.note),'반려 사유를 100자 이내로 적어 주세요.')
   note=b.note.trim()

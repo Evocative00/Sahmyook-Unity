@@ -1,7 +1,14 @@
+// A disconnected or paused video can still display its last frame.
+export function liveCameraFrame(video:HTMLVideoElement,stream:MediaStream|null){
+ if(!stream?.active||video.srcObject!==stream||video.paused||video.ended||video.readyState<2)return false
+ const track=stream.getVideoTracks()[0]
+ return !!track&&track.readyState==='live'&&track.enabled&&!track.muted&&video.videoWidth>0&&video.videoHeight>0
+}
+
 // Only pixels from a live frame leave the camera. No source file, EXIF or audio.
-export function missionFrame(video:HTMLVideoElement){
+export function missionFrame(video:HTMLVideoElement,stream:MediaStream|null){
+ if(!liveCameraFrame(video,stream))throw Error('frame unavailable')
  const {videoWidth:w,videoHeight:h}=video
- if(!w||!h||video.readyState<2)throw Error('frame unavailable')
  const canvas=document.createElement('canvas')
  const scale=Math.min(1,1280/Math.max(w,h))
  canvas.width=Math.round(w*scale)
