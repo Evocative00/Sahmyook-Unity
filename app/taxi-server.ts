@@ -2,6 +2,7 @@ import {env} from 'cloudflare:workers'
 import {eligibleAccounts,eligibleStudent} from './eligibility-server'
 import type {TaxiState,TripSlot,MyTrip,TeamInfo,TaxiAlert,TaxiSettlement,TaxiRoom} from './data'
 import {meetingAction,meetingDetails} from './taxi-meeting-server'
+import {dailyParent} from './taxi-daily-server'
 import {findStation,networkAnchor,networkMeeting} from './taxi-stations'
 
 const q=(statement:string,...args:unknown[])=>env.DB!.prepare(statement).bind(...args)
@@ -26,7 +27,7 @@ const networkTrip="(length(t.id)=25 AND substr(t.id,13,2)='_S')"
 const leadTime=10*60_000
 const sourceOpen=`length(p.id)=12 AND p.state='open' AND p.selfService=1 AND trim(p.meeting)<>''
  AND p.opensAt IS NOT NULL AND p.closesAt=p.departure-${leadTime}
- AND date(p.opensAt/1000,'unixepoch','+9 hours')=date(p.departure/1000,'unixepoch','+9 hours')
+ AND (date(p.opensAt/1000,'unixepoch','+9 hours')=date(p.departure/1000,'unixepoch','+9 hours') OR (${dailyParent}))
  AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND trim(contact)<>'' AND date<>'')`
 // A separate operator schedule owns its station for the entire Korean day,
 // including when paused or ended. Check this on both creation and admission.
@@ -125,12 +126,14 @@ const joinSql=(selection:string)=>"INSERT INTO members(student,code,trip,team,ar
  "ON CONFLICT(student,direction) DO UPDATE SET code=excluded.code,trip=excluded.trip,team=excluded.team,arrived=0,stamp=excluded.stamp,marker=excluded.marker,signal=NULL,approved=NULL,ready=0,attempts=0 "+
  "WHERE members.trip IS NULL"
 
+// During the 23:45 handoff, never allow the new source to book the previous day.
+const sameDay="date(c.at/1000,'unixepoch','+9 hours')=date(p.departure/1000,'unixepoch','+9 hours')"
 // The uniqueness index excludes ended departures. Check *all* states to
 // prevent a new custom time from reopening a closed or ended departure.
 const addCustom=`INSERT INTO trips(id,destination,meeting,departure,direction,state,sign,region,opensAt,closesAt,selfService)
  SELECT ?,p.destination,p.meeting,c.at,p.direction,'open',?,p.region,p.opensAt,c.at-${leadTime},1
  FROM trips p CROSS JOIN (SELECT ? AS at) c
- WHERE p.id=? AND ${sourceOpen} AND p.opensAt<=? AND c.at-${leadTime}>MAX(?,unixepoch()*1000)
+ WHERE p.id=? AND ${sourceOpen} AND ${sameDay} AND p.opensAt<=? AND c.at-${leadTime}>MAX(?,unixepoch()*1000)
  AND c.at<p.departure AND NOT EXISTS(SELECT 1 FROM trips x
   WHERE x.direction=p.direction AND x.destination=p.destination AND x.departure=c.at)`
 // Exact departure uses the original slot. Concurrent requests for an earlier
@@ -144,7 +147,7 @@ const addStation=`INSERT INTO trips(id,destination,meeting,departure,direction,s
  SELECT ?,c.destination,CASE WHEN p.direction='inbound' THEN ? ELSE p.meeting END,
   c.at,p.direction,'open',?,?,p.opensAt,c.at-${leadTime},1
  FROM trips p CROSS JOIN (SELECT ? AS at,? AS destination) c
- WHERE p.id=? AND ${sourceOpen} AND ${networkAllowed('c.destination')}
+ WHERE p.id=? AND ${sourceOpen} AND ${sameDay} AND ${networkAllowed('c.destination')}
  AND p.opensAt<=? AND c.at-${leadTime}>MAX(?,unixepoch()*1000) AND c.at<=p.departure
  AND NOT EXISTS(SELECT 1 FROM trips x
   WHERE x.direction=p.direction AND x.destination=c.destination AND x.departure=c.at)`
@@ -185,6 +188,14 @@ export async function taxiAction(b:Record<string,unknown>,user:string|null,admin
   if(!admin)return result('운영자 전용입니다.',403)
   const r=await q('UPDATE taxi_alerts SET seen=1 WHERE id=? AND seen=0',text(b.id)).run()
   return r.meta.changes?ok():result('이미 확인한 신고입니다.')
+ }
+ if(action==='taxiPauseRecruitment'){
+  if(!admin)return result('운영자 전용입니다.',403)
+  if(b.checked!==true)return result('전체 모집 중단을 확인해 주세요.',400)
+  // Block admissions through the parent. Leave riders, room counters and settlements intact.
+  await q(`UPDATE trips AS t SET state='paused' WHERE state='open' AND NOT ${customTrip}
+   AND COALESCE(closesAt,departure)>?`,now).run()
+  return ok()
  }
  if(action==='taxiCreate'||action==='taxiBatch'||action==='taxiState'){
   if(!admin)return result('운영자 전용입니다.',403)

@@ -9,7 +9,7 @@ export function phase(t:TripSlot,now:number){
 
 export type RoomChoice={trip:string}&({mode:'create'}|{mode:'join';team:number})
 export const bookingLead=10*60_000
-const seoulDate=(at:number)=>new Date(at+9*3600_000).toISOString().slice(0,10)
+export const seoulDate=(at:number)=>new Date(at+9*3600_000).toISOString().slice(0,10)
 export const hhmm=(at:number)=>new Date(at+9*3600_000).toISOString().slice(11,16)
 // Times offered to students. The server accepts any minute, so this only keeps the choice short.
 const step=5*60_000
@@ -19,16 +19,35 @@ export function fiveMinutes(from:number,to:number){
  return times
 }
 export const studentTime=(t:TripSlot)=>t.id.length===25&&t.id[12]==='_'
+const rolling=(t:TripSlot)=>t.id[0]==='R'
 export function flexible(t:TripSlot){
- return t.selfService&&(t.id.length===12||studentTime(t))&&!!t.opensAt&&
-  t.closesAt===t.departure-bookingLead&&seoulDate(t.opensAt)===seoulDate(t.departure)
+ if(!t.selfService||!(t.id.length===12||studentTime(t))||!t.opensAt||t.closesAt!==t.departure-bookingLead)return false
+ // Only a rolling window and its children may open before their departure date.
+ if(seoulDate(t.opensAt)===seoulDate(t.departure))return true
+ if(!rolling(t)||hhmm(t.opensAt)!=='23:45')return false
+ return studentTime(t)?seoulDate(t.opensAt+15*60_000)===seoulDate(t.departure):t.closesAt===t.opensAt+86400000
+}
+
+export function earliestDeparture(t:TripSlot,now:number){
+ const midnight=Date.parse(seoulDate(t.departure)+'T00:00:00+09:00')
+ return Math.max(midnight,(Math.floor((now+bookingLead)/60000)+1)*60000)
+}
+
+export function allDayWindow(t:TripSlot){
+ return !studentTime(t)&&flexible(t)&&(rolling(t)||hhmm(t.opensAt!)==='00:00'&&hhmm(t.departure)==='23:55')
+}
+
+export function suggestedDeparture(t:TripSlot,now:number){
+ if(!allDayWindow(t))return t.departure
+ const near=Math.ceil((now+15*60_000)/step)*step
+ return Math.min(t.departure,Math.max(earliestDeparture(t,now),near))
 }
 
 export function stationDepartures(slots:TripSlot[],direction:TaxiDirection,place:string,now:number){
  const here=slots.filter(s=>s.direction===direction&&s.destination===place&&phase(s,now)==='모집 중')
   .sort((a,b)=>a.departure-b.departure)
  const base=here.find(s=>flexible(s)&&!studentTime(s))
- return {here,base,initial:here.length?hhmm((base??here[0]).departure):''}
+ return {here,base,initial:here.length?hhmm(suggestedDeparture(base??here[0],now)):''}
 }
 
 // A station can have several published times. Only use open departures with
@@ -38,12 +57,12 @@ export function timeChoices(slots:TripSlot[],base:TripSlot,now:number,value:stri
  const matches=slots.filter(s=>s.direction===base.direction&&s.destination===base.destination&&
   s.opensAt===base.opensAt&&flexible(s)&&seoulDate(s.departure)===day&&phase(s,now)==='모집 중')
  const presets=matches.filter(s=>!studentTime(s)).sort((a,b)=>a.departure-b.departure)
- const earliest=(Math.floor((now+bookingLead)/60000)+1)*60000
+ const earliest=earliestDeparture(base,now)
  const latest=presets.at(-1)?.departure
  const departure=/^([01]\d|2[0-3]):[0-5]\d$/.test(value)?Date.parse(day+'T'+value+':00+09:00'):NaN
  const existing=matches.find(s=>s.departure===departure)
  const source=departure>=earliest?presets.find(s=>existing?s.id===existing.id.slice(0,12):s.departure>=departure):undefined
- return {presets,earliest,latest,departure,existing,source}
+ return {presets,earliest,latest,departure,existing,source,now}
 }
 const roomRank=(room?:TaxiRoom)=>room?(room.size===1?0:4-room.size):4
 

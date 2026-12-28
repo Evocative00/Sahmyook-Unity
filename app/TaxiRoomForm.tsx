@@ -1,7 +1,7 @@
 import {UserRound} from 'lucide-react'
 import {Agree} from './Ride'
 import type {TaxiRoom,TripSlot} from './data'
-import {bookingLead,fiveMinutes,hhmm,type RoomChoice,type timeChoices} from './taxi-rooms'
+import {bookingLead,fiveMinutes,hhmm,seoulDate,suggestedDeparture,type RoomChoice,type timeChoices} from './taxi-rooms'
 import {routeName,when} from './taxi-time'
 import {TimePicker} from './TimePicker'
 
@@ -28,18 +28,21 @@ type TimeProps={picker:ReturnType<typeof timeChoices>;time:string;setTime:(value
 export function RoomTime({picker,time,setTime,choose}:TimeProps){
  const {existing}=picker
  const departure=picker.source&&picker.departure
- const {earliest,latest=0}=picker
+ const {earliest,latest=0,now}=picker
  const first=fiveMinutes(earliest,latest)[0]
+ const tomorrow=!!latest&&seoulDate(latest)!==seoulDate(now)
+ const recommendations=[...new Set(picker.presets.map(t=>suggestedDeparture(t,now)))].sort((a,b)=>a-b)
  return <section className="room-time">
+  {tomorrow&&<p className="small" role="status"><b>내일 {when(latest).slice(0,-5).trim()} 출발</b></p>}
   <TimePicker id="room-time" label="출발 시각" note="한국 시간 · 5분 단위" value={time} from={earliest} to={latest}
    invalid={!departure} describedBy="room-time-hint" onChange={setTime}/>
   <div className="time-presets">
-   {picker.presets.map(t=><button key={t.id} type="button" aria-pressed={departure===t.departure}
-    onClick={()=>setTime(hhmm(t.departure))}>{hhmm(t.departure)} 추천</button>)}
+   {recommendations.map(at=><button key={at} type="button" aria-pressed={departure===at}
+    onClick={()=>setTime(hhmm(at))}>{hhmm(at)} 추천</button>)}
   </div>
   <div id="room-time-hint" className="small" aria-live="polite">
    {first&&<>선택 가능 {hhmm(first)}~{hhmm(latest)} · 출발 10분 전 마감</>}
-   {departure?<b>{hhmm(departure)} 출발 · {hhmm(departure-bookingLead)} 모집 마감</b>
+   {departure?<b>{tomorrow&&'내일 '}{hhmm(departure)} 출발 · {tomorrow&&(seoulDate(departure-bookingLead)===seoulDate(now)?'오늘 ':'내일 ')}{hhmm(departure-bookingLead)} 모집 마감</b>
     :<b className="danger">선택할 수 있는 시각을 골라 주세요.</b>}
   </div>
   {existing&&!!existing.rooms?.length&&<>
