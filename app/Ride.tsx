@@ -155,7 +155,7 @@ export function RecordHead({r,personal=false,student=false}:{r:RecordView;person
  {r.parent&&!personal&&<p className="small">신청 {showCode(r.parent)} · 전체 {won(r.fullAmount||r.amount)} 중 이번 후원 {won(r.amount)}</p>}
  {fares.length>0&&<div className="muted">{fares.join(' · ')}</div>}{r.note&&<p className="reason">처리 메모　{r.note}</p>}</>
 }
-type PaymentSafety={guard:ReturnType<typeof usePaymentGuard>,retry:()=>void}
+type PaymentSafety={guard:ReturnType<typeof usePaymentGuard>,retry:()=>void;takeFirstOpen?:(id:string)=>boolean}
 export function Card({r,run,student,approved,practice=false,safety}:{r:RecordView,run:Run,student:boolean,approved:boolean,practice?:boolean,safety?:PaymentSafety}){
  const [replaceAccount,setReplaceAccount]=useState(false)
  const useRegistered=!!(r.confirmPayout&&!replaceAccount&&!practice&&student&&r.parent)
@@ -181,7 +181,7 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {r.alumni&&<AlumniBadge>{student?'삼육대 동문 인증 후원자':'동문 인증 표시 중'}</AlumniBadge>}
  {r.cheer&&<div className="cheer"><b><Heart size={17} fill="currentColor"/>{student?'후원자가 보낸 응원':'내가 보낸 응원'}</b><p>{r.cheer}</p></div>}
  {s==='pending'&&<p>{r.ktx?.hold||'운영자가 증빙을 확인하고 있어요.'}</p>}
- {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&<p>후원자를 기다리고 있어요.{!r.payoutRegistered&&' 연결되면 여기서 동의를 결정할 수 있어요.'}</p>}
+ {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&<p>{practice||r.payoutRegistered&&!r.confirmPayout?'후원자를 기다리고 있어요.':'심사를 통과했어요. 즉시 후원을 받으려면 계좌 제공 동의가 필요해요.'}</p>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&<PayoutSetting key={r.rev} r={r} run={run}/>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&typeof r.matchMail==='boolean'&&
   <MatchMailSetting key={String(r.matchMail)} id={r.id} enabled={r.matchMail} run={run}/>}
@@ -212,7 +212,7 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  {s==='authorized'&&!student&&<>
   {r.paused?<><Note>추가 확인 중이라 계좌 조회를 잠시 중지했습니다. {r.payoutUntil?'지금은 송금하지 마세요.':'이체를 멈추고 이미 이체가 끝난 경우에만 송금 사실을 알려 주세요.'}</Note>
    {!r.payoutUntil&&press('send','보냈어요','연결 '+showCode(r.id)+' · '+won(r.amount)+'\n은행 앱에서 이체를 완료했나요? 이 버튼은 송금 사실만 알립니다.')}</>:
- <TransferCard key={r.rev} r={r} run={run} practice={practice} refresh={safety?.retry}/>}</>}
+ <TransferCard key={r.rev} r={r} run={run} practice={practice} refresh={safety?.retry} takeFirstOpen={safety?.takeFirstOpen}/>}</>}
  {s==='overdue'&&<OverdueShare r={r} run={run} student={student}/>}
  {(s==='sent'||s==='authorized')&&student&&<>
  {practice?<Note>연습 후원자　{r.sender}<br/>{s==='authorized'?'가상 송금 알림을 기다리고 있어요.':'가상 송금 알림을 받았어요. 예시 금액을 확인하고 수령을 표시하세요.'}</Note>
@@ -339,6 +339,15 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const [readError,setReadError]=useState<ReadProblem>()
  const [paymentStale,setPaymentStale]=useState(false)
  const [focus,setFocus]=useState<RecordFocus>()
+ // Only a successful, freshly submitted checkout may trigger an automatic
+ // reveal. Do not persist the intent or carry it across navigation or login.
+ const checkout=useRef<{id:string;until:number}|null>(null)
+ const takeFirstOpen=useCallback((id:string)=>{
+  const once=checkout.current
+  if(!once||once.id!==id)return false
+  checkout.current=null
+  return Date.now()<once.until&&!document.hidden&&location.hash==='#me'
+ },[])
  const menuButton=useRef<HTMLButtonElement>(null)
  const menuPanel=useRef<HTMLElement>(null)
  useEffect(()=>{
@@ -396,6 +405,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const resetAccount=useCallback((message:string,expired:boolean,reloadHere=false)=>{
   invalidate()
   applicationGuard.current?.finish()
+  checkout.current=null
   forgetLogin();setFocus(undefined);saveDraft(undefined);returnToForm.current=''
   set(empty);setLoading(false);setReadError(undefined);toggle(false);fail('');notify(message)
   const target=expired?'login':'me'
@@ -444,7 +454,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    if(event&&applicationGuard.current?.handleHash())return
    if(!consolePage&&location.hash==='#admin'){location.replace('/admin');return}
    const screen=location.hash.slice(1)||'home'
-   if(screen!=='me')setFocus(undefined)
+   if(screen!=='me'){checkout.current=null;setFocus(undefined)}
    if(screen!=='login'&&screen!=='verify')returnToForm.current=''
    else if(event){
     const from=new URL(event.oldURL).hash.slice(1)
@@ -539,12 +549,16 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    returnToForm.current=''
   }
   if(action==='apply'){applicationGuard.current?.finish();saveDraft(undefined)}
-  if(action==='match'&&j.immediate===true)message='연결됐어요. 지금 계좌를 확인하고 송금할 수 있어요.'
+  if(action==='match'&&j.immediate===true)message='학생과 연결됐어요. 아래 송금 정보를 확인해 주세요.'
   if(j.id&&(action==='apply'||action==='match')){
    setFocus({ref:j.id,role:action==='apply'?'student':'donor',kind:'submitted',amount:0})
   }
   const status=await sync()
   if(status==='expired'||status==='cancelled')return j
+  if(action==='match'&&j.immediate===true&&j.id&&values.instantOnly===true&&status==='updated'&&
+     go==='me'&&location.hash==='#give'&&!document.hidden){
+   checkout.current={id:j.id,until:Date.now()+10000}
+  }
   if(action==='send'){
    if(status==='failed'){
     setLoading(true)
@@ -627,7 +641,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
    refresh={refresh} legacyIntro={guided?heading:undefined}/></div></ServerOffset.Provider>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:
- page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><SupportAddress.Provider value={d.config.contact}><History {...props} focus={focus} safety={{guard:payments,retry:refreshPayment}}/></SupportAddress.Provider></ServerOffset.Provider>}</fieldset>
+ page==='taxi'?<Taxi {...props}/>:<ServerOffset.Provider value={offset}><SupportAddress.Provider value={d.config.contact}><History {...props} focus={focus} safety={{guard:payments,retry:refreshPayment,takeFirstOpen}}/></SupportAddress.Provider></ServerOffset.Provider>}</fieldset>
  {page==='me'&&<div style={{marginTop:16}}><Support contact={d.config.contact}/></div>}
  {busy&&<div className="working" role="status">처리 중입니다…</div>}</div>}
  </main>

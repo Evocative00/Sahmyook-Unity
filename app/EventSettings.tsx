@@ -77,9 +77,9 @@ export function EventSettings({data,run}:{data:Dashboard;run:Run}){
     <Field label="1인 지원 한도 (원)"><input name="cap" type="number" inputMode="numeric" min={1} max={1000000} required={opening} placeholder="새 신청부터 적용" defaultValue={c.cap||''} onChange={e=>change('cap',Number(e.target.value))}/>
      <span className="muted">오는 길·귀갓길·대표 택시비를 합산합니다. 이미 배정한 개인별 금액보다 낮게 설정할 수 없습니다.</span>
     </Field>
-    <Field label="후원 연결 후 학생 동의 기한 (분)">
+    <Field label="구버전 후원 연결의 학생 동의 기한 (분)">
      <input required name="responseMinutes" type="number" inputMode="numeric" min={5} max={180} step={1} defaultValue={c.responseMinutes??30}/>
-     <span className="muted">5~180분 사이로 지정하세요. 새 연결부터 적용합니다. 학생이 동의하기 전까지의 시간이며, 계좌 확인 후 송금 제한시간 {transferMinutes}분과는 별개입니다.</span>
+     <span className="muted">5~180분 사이로 지정하세요. 구버전에서 새로 생기는 동의 대기 건에만 적용합니다. 이미 연결된 건과 즉시 후원, 계좌 확인 후 송금 제한시간 {transferMinutes}분에는 영향을 주지 않습니다.</span>
     </Field>
    </div>
    <div className="op-contact">

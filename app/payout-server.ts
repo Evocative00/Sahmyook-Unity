@@ -7,7 +7,7 @@ import {matchNotice} from './match-server'
 import {addressId} from './auth/mail-digest'
 
 const sql=(query:string,...args:unknown[])=>env.DB!.prepare(query).bind(...args)
-type Stored={payout:string|null;heldAccount:string|null;payoutUntil:number}
+type Stored={payout:string;payoutUntil:number}
 type Candidate={id:string;student:string;payout:string;payoutUntil:number}
 const purpose=(id:string,student:string,until:number)=>JSON.stringify(['next-v1',id,student,until])
 const heldPurpose=(id:string,student:string)=>JSON.stringify(['confirm-v1',id,student])
@@ -39,16 +39,15 @@ async function readGrant(g:Candidate){
 export async function preparePayout(id:string,student:string,input:unknown,now:number,atSubmission=false):Promise<Stored|null>{
  if(!input||typeof input!=='object'||Array.isArray(input))return null
  const {bank,holder,account,collect,share,version}=input as Record<string,unknown>
- const held=atSubmission&&version==='confirm-v2'&&share===false
  const direct=share===true&&version===(atSubmission?'split-v1':'next-v1')
- if(collect!==true||(!held&&!direct)||
+ if(collect!==true||!direct||
   typeof bank!=='string'||!validBank(bank)||typeof holder!=='string'||!validHolder(holder)||
   typeof account!=='string'||!validAccount(account))return null
  const payoutUntil=now+payoutWindow
  const details={bank:bank.trim(),holder:holder.trim(),account:account.replace(/[- ]/g,'')}
- const cipher=atSubmission&&direct?await sealSplit(id,student,payoutUntil,splitPayoutLimit,details):
-  await lock(held?heldPurpose(id,student):purpose(id,student,payoutUntil),details)
- return {payout:held?null:cipher,heldAccount:held?cipher:null,payoutUntil}
+ const payout=atSubmission?await sealSplit(id,student,payoutUntil,splitPayoutLimit,details):
+  await lock(purpose(id,student,payoutUntil),details)
+ return {payout,payoutUntil}
 }
 
 // Only the signed-in applicant's explicit consent on the selected offer
@@ -75,7 +74,7 @@ export async function changePayout(id:string,student:string,rev:number,grant:Sto
 
 type Offer={
  candidate:string;args:unknown[];partId:string;user:string;max:number;sender:string;cheer:string|null
- created:number;expiresAt:number;direct:boolean;guestNetwork?:string|null
+ created:number;expiresAt:number;direct:boolean;instantOnly:boolean;guestNetwork?:string|null
 }
 type Match={id:string;amount:number;expiresAt:number|null}
 
@@ -96,7 +95,11 @@ export async function assignOffer(o:Offer){
  const current=`payout IS NOT NULL AND payoutUntil>${serverTime}`
  for(let attempt=0;attempt<4;attempt++){
   const direct=o.direct&&(!bucket||!!await sql('SELECT 1 WHERE '+belowLimit,bucket).first())
+  if(o.instantOnly&&!direct)return 'limited'
   const grant=direct?await sql(`SELECT id,student,payout,payoutUntil FROM (${select}) WHERE ${current}`,...args,created).first<Candidate>():null
+  // Only the legacy checkout may create a manual offer. An expired, withdrawn
+  // or consumed grant must never reserve any donor or student balance here.
+  if(o.instantOnly&&!grant)return
   let payment:string|null=null,continuation:string|null=null,openUntil:number|null=null
   if(grant){
    const {details,sharesLeft}=await readGrant(grant)

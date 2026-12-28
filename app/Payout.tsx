@@ -1,13 +1,13 @@
 'use client'
 
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react'
-import {Landmark,ShieldCheck} from 'lucide-react'
+import {CircleAlert,Landmark,ShieldCheck} from 'lucide-react'
 import {validAccount,validBank,validHolder,type PayoutInput} from './payout-policy'
 import type {RecordView} from './data'
 import {time,type Run} from './Ride'
 import './Payout.css'
 
-// Only the radio group has a name. Keep bank details out of FormData,
+// Keep bank details out of FormData,
 // React state and drafts, and never send the confirmation number.
 export function readPayout(form:HTMLFormElement,source:'claim'|'setting'):PayoutInput|null{
  const fields=form.querySelector('[data-payout-fields]')
@@ -29,38 +29,27 @@ export function readPayout(form:HTMLFormElement,source:'claim'|'setting'):Payout
  if(field('repeat').value.replace(/[- ]/g,'')!==account)return invalid('repeat','두 계좌번호가 달라요. 은행 앱에서 확인해 주세요.')
  if(!field('collect').checked)return invalid('collect','계좌정보 수집·이용에 동의해 주세요.')
  if(source==='claim'){
-  const split=field('split').checked,manual=field('manual').checked
-  if(split===manual)return invalid('split','후원자에게 계좌를 제공할 방법을 선택해 주세요.')
-  return split?{bank,holder,account,collect:true,share:true,version:'split-v1'}:
-   {bank,holder,account,collect:true,share:false,version:'confirm-v2'}
+  if(!field('split').checked)return invalid('split','즉시 후원을 신청하려면 후원자에게 계좌를 제공하는 데 동의해 주세요.')
+  return {bank,holder,account,collect:true,share:true,version:'split-v1'}
  }
  if(!field('share').checked)return invalid('share','미리 등록하려면 다음 후원자 한 명에게 제공하는 데 동의해 주세요.')
  return {bank,holder,account,collect:true,share:true,version:'next-v1'}
 }
 
-function PayoutChoice(){
- const group=useId(),info=useId(),split=useId(),manual=useId()
- return <fieldset className="payout-choice" aria-describedby={info}>
-  <legend>계좌 제공 방법 <small className="payout-required">선택 필수</small></legend>
-  <p id={info}>이번 신청에 연결된 후원자에게 은행·예금주·계좌번호를 언제 제공할까요?</p>
-  <label className="payout-choice-card">
-   <input type="radio" name={group} value="split" data-payout-split required autoComplete="off" aria-describedby={split}/>
-   <span>
-    <b>연결 즉시 제공에 동의</b>
-    <span id={split}>분할 후원을 포함해 <b>후원자 최대 3명</b>이 바로 송금할 수 있어요. <b>등록 후 24시간 이내</b>에 연결과 계좌 첫 확인을 모두 마쳐야 해요.</span>
-   </span>
+function InstantConsent(){
+ const info=useId()
+ return <div className="payout-instant">
+  <label className="agree">
+   <input type="checkbox" data-payout-split required autoComplete="off" aria-describedby={info}/>
+   <span><b>후원자에게 계좌정보 즉시 제공 동의</b> (필수)</span>
   </label>
-  <label className="payout-choice-card">
-   <input type="radio" name={group} value="manual" data-payout-manual required autoComplete="off" aria-describedby={manual}/>
-   <span>
-    <b>연결마다 직접 동의</b>
-    <span id={manual}>마이페이지에서 동의한 후원자에게만 전달해요. 첫 연결에는 미리 등록한 계좌를 쓸 수 있고 이후에는 다시 입력해요.</span>
-   </span>
-  </label>
-  <p><b>즉시 제공은 최대 3건</b>이며 재연결도 1건으로 세요. 후원자가 계좌를 열지 않거나 송금하지 않아도 횟수가 복구되지 않아요.</p>
-  <p>전액 연결, 3건 소진, 기한 만료 또는 철회 후에는 새 연결마다 계좌를 입력하고 동의해 주세요. 철회해도 이미 연결된 건은 유지돼요.</p>
-  <p><b>직접 동의</b>를 선택하면 계좌를 첫 연결의 동의 기한까지 보관하고 거절·연결 해제·기한 만료 시 삭제해요.</p>
- </fieldset>
+  <div id={info}>
+   <p>등록 후 <b>24시간 이내</b>에 이번 신청에 연결되는 <b>후원자 최대 3명</b>에게 은행·예금주·계좌번호를 즉시 보여 줘요. 후원자는 학생의 추가 동의 없이 송금할 수 있어요.</p>
+   <p>분할 후원과 재연결도 각각 1건으로 세요. 계좌를 확인하지 않거나 송금하지 않아도 횟수는 복구되지 않아요.</p>
+   <p>전액 연결, 3건 소진, 기한 만료 또는 등록 철회로 즉시 제공이 끝나요. 남은 금액을 새로 연결하려면 계좌를 다시 등록해야 해요. 철회해도 이미 연결된 건은 유지돼요.</p>
+   <p>동의를 거부할 수 있지만, 동의하지 않으면 즉시 후원을 신청할 수 없어요.</p>
+  </div>
+ </div>
 }
 
 function PayoutFields({claim=false}:{claim?:boolean}){
@@ -69,7 +58,7 @@ function PayoutFields({claim=false}:{claim?:boolean}){
  useEffect(()=>{
   // A browser's back/forward cache can keep an uncontrolled form alive.
   const clear=()=>ref.current?.querySelectorAll('input').forEach(el=>{
-   if(el.type==='checkbox'||el.type==='radio')el.checked=false
+   if(el.type==='checkbox')el.checked=false
    else el.value=''
    el.setCustomValidity('')
   })
@@ -77,10 +66,7 @@ function PayoutFields({claim=false}:{claim?:boolean}){
   return()=>window.removeEventListener('pagehide',clear)
  },[])
  return <div className="payout-fields" data-payout-fields ref={ref} onInput={e=>{
-  if(e.target instanceof HTMLInputElement){
-   e.target.setCustomValidity('')
-   if(e.target.type==='radio')e.currentTarget.querySelector<HTMLInputElement>('[data-payout-split]')?.setCustomValidity('')
-  }
+  if(e.target instanceof HTMLInputElement)e.target.setCustomValidity('')
  }}>
   <div className="payout-pair">
    <label className="field">은행
@@ -108,28 +94,28 @@ function PayoutFields({claim=false}:{claim?:boolean}){
      {claim&&<p>동의를 거부할 수 있지만, 수집·이용에 동의해야 새 신청을 접수할 수 있어요.</p>}
     </div>
    </div>
-   {claim?<PayoutChoice/>:<div>
+   {claim?<InstantConsent/>:<div>
     <label className="agree">
      <input type="checkbox" required autoComplete="off" data-payout-share aria-describedby={shareInfo}/>
      <span><b>후원자 1명에게 계좌정보 제공 동의</b> (선택)</span>
     </label>
     <div id={shareInfo}>
-     <p>선택하면 심사 승인 후 <b>다음으로 연결되는 후원자 1명</b>이 은행·예금주·계좌번호를 바로 확인할 수 있어요. 연결 후 <b>24시간</b> 안에 처음 확인해야 해요.</p>
+     <p>심사 승인 후 등록 기한 안에 <b>다음으로 연결되는 후원자 1명</b>에게만 은행·예금주·계좌번호를 즉시 보여 줘요. 이미 연결된 후원에는 적용되지 않아요.</p>
     </div>
    </div>}
    <div>
-    <p>후원자는 직접 고를 수 없고, 일부 금액만 후원하거나 본인 확인을 거치지 않은 비회원일 수 있어요. 구버전 화면에서 연결하거나 비회원 요청이 몰리면 직접 입력과 동의가 필요할 수 있어요.</p>
+    <p>후원자는 직접 고를 수 없고, 일부 금액만 후원하거나 본인 확인을 거치지 않은 비회원일 수 있어요.</p>
     <p>후원자는 각자 교통비 1회 송금에만 계좌정보를 사용하고 <b>송금 직후 또는 첫 열람 후 10분 중 더 이른 시점</b>에 삭제해야 해요. 삼육동행은 송금 알림·수령 확인·신고·연결 해제·기한 만료 시 해당 연결의 계좌정보를 삭제해요.</p>
    </div>
   </div>
-  {!claim&&<p>두 동의 모두 거부할 수 있어요. 등록을 꺼도 기존 신청은 유지돼요. 추가 후원이나 재연결에는 다시 동의해 주세요.</p>}
+  {!claim&&<p>두 동의 모두 거부할 수 있어요. 등록하지 않아도 기존 신청은 유지돼요. 추가 후원이나 재연결에는 새 등록이 필요해요.</p>}
  </div>
 }
 
 export function ClaimPayout(){
  return <section className="payout" aria-label="교통비 수령 계좌">
   <strong><Landmark size={18} aria-hidden="true"/>교통비 수령 계좌 <small className="payout-required">필수</small></strong>
-  <p>본인 계좌를 입력하고 아래에서 후원자에게 계좌를 제공할 방법을 선택해 주세요.</p>
+  <p>후원자가 연결 즉시 송금할 수 있도록 본인 계좌를 등록해 주세요.</p>
   <PayoutFields claim/>
  </section>
 }
@@ -141,12 +127,14 @@ function PayoutOption({children}:{children:ReactNode}){
   window.addEventListener('pagehide',clear)
   return()=>window.removeEventListener('pagehide',clear)
  },[])
- return <section className="payout" aria-label="교통비 수령 계좌">
+ return <section className="payout payout-resume" aria-label="교통비 수령 계좌">
+  <strong className="payout-pending"><CircleAlert size={18} aria-hidden="true"/>즉시 후원 연결 보류</strong>
+  <p>새 후원자를 연결하려면 아래에서 <b>계좌 미리 등록</b>을 켜고 동의해 주세요. 기존 신청은 유지되며 다시 신청할 필요가 없어요.</p>
   <label className="switch">
    <strong><Landmark size={18} aria-hidden="true"/>계좌 미리 등록 <small>선택</small></strong>
    <input data-payout-toggle type="checkbox" autoComplete="off" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>
   </label>
-  <p>이미 접수된 신청은 재신청 없이 여기서 계좌를 등록할 수 있어요. 미리 등록하면 다음 후원자 한 명이 연결 즉시 송금할 수 있어요. 등록하지 않으면 연결 후 직접 입력해요.</p>
+  <p>등록 후 24시간 이내에 연결되는 다음 후원자 한 명에게만 적용돼요. 이미 연결된 건은 그대로 유지돼요.</p>
   {enabled&&<><PayoutFields/>{children}</>}
  </section>
 }
@@ -156,16 +144,20 @@ export function PayoutSetting({r,run}:{r:RecordView;run:Run}){
  const split=r.payoutSharesLeft!==undefined
  if(r.payoutRegistered)return <section className="payout">
   <div className="row">
-   <strong><ShieldCheck aria-hidden="true" size={18}/>계좌 사전 등록 완료</strong>
+   {r.confirmPayout?<strong className="payout-pending"><CircleAlert aria-hidden="true" size={18}/>즉시 후원 연결 보류</strong>:
+    <strong><ShieldCheck aria-hidden="true" size={18}/>계좌 사전 등록 완료</strong>}
    <button type="button" className="link" onClick={()=>{
-    if(window.confirm(split?'앞으로 연결될 후원자에게 계좌를 바로 제공하지 않도록 등록을 철회할까요? 기존 신청과 이미 연결된 후원자의 계좌 확인 권한은 유지돼요.':'미리 등록한 계좌를 삭제할까요? 교통비 신청은 유지되고, 다음 후원자가 연결되면 직접 입력할 수 있어요.'))
+    if(window.confirm('미리 등록한 계좌를 삭제할까요? 다시 등록할 때까지 새 후원자가 연결되지 않아요. 교통비 신청과 이미 연결된 후원은 그대로 유지돼요.'))
      void run('removePayout',ref,'등록한 계좌를 삭제했어요. 교통비 신청은 그대로 유지돼요.')
    }}>등록 철회</button>
   </div>
-  {split?<div>
-   <p><b>즉시 제공 {r.payoutSharesLeft}건 남음</b>{r.payoutUntil&&<> · {time(r.payoutUntil)}까지</>}</p>
-   <p>재연결도 1건으로 계산해요. 철회하면 다음 연결부터 직접 입력하고 동의해야 해요. 이미 연결된 후원자의 계좌 확인 권한은 유지돼요.</p>
-  </div>:<p>{r.payoutUntil&&<><b>{time(r.payoutUntil)}까지</b> </>}다음에 연결되는 후원자 한 명에게만 적용돼요. {r.confirmPayout?<b>연결 후 직접 동의해야 후원자가 계좌를 확인할 수 있어요.</b>:'연결되면 후원자가 바로 계좌를 확인할 수 있어요.'} 연결 전에 철회하거나 기한이 지나면 직접 입력할 수 있어요.</p>}
+  {r.confirmPayout?<div>
+   <p>기존에 ‘연결마다 직접 동의’를 선택해 새 후원자에게 계좌가 자동으로 제공되지 않아요.</p>
+   <p>새 후원자를 연결하려면 <b>등록 철회</b>를 누른 뒤 <b>계좌 미리 등록</b>을 켜고 즉시 제공에 동의해 주세요. 이미 연결된 후원은 그대로 유지돼요.</p>
+  </div>:<div>
+   <p><b>{split?'즉시 제공 '+r.payoutSharesLeft+'건 남음':'다음 후원자 1명에게만 즉시 제공'}</b>{r.payoutUntil&&<> · {time(r.payoutUntil)}까지</>}</p>
+   <p>{split&&'재연결도 1건으로 계산해요. '}등록이 끝나거나 철회한 뒤에는 다시 등록해야 새 후원자를 연결할 수 있어요. 이미 연결된 후원은 유지돼요.</p>
+  </div>}
  </section>
  if(!r.canRegisterPayout)return null
  function submit(e:FormEvent<HTMLFormElement>){
