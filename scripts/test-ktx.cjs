@@ -277,7 +277,7 @@ async function test() {
   now = at - 1000
   for (const action of ['ktxIssue', 'ktxSubmit']) {
     const denied = await api('before', action, { configRev: config.rev, consent: true }, 400)
-    assert.match(denied.error, /13:00~12월 29일 01:06/)
+    assert.match(denied.error, /13:00~12월 29일 03:00/)
   }
   assert.equal(await count(), 0)
   now = at
@@ -453,7 +453,7 @@ async function test() {
   assert.deepEqual(await photoNotices('coach'), [coachId])
   const legacyView = await api('coach')
   assert.match(legacyView.config.urgent, /현장 인증/)
-  assert.match(legacyView.config.urgent, /12월 29일 01:06/)
+  assert.match(legacyView.config.urgent, /12월 29일 03:00/)
   assert(!legacyView.inbox.some(n => n.kind === 'photoInvite'))
   for (const actor of ['roundtrip', 'owner', 'donor', undefined]) {
     assert.deepEqual(await photoNotices(actor), [])
@@ -672,8 +672,8 @@ async function test() {
   assert.equal((await api('member')).ktxCheckinAt, now)
 
   // Check-in continues across Seoul midnight. Review can happen after the new cutoff.
-  const end = Date.parse('2026-12-29T01:06:00+09:00')
-  now = Date.parse('2026-12-29T01:05:45+09:00')
+  const end = Date.parse('2026-12-29T03:00:00+09:00')
+  now = Date.parse('2026-12-29T02:59:45+09:00')
   const closing = await issue('general')
   const tooLate = await issue('oldOther')
   assert.equal(closing.expires, end)
@@ -687,12 +687,12 @@ async function test() {
   assert.deepEqual(await photoNotices('closingInvite'), [])
   assert.equal((await api('closingInvite')).config.urgent, config.urgent)
   await issue('taxi', 400)
-  assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /13:00~12월 29일 01:06/)
+  assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /13:00~12월 29일 03:00/)
   now = end + 1000
   await issue('taxi', 400)
   await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)
   assert.equal(await stored(tooLate.id), null)
-  console.log('현장 인증 시간 통과 · 13시부터 자정 이후에도 발급·제출, 다음 날 01:06부터 신규 발급·제출 차단')
+  console.log('현장 인증 시간 통과 · 13시부터 자정 이후에도 발급·제출, 다음 날 03:00부터 신규 발급·제출 차단')
   now = Date.parse('2026-12-29T08:21:00+09:00')
   await issue('retry', 400)
   assert.equal((await row(back)).state, 'ready')
