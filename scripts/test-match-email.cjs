@@ -99,7 +99,7 @@ const ref = ({ id, rev }) => ({ id, rev })
 const mine = async (uid, id) => (await api(uid)).mine.find(row => row.id === id)
 const payment = { bank: '가상은행', account: '000123456789', holder: '가상예금주', consent: true }
 const payout = { bank: payment.bank, holder: payment.holder, account: payment.account,
-  collect: true, share: true, version: 'next-v1' }
+  collect: true, share: true, version: 'split-v1' }
 const bill = n => ({
   configRev: 1, inbound: 2500, outbound: 0, consent: true, payout, receipts: [{ kind: 'other' }],
   photos: ['data:image/jpeg;base64,' + Buffer.from([255, 216, n, 67, 255, 217]).toString('base64')],

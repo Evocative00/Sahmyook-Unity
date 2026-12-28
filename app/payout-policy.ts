@@ -1,7 +1,8 @@
 export type PayoutInput={bank:string;holder:string;account:string;collect:true}&(
- {version:'next-v1';share:true}|{version:'confirm-v1';share:false}
+ {version:'next-v1'|'split-v1';share:true}|{version:'confirm-v2';share:false}
 )
 export const payoutWindow=24*60*60*1000
+export const splitPayoutLimit=3
 
 function validName(v:string,max:number){
  const name=v.trim()
