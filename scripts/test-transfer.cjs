@@ -1201,6 +1201,109 @@ test('private registration reminder is visible only to the target and stops when
   assert.equal((await notices(other))[0].read,true)
 })
 
+async function renewalClaim() {
+  const { s, id } = await splitClaim()
+  const existing = []
+  for (const state of ['done', 'done', 'sent']) {
+    const donor = guest(), gift = await direct(donor, 5000)
+    await act(donor, 'reveal', gift.id)
+    await act(donor, 'send', gift.id)
+    if (state === 'done') await act(s, 'receive', gift.id)
+    existing.push({ donor, gift: await part(gift.id) })
+  }
+  assert.equal((await claimRow(id)).payout, null)
+  await balance(id, 15000)
+  now += 11 * minute // Use a fresh guest network window for subsequent donors.
+  const event = hex(16)
+  await db.prepare("INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,'payoutRenewal',15000,?,?,NULL)")
+    .bind(event, id, now, 'student:' + s).run()
+  return { s, id, event, existing }
+}
+
+async function renewalNotices(actor) {
+  const { inbox } = await view(actor)
+  assert(!inbox.some(n => n.kind === 'payoutRenewal'))
+  return inbox.filter(n => n.kind === 'payoutInvite')
+}
+
+test('payout renewal addresses only the partial applicant and prevents new manual offers', async () => {
+  const { s, id, event, existing } = await renewalClaim()
+  const other = await student(), donor = guest()
+  const invites = await renewalNotices(s)
+  assert.equal(invites.length, 1)
+  const [notice] = invites
+  assert.equal(notice.id, event)
+  assert.equal(notice.ref, id)
+  assert.equal(notice.amount, 15000)
+  assert.equal(notice.role, 'student')
+  assert.equal(notice.renewal, true)
+  assert.equal(notice.read, false)
+  assert.equal((await mine(s, id)).canRegisterPayout, true)
+  for (const actor of [other, donor, 'owner', null, ...existing.map(x => x.donor)])
+    assert.deepEqual(await renewalNotices(actor), [])
+  await api(other, 'readNotices', { ids: [event] })
+  await register(s, id, payout, 409)
+  assert.deepEqual(await renewalNotices(s), invites)
+  const { fundingImpact } = await view(donor)
+  assert.equal(fundingImpact.needed, 15000)
+  assert.equal(fundingImpact.confirmAmount, 0)
+  assert.equal(fundingImpact.instantAmount, 0)
+  for (const directConsent of [undefined, true])
+    assert.equal((await match(donor, 5000, true, directConsent)).status, 409)
+  await api(donor, 'match', await confirmationForm(donor), 409)
+  await api(donor, 'match', await instantForm(donor), 409)
+  assert.equal(await count('parts', 'parent=?', id), 3)
+  const unrelated = await claim(other, 5000)
+  const normal = await part(await matched(donor, 5000))
+  assert.equal(normal.parent, unrelated)
+  assert.equal(normal.state, 'offered')
+  assert.deepEqual(await renewalNotices(s), invites)
+  for (const { gift } of existing) assert.deepEqual(await part(gift.id), gift)
+  await balance(id, 15000)
+})
+
+test('payout renewal unlocks only instant checkout for the remaining amount and preserves prior transfers', async () => {
+  const { s, id, existing } = await renewalClaim()
+  await register(s, id, balancePayout)
+  assert.deepEqual(await renewalNotices(s), [])
+  const grant = await claimRow(id)
+  const donor = guest()
+  assert.equal((await view(donor)).fundingImpact.instantAmount, 15000)
+  await api(donor, 'match', await confirmationForm(donor), 409)
+  for (const directConsent of [undefined, true])
+    assert.equal((await match(donor, 5000, true, directConsent)).status, 409)
+  assert.deepEqual(await claimRow(id), grant)
+  for (const amount of [4000, 4000, 4000, 3000]) {
+    const d = guest(), result = await api(d, 'match', await instantForm(d, 4000))
+    noAccount(result, grant.payout)
+    assert.equal(result.immediate, true)
+    assert.equal(result.amount, amount)
+    assert.equal((await part(result.id)).parent, id)
+    assert.equal((await act(d, 'reveal', result.id)).account, account)
+  }
+  assert.equal((await claimRow(id)).payout, null)
+  assert.deepEqual(await renewalNotices(s), [])
+  for (const { gift } of existing) assert.deepEqual(await part(gift.id), gift)
+  await balance(id, 0)
+})
+
+test('payout renewal keeps the original notice read after an unused registration expires', async () => {
+  const { s, id, event } = await renewalClaim()
+  await register(s, id, balancePayout)
+  assert.deepEqual(await renewalNotices(s), [])
+  now += day
+  await cron()
+  const noticesAfterExpiry = await renewalNotices(s)
+  assert.equal(noticesAfterExpiry.length, 1)
+  assert.equal(noticesAfterExpiry[0].id, event)
+  assert.equal(noticesAfterExpiry[0].read, true)
+  assert.equal(noticesAfterExpiry[0].renewal, true)
+  assert.equal(await notices(id, 'payoutRenewal'), 1)
+  assert.equal((await claimRow(id)).payout, null)
+  assert.equal((await match(guest(), 5000)).status, 409)
+  await balance(id, 15000)
+})
+
 test('earlier pending claims can add an account or wait for a donor without reapplying', async () => {
   await clean()
   const s = await student(), other = await student(), donor = guest()

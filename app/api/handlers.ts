@@ -113,6 +113,10 @@ function claimCheckin(items:ReturnType<typeof parseScan>){
  return {coach,valid}
 }
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
+// A targeted renewal requires a fresh balance grant and an immediate checkout.
+// Older tabs cannot reserve a manual offer on these applications.
+const renewalRequired=`EXISTS(SELECT 1 FROM match_events e WHERE e.ref=r.id AND e.student=r.student
+ AND e.kind='payoutRenewal' AND e.donor IS NULL)`
 const availability="SELECT r.id,r.created,r.student,r.payout,r.heldAccount,r.payoutUntil,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
@@ -352,7 +356,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
  if(a==='registerPayout'||a==='removePayout'){
   check(!practice&&user&&req.headers.has('x-ride-session')&&!operatorView(req,admin),'본인 학생 계정으로 로그인해 주세요.',403)
   const id=str(b.id,12),rev=integer(b.rev,1,1e9)
-  const own=await sql('SELECT '+eligibleClaim('r')+' eligible FROM requests r WHERE r.id=? AND r.student=?',id,user).first<{eligible:number}>()
+  const own=await sql('SELECT '+eligibleClaim('r')+' eligible,'+renewalRequired+' renewal FROM requests r WHERE r.id=? AND r.student=?',id,user).first<{eligible:number;renewal:number}>()
   check(own,'본인의 교통비 신청을 확인해 주세요.',403)
   let grant=null
   if(a==='registerPayout'){
@@ -360,6 +364,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    requirePaymentKey()
    grant=await preparePayout(id,user,b.payout,now)
    check(grant,'계좌 정보와 두 동의 항목을 확인해 주세요.')
+   check(!own.renewal||isBalancePayout(grant.payout),'계좌 등록 방식이 바뀌었어요. 새로고침한 뒤 새 동의 내용을 확인해 주세요.',409)
   }
   check(await changePayout(id,user,rev,grant,now),stale,409)
   return json({ok:true})
@@ -598,8 +603,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    '학생 확인 후 후원 안내를 확인해 주세요.')
   if(instantOnly)check(b.directConsent===true&&version!==null,'송금 안내를 확인하고 후원 화면을 새로고침해 주세요.')
   const ceiling=version===null||practice?1:pendingReceiptLimit
-  const modeFilter=confirmOnly?' AND '+confirmationEligible:
-   instantOnly||practice?'':' AND NOT '+confirmationEligible
+  const modeFilter=instantOnly||practice?'':` AND NOT ${renewalRequired} AND ${confirmOnly?'':'NOT '}${confirmationEligible}`
   const candidate=`WITH prior AS (
      SELECT p.state,p.parent,r.student FROM parts p JOIN requests r ON r.id=p.parent WHERE p.donor=?
      UNION ALL SELECT state,id,student FROM requests WHERE donor=?
