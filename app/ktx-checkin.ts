@@ -6,7 +6,8 @@ export const ktxPhotoMode='photo-v1'
 export function requiresCheckin(eventDate:string,receipts:readonly {kind:string}[]){
  return eventDate===ktxEvent&&receipts.some(r=>r.kind!=='kakao')
 }
-export const ktxGestures=['엄지손가락 올리기','손가락 두 개 펴기','손가락 세 개 펴기','주먹 쥐기','손바닥 펼치기'] as const
+// Mission records store the index. Keep existing poses in their original order.
+export const ktxGestures=['엄지 올리기 (따봉)','브이(V) 만들기','손가락 세 개 펴기','주먹 쥐기','손바닥 펼치기'] as const
 export const ktxMaxAttempts=3
 export const ktxDuration=5*60_000
 // Admit photos an hour before the assembly. The end is exclusive.

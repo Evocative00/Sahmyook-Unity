@@ -1,7 +1,7 @@
 'use client'
 
 import {useCallback,useContext,useEffect,useRef,useState} from 'react'
-import {ArrowLeft,Camera,CheckCircle2,ChevronRight,Clock3} from 'lucide-react'
+import {ArrowLeft,Camera,CheckCircle2,ChevronRight,Clock3,X} from 'lucide-react'
 import {ktxConsent,type Dashboard} from './data'
 import {type Run,time} from './Ride'
 import {ServerOffset} from './OfferClock'
@@ -111,6 +111,17 @@ export function KtxEntry({data:d,onOpen,inline=false}:{data:Dashboard;onOpen:()=
  </button>
 }
 
+function VenueGuide(){
+ return <div className="ktx-venue">
+  <div><b>실외</b><span>70주년기념관 이름이 보이는 외벽이나 입구 표지</span></div>
+  <div><b>실내</b><span>총회 현수막, 무대, 총회 안내판 중 하나</span></div>
+ </div>
+}
+
+function remainingTime(seconds:number){
+ return Math.floor(seconds/60)+'분 '+String(seconds%60).padStart(2,'0')+'초'
+}
+
 function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
  const m=d.ktxMission
  const [expanded,expand]=useState(false)
@@ -152,12 +163,17 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
    <>
     {active&&m&&<div className="ktx-task">
      <div className="row"><b>미션 {m.attempts} / {ktxMaxAttempts}</b>
-      <span role="timer" aria-label="남은 제출 시간" className={seconds<=30?'ktx-soon':''}>{Math.floor(seconds/60)}분 {String(seconds%60).padStart(2,'0')}초</span>
+      <span role="timer" aria-label="남은 제출 시간" className={seconds<=30?'ktx-soon':''}>{remainingTime(seconds)}</span>
      </div>
      <strong>{ktxGestures[m.gesture]}</strong>
-     <p>손동작과 오늘 총회 현수막이나 무대가 함께 보이게 찍어 주세요.</p>
+     <p>이 손동작과 아래 배경 중 하나를 한 장에 담아 주세요.</p>
+     <VenueGuide/>
     </div>}
-    {!active&&!standalone&&<p>총회 현수막이나 무대 앞에서 안내된 손동작과 배경을 함께 촬영해요. 미션을 받으면 <b>{ktxDuration/60_000}분 이내</b>에 제출하세요. 시간이 남아 있어도 {checkinClosesAt}에 마감돼요. (발급 {m?.attempts??0}/{ktxMaxAttempts}회)</p>}
+    {!active&&!standalone&&<>
+     <p>70주년기념관 안이나 밖에서 지정된 손동작과 아래 배경 중 하나를 함께 찍어 주세요.</p>
+     <VenueGuide/>
+     <p>미션을 받으면 <b>{ktxDuration/60_000}분 이내</b>에 제출하세요. {checkinClosesAt}에 마감돼요. (발급 {m?.attempts??0}/{ktxMaxAttempts}회)</p>
+    </>}
     {!instructions&&<p className="small">촬영이 허용된 곳에서만 찍어 주세요. 얼굴, 명찰, 투표 내용이 나오지 않도록 해 주세요.</p>}
     {standalone?<details>
      <summary>현장 사진 수집 및 이용 안내</summary><p className="small">{ktxConsent}</p>
@@ -165,7 +181,7 @@ function CheckinForm({data:d,run,standalone}:Props&{standalone?:boolean}){
     <label className="agree"><input type="checkbox" checked={!!session} disabled={issuing}
      onChange={e=>consent(e.target.checked?currentLogin()?.session||'':'')}/>
      <span>현장 사진 수집 및 이용에 동의합니다.</span></label>
-    {active&&m?session&&<MissionCamera key={m.id+'-'+m.rev} mission={m} configRev={d.config.rev}
+    {active&&m?session&&<MissionCamera key={m.id+'-'+m.rev} mission={m} seconds={seconds} configRev={d.config.rev}
       valid={()=>valid()&&now()<expiry} run={run}/>:
      <button type="button" className="btn main" disabled={!session||issuing} onClick={issue}>
       {standalone&&<Camera size={19} aria-hidden="true"/>}
@@ -191,17 +207,20 @@ function MissionSteps({attempts,open}:{attempts:number;open:boolean}){
   {!open&&<p role="status">인증 시작 전이에요. 위 시간에 미션을 받을 수 있어요.</p>}
   <ol>
    <li><b>현장에서 미션을 받으세요</b>
-    <p>화면에 따라 할 손동작이 나와요. {attempts?'미션을 '+(ktxMaxAttempts-attempts)+'번 더 받을 수 있어요.':'미션은 최대 '+ktxMaxAttempts+'번까지 받을 수 있어요.'}</p></li>
-   <li><b>손동작과 총회 현장을 함께 찍으세요</b>
-    <p>현수막이나 무대가 보이는 곳에서 찍어 주세요. 얼굴, 명찰, 투표 내용은 나오지 않게 해 주세요.</p></li>
+    <p>브이, 따봉 등 손동작 하나가 무작위로 나와요. {attempts?'남은 발급 횟수는 '+(ktxMaxAttempts-attempts)+'회예요.':'미션은 최대 '+ktxMaxAttempts+'회까지 받을 수 있어요.'}</p></li>
+   <li><b>손동작과 배경을 한 장에 담으세요</b>
+    <VenueGuide/>
+    <p>‘사진 찍기’를 눌러 바로 촬영해요. 사진첩에 저장된 사진은 사용할 수 없어요.</p></li>
    <li><b>미션을 받은 뒤 {ktxDuration/60_000}분 안에 제출하세요</b>
     <p>시간이 남아 있어도 {checkinClosesAt}에 마감돼요.</p></li>
   </ol>
-  <p className="ktx-safety">촬영이 허용된 곳에서만 찍어 주세요. 촬영이나 손동작이 어렵다면 운영진에게 문의해 주세요.</p>
+  <p className="ktx-safety">촬영이 허용된 곳에서 얼굴·명찰·투표 내용이 나오지 않게 찍어 주세요. 촬영이나 손동작이 어렵다면 운영진에게 문의해 주세요.</p>
  </div>
 }
 
-function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configRev:number;valid:()=>boolean;run:Run}){
+function MissionCamera({mission,seconds,configRev,valid,run}:{mission:KtxMission;seconds:number;configRev:number;valid:()=>boolean;run:Run}){
+ const viewfinder=useRef<HTMLDialogElement>(null)
+ const preview=useRef<HTMLImageElement>(null)
  const video=useRef<HTMLVideoElement>(null)
  const stream=useRef<MediaStream|null>(null)
  const request=useRef(0)
@@ -210,13 +229,14 @@ function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configR
  const [error,fail]=useState('')
  const [sending,send]=useState(false)
  useEffect(()=>{
-  if(mode==='ready'||frame)video.current?.parentElement?.scrollIntoView({block:'nearest'})
- },[mode,frame])
+  if(frame)preview.current?.parentElement?.scrollIntoView({block:'center'})
+ },[frame])
  const stop=useCallback(()=>{
   request.current++
   stream.current?.getTracks().forEach(track=>track.stop())
   stream.current=null
   if(video.current)video.current.srcObject=null
+  if(viewfinder.current?.open)viewfinder.current.close()
  },[])
  useEffect(()=>{
   const hide=()=>{if(document.hidden)stop()}
@@ -233,8 +253,9 @@ function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configR
   setMode('idle')
  }
  async function start(){
-  if(!valid())return
-  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){
+  if(!valid()||mode!=='idle'||sending)return
+  const dialog=viewfinder.current
+  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!dialog?.showModal){
    fail('카메라를 사용할 수 없어요. Safari나 Chrome에서 삼육동행을 열어 주세요.')
    return
   }
@@ -244,10 +265,12 @@ function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configR
   setMode('starting')
   const id=request.current
   try{
+   dialog.showModal()
    const media=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}}})
    const player=video.current
    if(id!==request.current||!player||!valid()){
     media.getTracks().forEach(track=>track.stop())
+    if(id===request.current)close()
     return
    }
    stream.current=media
@@ -256,7 +279,10 @@ function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configR
    }
    player.srcObject=media
    await player.play()
-   if(id===request.current)setMode('ready')
+   if(id===request.current){
+    if(!valid()){close();return}
+    setMode('ready')
+   }
   }catch(e){
    if(id!==request.current)return
    close()
@@ -268,10 +294,13 @@ function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configR
  function capture(){
   if(!valid()||mode!=='ready'||!video.current)return
   try{
-   setFrame(missionFrame(video.current))
+   setFrame(missionFrame(video.current,stream.current))
    fail('')
    close()
-  }catch{fail('사진이 찍히지 않았어요. 잠시 후 다시 촬영해 주세요.')}
+  }catch{
+   close()
+   fail('카메라의 현재 화면을 확인할 수 없어요. 사진 찍기를 다시 눌러 주세요.')
+  }
  }
  async function submit(){
   if(!frame||!valid()||sending)return
@@ -282,18 +311,36 @@ function MissionCamera({mission,configRev,valid,run}:{mission:KtxMission;configR
   }finally{send(false)}
  }
  return <div className="ktx-camera">
-  <video hidden={mode==='idle'} ref={video} muted playsInline autoPlay aria-label="현장 카메라 화면"/>
-  {frame?<><img src={frame.photo} alt="제출할 현장 사진"/>
-   <p className="small">미션과 배경이 선명하고 얼굴이나 개인정보가 없는지 확인하세요.</p>
+  <dialog ref={viewfinder} className="ktx-viewfinder" aria-label="현장 사진 찍기"
+   onCancel={e=>{e.preventDefault();close()}}>
+   <div className="ktx-lens-head">
+    <button type="button" onClick={close} aria-label="카메라 닫기"><X aria-hidden="true"/></button>
+    <b>현장 인증</b>
+    <span role="timer" aria-label="남은 제출 시간">{remainingTime(seconds)}</span>
+   </div>
+   <div className="ktx-lens-pose">
+    <strong>{ktxGestures[mission.gesture]}</strong>
+    <p>70주년기념관 이름이나 총회 현수막·무대·안내판이 함께 보이게 찍어 주세요.</p>
+   </div>
+   <div className="ktx-lens-video">
+    <video ref={video} muted playsInline autoPlay disablePictureInPicture aria-label="현장 카메라 화면"/>
+    {mode==='starting'&&<span role="status">카메라를 준비하고 있어요</span>}
+   </div>
+   <div className="ktx-shutter">
+    <button type="button" aria-label="촬영하기" disabled={mode!=='ready'} onClick={capture}><Camera size={25} aria-hidden="true"/></button>
+    <span>{mode==='starting'?'준비 중…':'촬영하기'}</span>
+   </div>
+  </dialog>
+  {frame?<><img ref={preview} src={frame.photo} alt="제출할 현장 사진"/>
+   <p className="small">지정된 손동작과 장소가 선명하고 얼굴·명찰·투표 내용이 없는지 확인하세요.</p>
    <div className="ktx-actions">
     <button type="button" className="btn soft" disabled={sending} onClick={start}>다시 촬영</button>
     <button type="button" className="btn main" disabled={sending} onClick={submit}>{sending?'제출 중…':'사진 제출'}</button>
    </div>
-  </>:mode==='idle'?<button type="button" className="btn main" onClick={start}><Camera size={19} aria-hidden="true"/>카메라 열기</button>:
-   <div className="ktx-actions">
-    <button type="button" className="btn soft" onClick={close}>닫기</button>
-    <button type="button" className="btn main" disabled={mode!=='ready'} onClick={capture}>{mode==='starting'?'준비 중…':'촬영하기'}</button>
-   </div>}
+  </>:<>
+   <button type="button" className="btn main" disabled={mode!=='idle'} onClick={start}><Camera size={19} aria-hidden="true"/>사진 찍기</button>
+   <p className="small ktx-live-note">지금 카메라로 찍은 사진만 제출할 수 있어요.</p>
+  </>}
   {error&&<p className="error" role="alert">{error}</p>}
  </div>
 }
