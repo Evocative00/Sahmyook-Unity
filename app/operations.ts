@@ -33,7 +33,7 @@ export function matchStatus(r:RecordView,now:number){
 // Cases where someone still has to confirm whether the money moved.
 export const transferFilters={
  check:'송금 여부 확인 필요',claimed:'기한 후 송금했다고 응답',denied:'학생 미입금 응답',
- lateclaim:'연결 종료 후 송금 신고',duplicate:'중복 입금 가능성',lapsed:'미송금 만료 이력'
+ lateclaim:'연결 종료 후 송금 신고',duplicate:'중복 입금 가능성',lapsed:'기한 만료·예외 해제 이력'
 }
 export function transferCase(r:RecordView,filter:string){
  const parts=r.parts||[],past=r.timeouts||[]
@@ -78,7 +78,7 @@ export function archiveTasks(d:Dashboard){
   {show:pending,label:'미처리 인증 '+pending+'건 확인',tab:'mail'},
   {show:d.taxi.slots.length,label:'남은 택시 회차 '+d.taxi.slots.length+'개 종료',tab:'taxi'},
   {show:cases,label:'미종결 신고 '+cases+'건 확인',tab:'disputes',filter:'open'},
-  {show:late,label:'기한이 지난 송금 신고 '+late+'건 확인',tab:'review',filter:'lateclaim'},
+  {show:late,label:'연결 종료 후 송금 신고 '+late+'건 확인',tab:'review',filter:'lateclaim'},
   {show:ongoing,label:'진행 중인 신청 '+ongoing+'건 확인',tab:'review',filter:'ongoing'}
  ].filter(task=>task.show)
 }

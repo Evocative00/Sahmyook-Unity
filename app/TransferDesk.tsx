@@ -17,7 +17,7 @@ export function TransferTimeline({r,now}:{r:RecordView;now:number}){
   {!!r.reportedAt&&<> · 송금 표시 {at(r.reportedAt)}{reportedLate(r)?' (기한 이후)':''}</>}</p>
 }
 function Answers({t}:{t:TransferTimeout}){
- return <span className="small">송금 내역 · 후원자 <b>{answers[t.donorAnswer]}</b>{t.donorAt?' '+at(t.donorAt):''}　/　입금 내역 · 학생 <b>{answers[t.studentAnswer]}</b>{t.studentAt?' '+at(t.studentAt):''}</span>
+ return <span className="small">송금 내역 · 후원자 <b>{t.releasedBy==='exception'&&!t.donorAnswer?'답변 없음':answers[t.donorAnswer]}</b>{t.donorAt?' '+at(t.donorAt):''}　/　입금 내역 · 학생 <b>{answers[t.studentAnswer]}</b>{t.studentAt?' '+at(t.studentAt):''}</span>
 }
 
 export function TransferRelease({r,run,now}:{r:RecordView;run:Run;now:number}){
@@ -38,16 +38,17 @@ export function TransferRelease({r,run,now}:{r:RecordView;run:Run;now:number}){
  </section>
 }
 
-const releasedBy={donor:'후원자 미송금 확인',operator:'운영자 미송금 확인',dispute:'신고 처리로 해제','':''}
+const releasedBy={donor:'후원자 미송금 확인',operator:'운영자 미송금 확인',dispute:'신고 처리로 해제',exception:'운영자 예외 해제 · 해제 당시 송금 여부 미확인','':''}
 export function TransferHistory({r,run}:{r:RecordView;run:Run}){
  if(!r.timeouts?.length)return null
- return <section className="transfer-desk" aria-label="미송금 만료 이력"><h3>미송금 만료 이력</h3>
+ const title=r.timeouts.some(t=>t.releasedBy==='exception')?'이전 후원 연결 해제 이력':'미송금 만료 이력'
+ return <section className="transfer-desk" aria-label={title}><h3>{title}</h3>
   {r.timeouts.map(t=>{
    const pending=openLate(t),free=r.remaining??r.amount
    const received=t.lateAnswer==='paid'&&r.state==='ready'&&free>=t.amount
    const duplicate=t.lateAnswer==='paid'&&!received
    const badge=pending?(maybeDuplicate(t)?'중복 입금 가능성':'종료 후 송금 신고'):t.lateResult==='received'?'수령 반영':
-    t.successors?'재매칭 완료':r.state==='ready'&&free>0?'재매칭 대기':'미송금 만료'
+    t.successors?'재매칭 완료':r.state==='ready'&&free>0?'재매칭 대기':t.releasedBy==='exception'?'예외 해제':'미송금 만료'
    return <div key={t.id} className="transfer-event">
     <div className="row"><b>{showCode(t.id)} · {won(t.amount)}</b><span className={'tag '+(pending?'hold':'off')}>{badge}</span></div>
     <span className="small">계좌 확인 {at(t.openedAt)} · 기한 {at(t.deadline)} · 해제 {at(t.releasedAt)}</span>

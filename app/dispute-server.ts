@@ -4,6 +4,7 @@ import {changeNotices} from './match-server'
 import {syncTimeout} from './transfer-server'
 import {openLateSql} from './transfer-sql'
 import {canCloseUnconfirmed,canReleaseUnopened,unopenedDelay,unansweredDelay} from './unresponsive'
+import {approvedOnce,closeException,keepCorrectionPath,releaseReason} from './dispute-exception'
 
 const q=(s:string,...args:unknown[])=>args.length?env.DB!.prepare(s).bind(...args):env.DB!.prepare(s)
 type Body=Record<string,unknown>
@@ -102,6 +103,20 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
  const now=Date.now()
  if(b.action==='reopenDispute')return reopen(b,c,now)
  if(c.closed)return fail(stale,409)
+ if(b.action==='releaseDisputeOnce'){
+  if(b.confirm!==true||!await approvedOnce(c,now))return fail(stale,409)
+  // Preserve the unmodified answers, release the reservation, publish the
+  // resolution and recompute the balance together, or change nothing.
+  const [result]=await env.DB!.batch([
+   q(closeException,now,releaseReason,c.id,c.ref,c.parent,c.amount,c.opened,c.reviewed,c.studentAt,
+     c.student,c.donor,now-unansweredDelay,now),
+   q(keepCorrectionPath,c.id),
+   q("DELETE FROM parts WHERE id=? AND state='hold' AND changes()=1",c.ref),
+   notify(c,'resolved',now),
+   parentUpdate(c.parent,now)
+  ])
+  return result.meta.changes?complete():fail(stale,409)
+ }
  if(b.action==='startDispute'||b.action==='answerDispute'){
   const start=b.action==='startDispute'
   const role=user===c.student?'student':user===c.donor?'donor':null
