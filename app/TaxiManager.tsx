@@ -3,7 +3,8 @@ import {useState,type FormEvent} from 'react'
 import {CalendarPlus,ChevronDown,MapPin,Plus,ShieldAlert,Trash2} from 'lucide-react'
 import {showCode,type Dashboard,type TripSlot} from './data'
 import {Field,Note,type Run} from './Ride'
-import {directions} from './taxi-areas'
+import {areaGroups} from './taxi-areas'
+import {directionText} from './taxi-text'
 import {changeDirection,departures,ms,nextDraft,recommended,starts,stations,tenBefore,type Draft} from './taxi-schedule'
 import {when,routeName,phase,useTripTime} from './taxi-time'
 import {studentTime,flexible} from './taxi-rooms'
@@ -35,7 +36,7 @@ function SlotEditor({t,update}:{t:Draft;update:(change:Partial<Draft>)=>void}){
  return <div className="stack tm-editor">
   <div className="tabs dual" role="group" aria-label="이동 방향">
    {(['inbound','outbound'] as const).map(d=><button key={d} type="button" aria-pressed={d===t.direction}
-    onClick={()=>{if(d!==t.direction)update(changeDirection(t,d))}}>{d==='inbound'?'학교에 가요':'집에 가요'}</button>)}
+    onClick={()=>{if(d!==t.direction)update(changeDirection(t,d))}}>{directionText[d]}</button>)}
   </div>
   <div className="pair">
    <Field label={t.direction==='inbound'?'출발역 (공개)':'도착역 (공개)'}>
@@ -121,7 +122,7 @@ function CreateTrips({data,run}:Props){
    <p className="small">모집 중인 회차에서 재학생이 직접 방을 만들거나 골라 참여해요. 시간은 한국 기준이에요. 집결지는 밝은 공공장소로 정하세요. 참여자에게만 보여요. 심야에는 막차와 환승 시간을 확인하세요.</p>
   </>}
   <datalist id="tm-stations">{stations.map(([s])=><option value={s} key={s}/>)}</datalist>
-  <datalist id="tm-regions">{directions.flatMap(d=>d.areas.map(a=><option value={a} label={d.name+' · '+a} key={a}/>))}</datalist>
+  <datalist id="tm-regions">{areaGroups.flatMap(d=>d.areas.map(a=><option value={a} label={d.name+' · '+a} key={a}/>))}</datalist>
   {message&&<p role="status" className="small">{message}</p>}
   <div className="row tm-summary"><strong>학교행 {rows.length-campusCount}회 · 귀가행 {campusCount}회</strong><span className="muted">{rows.length} / 20</span></div>
   <div className="tm-drafts">

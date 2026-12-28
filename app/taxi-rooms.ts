@@ -1,4 +1,4 @@
-import type {TaxiRoom,TripSlot} from './data'
+import type {TaxiDirection,TaxiRoom,TripSlot} from './data'
 
 export const cutoff=(t:TripSlot)=>t.closesAt??t.departure
 export function phase(t:TripSlot,now:number){
@@ -11,10 +11,24 @@ export type RoomChoice={trip:string}&({mode:'create'}|{mode:'join';team:number})
 export const bookingLead=10*60_000
 const seoulDate=(at:number)=>new Date(at+9*3600_000).toISOString().slice(0,10)
 export const hhmm=(at:number)=>new Date(at+9*3600_000).toISOString().slice(11,16)
+// Times offered to students. The server accepts any minute, so this only keeps the choice short.
+const step=5*60_000
+export function fiveMinutes(from:number,to:number){
+ const times:number[]=[]
+ for(let at=Math.ceil(from/step)*step;at<=to;at+=step)times.push(at)
+ return times
+}
 export const studentTime=(t:TripSlot)=>t.id.length===25&&t.id[12]==='_'
 export function flexible(t:TripSlot){
  return t.selfService&&(t.id.length===12||studentTime(t))&&!!t.opensAt&&
   t.closesAt===t.departure-bookingLead&&seoulDate(t.opensAt)===seoulDate(t.departure)
+}
+
+export function stationDepartures(slots:TripSlot[],direction:TaxiDirection,place:string,now:number){
+ const here=slots.filter(s=>s.direction===direction&&s.destination===place&&phase(s,now)==='모집 중')
+  .sort((a,b)=>a.departure-b.departure)
+ const base=here.find(s=>flexible(s)&&!studentTime(s))
+ return {here,base,initial:here.length?hhmm((base??here[0]).departure):''}
 }
 
 // A station can have several published times. Only use open departures with
