@@ -122,7 +122,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
  {unconfirmed>0&&<span>입금 미확인 {won(unconfirmed)} · 재배정 제외</span>}
  {s==='ready'&&<span>미배정 {won(r.remaining||0)}</span>}</div>
  {r.parts.map(p=><Review key={p.id+p.rev} r={p} run={run} now={now} desk={desk} practice={practice}/>)}
- {s==='ready'&&r.parts.every(p=>p.state==='done'||p.state==='unconfirmed')&&
+ {s==='ready'&&!r.frozen&&r.parts.every(p=>p.state==='done'||p.state==='unconfirmed')&&
   action('closePartial',unconfirmed?'추가 후원 없이 미확인 종료':'추가 후원 없이 수령액으로 마감',{},true)}
  </>}
  {s==='pending'&&<>
@@ -158,7 +158,7 @@ export function Review({r,run,now,desk,practice=false}:{r:RecordView,run:Run,now
    원본의 결제 내역·실부담액과 추가 확인 항목을 검토했고 중복 지원이 아님을 확인했습니다.
   </>}</span></label>}
  {s==='pending'&&<div className="pair">{action('approve','승인',{riskConfirmed,taxiOverlap:r.taxiOverlap,ktxAt:r.ktx?.at,generalConfirmed:(general||bus)&&riskConfirmed,...(bus?{busConfirmed:riskConfirmed}:{})})}{action('reject','반려',{},true)}</div>}
- {s==='ready'&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
+ {s==='ready'&&!r.frozen&&!r.parts?.length&&action('cancel','신청 취소',{},true)}
  {s==='offered'&&(!r.expiresAt||r.expiresAt>now)&&action('release','연결 해제',{},true)}
  {!practice&&canReleaseUnopened(r,now)&&<OperatorNote label="해제 사유" action="미열람 연결 해제"
    context={'연결 '+showCode(r.id)+' · '+won(r.amount)}

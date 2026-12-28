@@ -137,6 +137,7 @@ test('timer starts on the first disclosure only and never resets', async () => {
   now += 7 * day
   await view(donor); await cron()
   assert.equal((await part(id)).state, 'authorized', 'an unopened account is outside this limit')
+  assert.equal((await view(donor)).giving[0].legacyTransfer, undefined)
   const start = now
   const [a, b, c] = await Promise.all([1, 2, 3].map(() => act(donor, 'reveal', id)))
   for (const r of [a, b, c]) {
@@ -440,10 +441,10 @@ test('a late transfer after release freezes the claim without a second allocatio
   assert.equal(await part(id), null)
   assert.equal((await match(guest(), 30000)).status, 409)
   await balance(parent, 30000)
-  const done = { id, confirm: true, note: '입금 확인', result: 'received' }
+  const done = { id, confirm: true, note: '입금 확인', result: 'received', lateAnswer: 'paid' }
   await api('owner', 'closeLate', done, 409)
   await api(s, 'closeLate', done, 403)
-  await api(s, 'answerLate', { id, confirm: true, answer: 'paid' })
+  await api(s, 'answerLate', { id, confirm: true, answer: 'paid', lateAnswer: '' })
   await api('owner', 'closeLate', done)
   assert.equal((await part(id)).state, 'done')
   assert.equal((await one('SELECT state,received FROM requests WHERE id=?', parent)).state, 'done')
@@ -458,11 +459,94 @@ test('a late transfer after a rematch is flagged as a possible duplicate', async
   await act(next, 'reveal', second, {}, 409)
   const row = (await view('owner')).queue.find(r => r.id === parent)
   assert.equal(row.timeouts[0].successors, 1); assert.equal(row.frozen, true)
-  await api(s, 'answerLate', { id, confirm: true, answer: 'paid' })
-  await api('owner', 'closeLate', { id, confirm: true, note: '중복 입금 확인', result: 'received' }, 409)
+  await api(s, 'answerLate', { id, confirm: true, answer: 'paid', lateAnswer: '' })
+  await api('owner', 'closeLate', { id, confirm: true, lateAnswer: 'paid', note: '중복 입금 확인', result: 'received' }, 409)
   assert.equal(await count('parts', 'parent=?', parent), 1)
-  await api('owner', 'closeLate', { id, confirm: true, note: '중복 입금 반환 확인', result: 'closed' })
+  await api('owner', 'closeLate', { id, confirm: true, lateAnswer: 'paid', note: '중복 입금 반환 확인', result: 'closed' })
   await act(next, 'reveal', second)
+})
+
+async function reported() {
+  const x = await expired()
+  await answer(x.donor, x.id, 'none')
+  await api(x.donor, 'reportLate', { id: x.id, confirm: true })
+  return x
+}
+const requestRef = parent => one('SELECT id,rev FROM requests WHERE id=?', parent)
+const close = (id, lateAnswer, result = 'closed') => ({ id, lateAnswer, result, confirm: true, note: '양쪽 거래 내역 확인' })
+const reply = (id, lateAnswer, answer) => ({ id, lateAnswer, answer, confirm: true })
+
+test('a single released share stays visible and locks cancellation until resolved', async () => {
+  const { id, s, parent } = await reported()
+  const row = (await view(s)).mine.find(r => r.id === parent)
+  assert.equal(row.frozen, true)
+  assert.equal(row.parts.length, 0)
+  assert.equal(row.timeouts[0].id, id)
+  assert.equal(row.timeouts[0].lateAnswer, '')
+  for (const actor of [s, 'owner']) await api(actor, 'cancel', await requestRef(parent), 409)
+  assert.equal((await one('SELECT state FROM requests WHERE id=?', parent)).state, 'ready')
+  await api('owner', 'closeLate', close(id, ''), 409)
+  await api('owner', 'closeLate', close(id, 'none'), 409)
+  assert.equal((await timeout(id)).lateClosedAt, 0)
+  await api(s, 'answerLate', reply(id, '', 'none'))
+  await api('owner', 'closeLate', close(id, 'none'))
+  assert.equal((await view(s)).mine[0].frozen, undefined)
+  assert.equal((await part(await matched(guest(), 30000))).parent, parent)
+})
+
+test('a corrected receipt blocks stale answers and closing without recording the payment', async () => {
+  const { id, parent, s } = await reported()
+  await api(s, 'answerLate', reply(id, '', 'none'))
+  const stale = close(id, 'none')
+  await api(s, 'answerLate', reply(id, 'none', 'paid'))
+  await api(s, 'answerLate', reply(id, 'none', 'none'), 409)
+  await api('owner', 'closeLate', stale, 409)
+  await api('owner', 'closeLate', close(id, 'paid'), 409)
+  await api('owner', 'closeLate', close(id, undefined, 'received'), 409)
+  assert.equal((await timeout(id)).lateClosedAt, 0)
+  assert.equal((await match(guest(), 30000)).status, 409)
+  const results = await Promise.all([1, 2].map(() => raw('owner', 'closeLate', close(id, 'paid', 'received'))))
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409])
+  assert.equal((await one('SELECT received FROM requests WHERE id=?', parent)).received, 30000)
+  assert.equal(await count('parts', 'parent=?', parent), 1)
+  assert.equal(await notices(id, 'received'), 1)
+})
+
+for (const full of [false, true]) {
+  test('late report blocks ' + (full ? 'reconciliation' : 'partial closure') + ' but preserves an existing transfer', async () => {
+    const { id, donor, s, parent } = await expired(50000, 20000)
+    await answer(donor, id, 'none')
+    const next = guest(), amount = full ? 50000 : 30000
+    const other = await matched(next, amount)
+    await accept(s, other)
+    await act(next, 'reveal', other)
+    await api(donor, 'reportLate', { id, confirm: true })
+    await act(next, 'send', other)
+    await act(s, 'receive', other)
+    const ref = await requestRef(parent)
+    const action = full ? 'reconcile' : 'closePartial'
+    const data = full ? { ...ref, checked: true, version: 0, amount } : ref
+    await api('owner', action, data, 409)
+    await api(s, 'answerLate', reply(id, '', 'none'))
+    await api('owner', 'closeLate', close(id, 'none'))
+    await api('owner', action, data)
+    assert.equal((await one('SELECT received FROM requests WHERE id=?', parent)).received, amount)
+  })
+}
+
+for (const known of [true, false]) test('legacy connection stays payable without another disclosure, opening known: ' + known, async () => {
+  const { id, s, donor } = await linked()
+  await db.prepare('UPDATE parts SET accountOpenedAt=? WHERE id=?').bind(known ? now - day : null, id).run()
+  now += day
+  await cron()
+  const gift = (await view(donor)).giving[0]
+  assert.equal(gift.legacyTransfer, true)
+  assert.equal(gift.accountOpenedAt, undefined)
+  assert.equal((await view(s)).mine[0].parts[0].legacyTransfer, undefined)
+  await act(donor, 'send', id)
+  await act(s, 'receive', id)
+  assert.equal((await part(id)).state, 'done')
+  assert.equal((await part(id)).transferExpiresAt, null)
 })
 
 test('older connections without a deadline keep working', async () => {

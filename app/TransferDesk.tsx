@@ -44,7 +44,8 @@ export function TransferHistory({r,run}:{r:RecordView;run:Run}){
  return <section className="transfer-desk" aria-label="미송금 만료 이력"><h3>미송금 만료 이력</h3>
   {r.timeouts.map(t=>{
    const pending=openLate(t),free=r.remaining??r.amount
-   const received=t.lateAnswer==='paid'&&free>=t.amount
+   const received=t.lateAnswer==='paid'&&r.state==='ready'&&free>=t.amount
+   const duplicate=t.lateAnswer==='paid'&&!received
    const badge=pending?(maybeDuplicate(t)?'중복 입금 가능성':'종료 후 송금 신고'):t.lateResult==='received'?'수령 반영':
     t.successors?'재매칭 완료':r.state==='ready'&&free>0?'재매칭 대기':'미송금 만료'
    return <div key={t.id} className="transfer-event">
@@ -56,10 +57,14 @@ export function TransferHistory({r,run}:{r:RecordView;run:Run}){
     {pending&&<>
      <p>학생 답변 <b>{t.lateAnswer==='paid'?'입금 확인':t.lateAnswer==='none'?'미입금':'대기'}</b>. 확인을 마칠 때까지 이 신청의 새 연결을 멈춥니다.
       {!!t.successors&&' 이후 연결된 후원 '+t.successors+'건과 입금이 겹치는지 함께 확인하세요.'}</p>
-     <OperatorNote label="처리 내용" action={received?'입금 확인 · 수령액에 반영':'확인 종료 · 연결 다시 열기'}
+     {!t.lateAnswer?<p className="small">학생이 은행 입금 내역을 확인해 답변하면 처리할 수 있습니다.</p>:
+     <OperatorNote key={t.lateAnswer+(received?'-receive':'-close')} label="처리 내용"
+      action={received?'입금 확인 · 수령액에 반영':duplicate?'중복 입금·반환 여부 확인 후 종료':'미입금 확인 후 종료'}
       context={'연결 '+showCode(t.id)+' · '+won(t.amount)}
-      description={received?'학생이 확인한 입금을 이 신청의 수령액으로 기록합니다.':'수령액을 바꾸지 않고 확인을 마칩니다. 중복 입금이라면 반환 여부를 당사자와 먼저 확인하세요.'}
-      onConfirm={note=>void run('closeLate',{id:t.id,note,confirm:true,result:received?'received':'closed'},'송금 확인을 마쳤습니다.')}/>
+      description={received?'학생이 확인한 입금을 이 신청의 수령액으로 기록합니다.':duplicate?
+       '학생이 입금을 확인했지만 신청이 마감됐거나 배정할 잔액이 부족합니다. 양측에 중복 입금과 반환 여부를 확인한 뒤에만 수령액 변경 없이 종료하세요.':
+       '학생이 미입금으로 답변했습니다. 양측의 거래 내역을 확인한 뒤 수령액 변경 없이 종료하세요.'}
+      onConfirm={note=>void run('closeLate',{id:t.id,note,lateAnswer:t.lateAnswer,confirm:true,result:received?'received':'closed'},'송금 확인을 마쳤습니다.')}/>}
     </>}
    </div>
   })}

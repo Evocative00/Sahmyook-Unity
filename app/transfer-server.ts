@@ -193,18 +193,23 @@ export async function transferAction(b:Body,user:string|null,admin:boolean){
  }
  if(action==='answerLate'){
   if(role!=='student'||b.answer!=='none'&&b.answer!=='paid')return fail('입금 여부를 선택해 주세요.')
-  const {meta}=await q('UPDATE transfer_timeouts SET lateAnswer=? WHERE id=? AND lateAt>0 AND lateClosedAt=0',b.answer,t.id).run()
+  if(b.lateAnswer!==t.lateAnswer)return fail(stale,409)
+  const {meta}=await q(`UPDATE transfer_timeouts SET lateAnswer=?
+   WHERE id=? AND lateAt>0 AND lateClosedAt=0 AND lateAnswer=?`,b.answer,t.id,t.lateAnswer).run()
   return meta.changes?complete():fail(stale,409)
  }
  if(action!=='closeLate'||b.result!=='received'&&b.result!=='closed')return fail('처리 방법을 확인하세요.')
+ if(!t.lateAnswer||b.lateAnswer!==t.lateAnswer)return fail('학생의 최신 입금 답변을 확인한 뒤 처리하세요.',409)
  const received=b.result==='received'
- // Count the old gift only while its amount is still free. If someone else has
- // taken the share, the operator closes the record and both gifts stay separate.
+ // Recheck both the student's answer and the available amount inside the write.
+ // A paid share must be counted whenever it still fits. For a rematched or
+ // closed claim the operator must instead verify and document the outcome.
+ const fits=`EXISTS(SELECT 1 FROM requests r WHERE r.id=transfer_timeouts.parent AND r.state='ready'
+   AND r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0)>=transfer_timeouts.amount)`
+ const countable=`(lateAnswer='paid' AND ${fits})`
  const close=q(`UPDATE transfer_timeouts SET lateClosedAt=?,lateResult=?,lateNote=?
-  WHERE id=? AND lateAt>0 AND lateClosedAt=0${received?` AND lateAnswer='paid' AND EXISTS(SELECT 1 FROM requests r
-   WHERE r.id=transfer_timeouts.parent AND r.state='ready'
-    AND r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0)>=transfer_timeouts.amount)`:''}`,
-  now,b.result,note,t.id)
+  WHERE id=? AND lateAt>0 AND lateClosedAt=0 AND lateAnswer=? AND ${received?'':'NOT '}${countable}`,
+  now,b.result,note,t.id,t.lateAnswer)
  const [result]=await env.DB!.batch(received?[
   close,
   q(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev,accountOpenedAt,transferExpiresAt,reportedAt)

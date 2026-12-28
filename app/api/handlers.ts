@@ -222,7 +222,9 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   const grouped=new Map<string,RecordView[]>()
   for(const p of parts){
    const v={...basic(p),accountOpenedAt:operator?p.accountOpenedAt:undefined,paused:p.paused&&p.state!=='hold'?true:undefined,timeout:timedOut.get(p.id),parent:p.parent,fullAmount:p.fullAmount,note:p.note||undefined,...(!operator?{cheer:p.cheer||undefined,sender:p.sender||undefined,alumni:p.alumni?true:undefined}:{})}
-   if(!operator&&p.donor===user)giving.push(v)
+   // Only the donor needs to know whether a legacy payment can be reported
+   // without reopening the account. Do not disclose the time it was viewed.
+   if(!operator&&p.donor===user)giving.push({...v,legacyTransfer:p.state==='authorized'&&!p.transferExpiresAt&&p.accountOpenedAt!==0||undefined})
    const group=grouped.get(p.parent!)||[];group.push(v);grouped.set(p.parent!,group)
   }
   const assess=receiptIndex(operator?rows:[])
@@ -258,7 +260,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
      info.matchMail=hasMatchMail(r.email)
     mine.push({...info,sender:r.sender||undefined,cheer:r.cheer||undefined})
    }
-   else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined})
+   else if(r.donor===user)giving.push({...basic(r),cheer:r.cheer||undefined,legacyTransfer:r.state==='authorized'||undefined})
   }
  }
  if(operator)tickets=(await sql("SELECT code FROM tickets WHERE NOT EXISTS (SELECT 1 FROM requests r WHERE r.code=tickets.code) AND NOT EXISTS(SELECT 1 FROM members m WHERE m.code=tickets.code) ORDER BY issued DESC,code LIMIT 500").all<{code:string}>()).results.map(v=>v.code)
@@ -578,6 +580,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   const result=await sql(`INSERT INTO reconciliation_log (id,version,checked,amount,at)
    SELECT r.id,?+1,?,?,? FROM requests r
    WHERE r.id=? AND r.rev=? AND r.student NOT LIKE 'archived:%'
+    AND NOT ${openLateSql('r.id')}
     AND ((r.state='done' AND r.amount=?) OR
          (r.state IN ('partial','unconfirmed') AND r.received=? AND r.received<r.amount))
     AND NOT EXISTS (SELECT 1 FROM parts p WHERE p.parent=r.id AND p.state<>'done' AND NOT (r.state='unconfirmed' AND p.state='unconfirmed'))
@@ -627,7 +630,6 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(!part&&(r.received||0)<r.amount,'마감할 신청을 확인하세요.')
     next=await sql("SELECT 1 FROM parts WHERE parent=? AND state='unconfirmed'",id).first()?'unconfirmed':'partial'
     check(next==='unconfirmed'||(r.received||0)>0,'수령 금액을 확인하세요.')
-    check(!await sql('SELECT 1 WHERE '+openLateSql('?'),id).first(),'기한이 지난 송금 신고를 먼저 확인하세요.',409)
     break
    case 'approve':case 'reject':
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
@@ -723,12 +725,16 @@ export async function performAction(req:Request,practice?:PracticeRole){
      AND json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')
    )`:'')
    const terminal=a==='closePartial'&&next==='unconfirmed'?"('done','unconfirmed')":"('done')"
+   // A late report can arrive without changing the claim revision. Check it
+   // in the same write that would free the receipt or close the shortfall.
+   const guardLate=a==='cancel'||a==='closePartial'?' AND NOT '+openLateSql('requests.id'):''
    const change=sql(`UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),
     accountOpenedAt=CASE WHEN state='offered' AND ?='authorized' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1
-    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval+guardKtx,
+    WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval+guardKtx+guardLate,
     next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed,
     ...(a==='approve'?[r.scan??null]:[]),...(ktxAt===null?[]:[ktxEvent,ktxAt]))
    const [result]=await env.DB!.batch([change,...notices])
+   if(!result.meta.changes&&guardLate)check(!await sql('SELECT 1 WHERE '+openLateSql('?'),id).first(),'기한이 지난 송금 신고를 먼저 확인하세요.',409)
    check(result.meta.changes,stale,409)
    if(r.proof){
     try{await cleanup(r)}

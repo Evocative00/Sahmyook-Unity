@@ -157,7 +157,7 @@ node --input-type=module -e "import {schemaHash} from './deploy/guards.mjs'; con
 
 [`0027_donation_transfer_timeout.sql`](../drizzle/0027_donation_transfer_timeout.sql)은 송금 기한과 만료 이력을 추가합니다. 기존 연결은 기한이 비어 있어 자동으로 만료되지 않습니다.
 
-- 후원 연결을 닫고 연습 및 운영 D1의 복구 지점을 확인한 뒤 두 DB에 적용합니다. `guard_part_total` 트리거를 검증하고 배포 검사용 해시를 갱신합니다.
+- 기존 Worker와의 호환성을 확인하고 연습 및 운영 D1의 복구 지점을 확보한 뒤 연습 DB부터 순서대로 적용합니다. 기존 버전 호환성을 보장할 수 없으면 새 후원 연결부터 일시 중지합니다. `guard_part_total` 트리거를 검증하고 배포 검사용 해시를 갱신합니다.
 - 배포 후 Cron Trigger `* * * * *`를 별도로 등록합니다. 등록 전에도 요청이 들어올 때마다 기한을 검사하지만, 접속자가 없으면 정리가 늦어집니다.
 - 이전 버전으로 되돌리기 전에는 [롤백 절차](donation-transfer-timeout.md#19-롤백)로 확인 중인 연결을 먼저 신고 상태로 바꿉니다.
 

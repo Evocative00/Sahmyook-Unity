@@ -2,6 +2,7 @@ import {env} from 'cloudflare:workers'
 import {validDisputeText,disputeCategories,type Dispute,type RideNotice,type RecordView} from './data'
 import {changeNotices} from './match-server'
 import {syncTimeout} from './transfer-server'
+import {openLateSql} from './transfer-sql'
 import {canCloseUnconfirmed,canReleaseUnopened,unopenedDelay,unansweredDelay} from './unresponsive'
 
 const q=(s:string,...args:unknown[])=>args.length?env.DB!.prepare(s).bind(...args):env.DB!.prepare(s)
@@ -126,7 +127,10 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
  // If the operator already closed the unassigned balance and the last share
  // was never paid, require explicit cancellation instead of reviving that balance.
  const lastClosedShare="r.state='unconfirmed' AND r.received=0 AND NOT EXISTS(SELECT 1 FROM parts sibling WHERE sibling.parent=r.id AND sibling.id<>p.id)"
- const terminalGuard=outcome==='cancelled'?' AND ('+lastClosedShare+')':outcome==='released'?' AND NOT ('+lastClosedShare+')':''
+ // Releasing the last share of a manually closed shortfall can also cancel
+ // the claim or finalize a partial receipt. Resolve late deposits first.
+ const terminalGuard=outcome==='cancelled'?` AND (${lastClosedShare}) AND NOT ${openLateSql('r.id')}`:
+  outcome==='released'?` AND NOT (${lastClosedShare}) AND (r.state<>'unconfirmed' OR NOT ${openLateSql('r.id')})`:''
  const held=direct?
   "SELECT 1 FROM requests r WHERE r.id=disputes.ref AND r.student=disputes.student AND r.donor=disputes.donor AND r.amount=disputes.amount AND r.state='hold'":
   "SELECT 1 FROM parts p JOIN requests r ON r.id=p.parent WHERE p.id=disputes.ref AND p.parent=disputes.parent AND r.student=disputes.student AND p.donor=disputes.donor AND p.amount=disputes.amount AND r.state IN ('ready','unconfirmed') AND p.state='hold'"+terminalGuard

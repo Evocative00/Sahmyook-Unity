@@ -10,7 +10,8 @@ import {Support,SupportAddress} from './Support'
 import type {Run} from './Ride'
 import './transfer.css'
 
-type Account={bank:string;account:string;holder:string}
+const displaySeconds=60
+type Account={bank:string;account:string;holder:string;hideAt:number}
 
 // The server owns the deadline. This only counts down to it, on the server's clock.
 function useTransferClock(deadline:number|undefined,onEnd:()=>void){
@@ -58,19 +59,36 @@ function CopyAccount({value}:{value:string}){
 
 export function TransferCard({r,run,practice,refresh}:{r:RecordView;run:Run;practice:boolean;refresh?:()=>void}){
  const [pay,setPay]=useState<Account>()
- const [until,setUntil]=useState<number>()
+ const [until,setUntil]=useState<number|null>()
  const [ended,end]=useState(false)
  // Rehearsals do not reload after a disclosure, so keep the returned deadline too.
- const deadline=r.transferExpiresAt??until
+ const deadline=r.transferExpiresAt??until??undefined
+ const opened=!!deadline||!!r.legacyTransfer||until===null
  async function open(){
   const j=await run('reveal',{id:r.id,rev:r.rev},'')
   if(!j?.account)return
-  setUntil(j.transferExpiresAt)
-  setPay({bank:j.bank,account:j.account,holder:j.holder})
+  setUntil(j.transferExpiresAt??null)
+  setPay({bank:j.bank,account:j.account,holder:j.holder,hideAt:Date.now()+displaySeconds*1000})
  }
  // A corrected server clock can put a few seconds back. Count them down again.
  const offset=useContext(ServerOffset)
  useEffect(()=>{if(deadline&&transferLeft(deadline,Date.now()+offset)>0)end(false)},[deadline,offset])
+ // Each disclosure has its own 60-second limit, even for legacy transfers.
+ // A dashboard refresh or resuming a background tab must not restart it.
+ useEffect(()=>{
+  if(!pay)return
+  const hideAt=Math.min(pay.hideAt,deadline?deadline-offset:Infinity)
+  const hide=()=>setPay(undefined)
+  const resume=()=>{if(Date.now()>=hideAt)hide()}
+  const timer=setTimeout(hide,Math.max(0,hideAt-Date.now()))
+  document.addEventListener('visibilitychange',resume)
+  window.addEventListener('pageshow',resume)
+  return()=>{
+   clearTimeout(timer)
+   document.removeEventListener('visibilitychange',resume)
+   window.removeEventListener('pageshow',resume)
+  }
+ },[pay,deadline,offset])
  // The page reloads the record on its own at the deadline. Nothing is expired here.
  function finish(){setPay(undefined);end(true)}
  const send=()=>{
@@ -81,19 +99,21 @@ export function TransferCard({r,run,practice,refresh}:{r:RecordView;run:Run;prac
  return <section className="transfer-card" aria-label="송금 정보">
   <h4>{deadline?'송금 정보':'송금 정보 확인'}</h4>
   {deadline&&<TransferClock deadline={deadline} onEnd={finish}/>}
-  {ended?<><p>아직 송금하지 않았다면 추가로 송금하지 말아 주세요. 새로고침하면 다음 단계를 선택할 수 있어요.</p>
+  {ended||!!deadline&&Date.now()+offset>=deadline?<><p>아직 송금하지 않았다면 추가로 송금하지 말아 주세요. 새로고침하면 다음 단계를 선택할 수 있어요.</p>
    {refresh&&<button type="button" className="btn soft" onClick={refresh}>최신 내역 불러오기</button>}</>:<>
-  {practice?<p>연습용 정보만 확인한 뒤 ‘보냈어요’를 누르세요. 실제로 송금하지 마세요.</p>:!deadline&&<>
+  {practice?<p>연습용 정보만 확인한 뒤 ‘보냈어요’를 누르세요. 실제로 송금하지 마세요.</p>:!opened&&<>
    <p><b>계좌 확인 후 {transferMinutes}분 이내에 송금을 완료하고 ‘보냈어요’를 눌러 주세요.</b></p>
-   <p>제한시간이 지나면 후원 연결이 종료되고 다른 후원자에게 다시 연결될 수 있습니다.</p></>}
+   <p>시간이 지나면 송금 여부를 확인해요. 미송금이 확인된 금액만 다른 후원자와 다시 연결될 수 있습니다.</p></>}
+  {!practice&&opened&&!deadline&&<p>이전 방식으로 연결된 후원이라 송금 제한시간이 없어요.</p>}
   {pay?<dl className="transfer-account">
     <div><dt>은행</dt><dd>{pay.bank}</dd></div>
     <div><dt>계좌번호</dt><dd><b>{pay.account}</b><CopyAccount value={pay.account}/></dd></div>
     <div><dt>예금주</dt><dd>{pay.holder}</dd></div>
     <div><dt>송금할 금액</dt><dd><strong>{won(r.amount)}</strong></dd></div>
    </dl>
-   :<button type="button" className={'btn '+(deadline?'soft':'main')} onClick={()=>void open()}>{deadline?'계좌 다시 보기':'계좌 확인하기'}</button>}
-  {(deadline||pay)&&<>
+   :<button type="button" className={'btn '+(opened?'soft':'main')} onClick={()=>void open()}>{opened?'계좌 다시 보기':'계좌 확인하기'}</button>}
+  <p className="small">계좌 정보는 열 때마다 {displaySeconds}초 후 자동으로 숨겨져요.{!!deadline&&' 다시 봐도 송금 기한은 늘어나지 않아요.'}</p>
+  {opened&&<>
    {!practice&&<p>은행 앱에서 직접 송금한 후 아래 버튼을 눌러 주세요. 이미 이체했다면 다시 송금하지 마세요.</p>}
    <button type="button" className="btn main" onClick={send}>보냈어요</button>
    {pay&&<button type="button" className="link transfer-hide" onClick={()=>setPay(undefined)}>계좌 숨기기</button>}</>}
@@ -157,7 +177,7 @@ function LateReport({t,run}:{t:TransferTimeout;run:Run}){
  const student=t.mine==='student'
  const answerLate=(answer:'none'|'paid')=>{
   if(window.confirm(won(t.amount)+' · 연결 '+showCode(t.id)+'\n'+(answer==='paid'?'은행 앱에서 이 후원자의 입금을 확인했나요?':'은행 앱에서 입금 내역이 없는 것을 확인했나요?')))
-   void run('answerLate',{id:t.id,answer,confirm:true},'확인한 내용을 전달했어요.')
+   void run('answerLate',{id:t.id,answer,lateAnswer:t.lateAnswer,confirm:true},'확인한 내용을 전달했어요.')
  }
  if(t.lateClosedAt)return <p className="small">{t.lateResult==='received'?'운영진이 실제 입금을 확인해 수령액에 반영했어요.':'운영진이 송금 여부 확인을 마쳤어요. 다시 송금하지 마세요.'}</p>
  if(openLate(t))return <>
@@ -181,7 +201,7 @@ export function LapsedGifts({items,run,canGive}:{items?:TransferTimeout[];run:Ru
  return <>{items.map((t,i)=><article key={t.id} className="box stack transfer-ended" tabIndex={-1} id={'record-'+t.id}>
   <div className="row"><span className="tag off">연결 종료</span><strong>{won(t.amount)}</strong></div>
   <h3>후원 연결이 종료되었습니다.</h3>
-  <p>{transferMinutes}분 이내 송금이 이루어지지 않아 해당 교통비 신청은 다른 후원자와 연결될 수 있습니다.</p>
+  {!t.lateAt&&<p>미송금으로 종료된 금액은 다른 후원자와 연결될 수 있습니다.</p>}
   <p><b>이전에 확인한 계좌로 송금하지 말아 주세요.</b></p>
   <span className="small">연결 {showCode(t.id)}</span>
   {i===0&&canGive&&!openLate(t)&&<a className="btn main" href="#give"><Heart aria-hidden="true"/>다른 후원 참여하기</a>}
@@ -199,6 +219,6 @@ export function PastConnections({r,run}:{r:RecordView;run:Run}){
   {waiting?<p>교통비 신청은 유지되며 새로운 후원자를 기다리고 있습니다. 다시 신청하지 않아도 돼요.</p>
    :r.frozen?<p>송금 여부를 확인하는 동안 새 후원 연결을 잠시 멈췄어요. 교통비 신청은 그대로 유지돼요.</p>
    :r.state==='ready'&&<p>교통비 신청은 유지되며 새로운 후원자와 연결됐어요. 계좌 제공은 후원자마다 새로 동의해 주세요.</p>}
-  {items.map(t=><div key={t.id} className="stack"><span className="small">연결 {showCode(t.id)} · {won(t.amount)}</span><LateReport t={t} run={run}/></div>)}
+  {items.map(t=><div key={t.id} id={'past-'+t.id} tabIndex={-1} className="stack"><span className="small">연결 {showCode(t.id)} · {won(t.amount)}</span><LateReport t={t} run={run}/></div>)}
  </section>
 }
