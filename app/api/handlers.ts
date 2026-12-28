@@ -21,7 +21,7 @@ import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
 import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,changeNotices,inbox,markRead} from '../match-server'
-import {assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout} from '../payout-server'
+import {assignOffer,authorizeHeldAccount,changePayout,expirePayouts,preparePayout,sharesLeftForOwner} from '../payout-server'
 import {settleTransfers,openAccount,guardTransfer,timeoutsQuery,syncTimeout,transferAction,transferActions,overdueText,lapsedText} from '../transfer-server'
 import {openLateSql,pausedSql} from '../transfer-sql'
 import {donorSummaryQuery,fundingSummary} from '../funding-summary'
@@ -34,7 +34,7 @@ import {practiceAction,practiceIdentity,type PracticeRole} from './practice-serv
 import {failureLabels} from '../enrollment-feedback'
 import {checkIncidents,noticeAddress,readHealth} from '../health-server'
 import {feedbackToday,recordFeedback} from '../enrollment-feedback-server'
-type Entry=Omit<RecordView,'proof'|'email'|'note'|'transferExpiresAt'|'reportedAt'> & {student:string; code:string; donor:string|null; heldAccount?:string|null; payment:string|null; transferExpiresAt?:number|null; reportedAt?:number|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number;ktxAt?:number|null}
+type Entry=Omit<RecordView,'proof'|'email'|'note'|'transferExpiresAt'|'reportedAt'> & {student:string; code:string; donor:string|null; heldAccount?:string|null; payout?:string|null; payment:string|null; transferExpiresAt?:number|null; reportedAt?:number|null; proof:string|null; email:string|null; note:string|null;scan?:string|null; paused?:boolean;overlap?:number;ktxAt?:number|null}
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const json=(val:unknown,status=200)=>Response.json(val,{status,headers});
 // Consent and transfer deadlines use the server clock before anything is read or changed.
@@ -263,6 +263,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
      if(r.payoutUntil&&r.payoutUntil>serverNow){
       info.payoutRegistered=true
       if(r.heldAccount)info.confirmPayout=true
+      else if(r.payout)info.payoutSharesLeft=sharesLeftForOwner(r.payout)
       info.payoutUntil=r.payoutUntil
      }else if(paymentReady()&&!info.frozen&&!children.some(p=>p.state==='hold')&&(r.state==='pending'||(info.remaining??0)>0)){
       info.canRegisterPayout=true
@@ -518,7 +519,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
    check(b.payout!==undefined,'새 신청은 수령 계좌 등록이 필요해요. 입력란이 없다면 새로고침 후 다시 신청해 주세요.')
    requirePaymentKey()
    grant=await preparePayout(id,user,b.payout,now,true)
-   check(grant,'본인 계좌 정보와 수집·이용 동의를 확인해 주세요.')
+   check(grant,'계좌와 수집·이용 동의를 확인하고 제공 방식을 선택해 주세요. 선택 항목이 없으면 새로고침해 주세요.')
   }
   const notice=b.matchMail===undefined||practice?null:await prepareMatchMail(user!,id,req.headers.get('x-ride-session')||'',b.matchMail)
   check(b.matchMail===undefined||notice,'로그인한 학교 이메일 주소를 확인하거나 후원 연결 메일을 해제해 주세요.')
@@ -708,11 +709,12 @@ export async function performAction(req:Request,practice?:PracticeRole){
    case 'reveal':{
     check(donor&&r.payment,'송금 정보를 볼 수 없습니다.',403);at('authorized')
     const tracked=r.payment.startsWith('v2:')
-    const account=await unlock((tracked?'v2:':'')+id+':'+user,tracked?r.payment.slice(3):r.payment)
+    const {bank,holder,account:number}=await unlock((tracked?'v2:':'')+id+':'+user,tracked?r.payment.slice(3):r.payment)
+    const account={bank,holder,account:number}
     if(part){
      const opened=await openAccount({...r,parent:r.parent!},user)
      check(opened,'연결이 바뀌었거나 문제 확인 중입니다. 송금을 멈추고 내역을 확인해 주세요.',409)
-     return json({...account as object,...opened})
+     return json({...account,...opened})
     }
     // Older direct connections predate split funding and have no transfer deadline.
     // The disclosure and release share a conditional write. Never return plaintext

@@ -202,7 +202,7 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  <div className="pair"><Field label="은행"><input name="bank" maxLength={24} required readOnly={practice} value={practice?'가상은행':undefined}/></Field><Field label="예금주"><input required name="holder" maxLength={32} readOnly={practice} value={practice?'연습학생':undefined}/></Field></div>
  <Field label={practice?'연습용 계좌번호':'본인 계좌번호'}><input name="account" inputMode="numeric" required autoComplete="off" pattern="[0-9]{7,20}" placeholder="숫자만 입력" readOnly={practice} value={practice?'0000000000':undefined}/></Field></>}
  <Agree key={String(useRegistered)}>{practice?'연습용 계좌 정보를 후원자 역할 화면에 표시하는 데 동의합니다.':'위 후원자 1명에게 교통비 1회 송금을 위해 은행·예금주·계좌번호를 제공하는 데 동의합니다. 후원자는 송금 즉시 또는 첫 열람 후 10분 중 더 이른 시점에 계좌정보를 삭제해야 합니다. 거부하면 이번 연결을 진행할 수 없습니다.'}</Agree>
- <button className="btn main">동의하고 송금 정보 전달</button></form>:<p>학생이 동의하면 이 화면에 송금 정보가 표시됩니다. 아직 이체하지 마세요.</p>}
+ <button className="btn main">동의하고 송금 정보 전달</button></form>:<p>학생과 연결됐어요. 학생이 동의하면 이 화면에서 계좌를 확인할 수 있어요. 그때까지 송금하지 마세요.</p>}
  {press('release',student?'이번 연결 거절':'연결 취소','연결을 취소하고 신청을 후원 대기로 돌릴까요?',true)}
  </OfferClock>}
  {!practice&&(s==='authorized'||s==='sent')&&<p className="small">{s==='authorized'&&student&&!!r.transferExpiresAt&&'후원자의 송금 기한은 '+time(r.transferExpiresAt)+'까지예요. '}응답이 없거나 송금·수령에 문제가 있으면 이체를 멈추고 아래에서 신고해 주세요.</p>}

@@ -23,9 +23,20 @@
 .payout .field input:not([type=checkbox]):not(:focus){background:white;border:1px solid #cbd7e7}
 .payout .field input{font-size:1rem}
 .payout-consents{padding-block:16px;border-block:1px solid #dce5ee}
+.payout-choice{border-top:1px solid #dce5ee;padding-top:14px}
+.payout-choice legend{float:left;width:100%;padding:0;margin-bottom:5px;font-weight:680}
+.payout-choice legend+p{clear:both}
+.payout-choice-card{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:10px;cursor:pointer;margin:10px 0;padding:13px;border-radius:12px;border:1px solid #cbd7e7;background:white}
+.payout-choice-card:has(:checked){background:#edf5ff;border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.payout-choice-card:has(:checked)>span>b{color:#1557bd}
+.payout-choice-card:has(:focus-visible){outline:3px solid var(--primary);outline-offset:2px}
+.payout .payout-choice-card input[type=radio]{width:20px;height:20px;min-height:0;margin:2px 0 0;padding:0;accent-color:var(--green);cursor:pointer}
+.payout .payout-choice-card input[type=radio]:focus{box-shadow:none}
+.payout-choice-card>span>span{display:block;color:#455975;font-size:.875rem;margin-top:4px}
 .payout>.btn{margin-top:5px}
 @media(max-width:374px){
  .payout{padding:11px}
  .payout strong{gap:5px;font-size:.9375rem}
  .payout .field input{padding-inline:10px}
+ .payout-choice-card{padding:10px;gap:8px}
 }

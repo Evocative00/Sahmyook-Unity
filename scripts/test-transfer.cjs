@@ -40,7 +40,10 @@ const mf = new Miniflare({
   handleRuntimeStdio: (out, err) => { for (const s of [out, err]) s.on('data', d => logs.push(String(d))) },
 })
 const actors = { owner: { 'x-ride-console': '1', 'oai-authenticated-user-id': 'operator', 'oai-authenticated-user-email': 'operator@example.test' } }
-const payout = require('./payout-fixture.cjs')
+const splitPayout = require('./payout-fixture.cjs')
+// Registration on an existing claim still creates only a single-use grant.
+const payout = { ...splitPayout, version: 'next-v1' }
+const deferred = { ...splitPayout, share: false, version: 'confirm-v2' }
 const { account } = payout, secrets = [account, payout.bank, payout.holder]
 let db, serial = 0
 const one = (sql, ...args) => db.prepare(sql).bind(...args).first()
@@ -586,7 +589,7 @@ test('accounts stay out of lists, statistics, notices and logs', async () => {
   for (const secret of secrets) assert(!events.includes(secret) && !history.includes(secret))
 })
 
-// A single authorization for the next donor, independent of any existing gift.
+// Invalid data common to both forms of advance authorization.
 const invalidDirectPayouts = [
   { collect: false }, { share: false }, { share: 1 }, { version: 'next-v0' },
   { bank: '' }, { holder: '' }, { account: '1234' },
@@ -625,13 +628,14 @@ async function direct(donor, amount = 30000) {
 test('payout at submission is private through review and can be opened only by its matched donor', async () => {
   await clean()
   const s = await student(), donor = guest(), other = guest()
-  const { id: parent } = await api(s, 'apply', taxiBill(payout))
+  const { id: parent } = await api(s, 'apply', taxiBill(splitPayout))
   const row = await claimRow(parent)
   assert.equal(row.state, 'pending')
   assert(row.payout && row.payoutUntil === now + day)
   noAccount(row)
   const pending = await mine(s, parent)
   assert.equal(pending.payoutRegistered, true)
+  assert.equal(pending.payoutSharesLeft, 3)
   assert(!pending.canRegisterPayout)
   assert.equal((await match(donor, 30000, true, true)).status, 409)
   await api('owner', 'approve', await requestRef(parent), 409)
@@ -639,13 +643,14 @@ test('payout at submission is private through review and can be opened only by i
   for (const actor of [s, donor, other, 'owner', null]) {
     const dashboard = await view(actor)
     noAccount(dashboard, row.payout)
-    if (actor !== s) assert.doesNotMatch(JSON.stringify(dashboard), /"payoutRegistered"|"canRegisterPayout"/)
+    if (actor !== s) assert.doesNotMatch(JSON.stringify(dashboard), /"payoutRegistered"|"canRegisterPayout"|"payoutSharesLeft"/)
   }
   await approve(parent)
   assert.equal((await mine(s, parent)).payoutRegistered, true)
   now += minute
   const gift = await direct(donor)
   assert.equal(gift.parent, parent)
+  assert.equal(gift.payoutUntil, row.payoutUntil)
   const event = await one("SELECT payoutConsentAt FROM match_events WHERE ref=? AND kind='matched'", gift.id)
   assert.equal(event.payoutConsentAt, row.created)
   assert.notEqual(gift.payment, row.payout)
@@ -679,12 +684,168 @@ test('new applications require account details and valid consent before storing 
   const before = await proofs()
   for (const missing of [undefined, null, false, {}, []])
     noAccount(await api(s, 'apply', taxiBill(missing), 400))
-  for (const bad of invalidDirectPayouts) noAccount(await api(s, 'apply', taxiBill({ ...payout, ...bad }), 400))
+  for (const bad of [...invalidDirectPayouts, { version: undefined }, { share: undefined },
+    { version: 'confirm-v2' }, { version: 'next-v1' }, { version: 'confirm-v1', share: false }])
+    noAccount(await api(s, 'apply', taxiBill({ ...splitPayout, ...bad }), 400))
   assert.equal(await count('requests', '1=1'), 0)
   assert.equal(await proofs(), before)
-  const { id } = await api(s, 'apply', taxiBill(payout))
+  const { id } = await api(s, 'apply', taxiBill(splitPayout))
   assert((await claimRow(id)).payout)
   assert.equal((await mine(s, id)).payoutRegistered, true)
+})
+
+async function splitClaim() {
+  await clean()
+  const s = await student(), { id } = await api(s, 'apply', taxiBill(splitPayout))
+  await approve(id)
+  return { s, id, until: now + day }
+}
+
+test('split payout authorizes at most three simultaneous donors, each with a separate payment', async () => {
+  const { s, id, until } = await splitClaim()
+  const donors = Array.from({ length: 4 }, guest)
+  const offers = await Promise.all(donors.map(async donor => {
+    const res = await match(donor, 5000, true, true)
+    assert.equal(res.status, 200, res.body.error)
+    noAccount(res.body)
+    assert.equal(res.body.payoutSharesLeft, undefined)
+    return { donor, gift: await part(res.body.id), immediate: !!res.body.immediate }
+  }))
+  const grants = offers.filter(x => x.immediate)
+  assert.equal(grants.length, 3)
+  assert.equal(new Set(grants.map(x => x.gift.payment)).size, 3)
+  const manual = offers.find(x => !x.immediate)
+  assert.equal(manual.gift.state, 'offered')
+  assert.equal(manual.gift.payment, null)
+  assert.equal(manual.gift.heldAccount, null)
+  assert.equal(await notices(manual.gift.id, 'accepted'), 0)
+  await act(manual.donor, 'reveal', manual.gift.id, {}, 403)
+  for (const { donor, gift } of grants) {
+    assert.equal(gift.state, 'authorized')
+    assert.equal(gift.parent, id)
+    assert.equal(gift.payoutUntil, until)
+    assert.match(gift.payment, /^v2:/)
+    assert.equal(await notices(gift.id, 'accepted'), 1)
+    await act(manual.donor, 'reveal', gift.id, {}, 403)
+    await act(grants.find(g => g.donor !== donor).donor, 'reveal', gift.id, {}, 403)
+    const opened = await act(donor, 'reveal', gift.id)
+    assert.equal(opened.account, account)
+    assert.equal(opened.transferExpiresAt, now + limit)
+    for (const privateField of ['payoutSharesLeft', 'scope', 'remaining']) assert(!Object.hasOwn(opened, privateField))
+  }
+  assert.equal((await claimRow(id)).payout, null)
+  assert.equal((await mine(s, id)).payoutSharesLeft, undefined)
+  await balance(id, 10000)
+})
+
+test('split payout rotates the grant, never refunds a released share, and keeps the original consent time', async () => {
+  const { s, id, until } = await splitClaim()
+  const initial = await claimRow(id), first = guest()
+  now += minute
+  const a = await direct(first, 5000)
+  const rotated = await claimRow(id)
+  assert.match(initial.payout, /^split-v1:3:/)
+  assert.match(rotated.payout, /^split-v1:2:/)
+  assert(rotated.payout && rotated.payout !== initial.payout)
+  assert.equal(rotated.payoutUntil, until)
+  assert.equal((await mine(s, id)).payoutSharesLeft, 2)
+  for (const actor of [first, 'owner', guest(), null]) {
+    const dashboard = await view(actor)
+    noAccount(dashboard, initial.payout, rotated.payout, a.payment)
+    assert.doesNotMatch(JSON.stringify(dashboard), /payoutSharesLeft/)
+  }
+  await act(first, 'reveal', a.id)
+  now += limit
+  await cron()
+  await answer(first, a.id, 'none')
+  assert.equal(await part(a.id), null)
+  assert.equal((await mine(s, id)).payoutSharesLeft, 2)
+  const b = await direct(guest(), 5000)
+  const last = await claimRow(id)
+  assert(last.payout && last.payout !== rotated.payout)
+  assert.equal(last.payoutUntil, until)
+  assert.equal((await mine(s, id)).payoutSharesLeft, 1)
+  const c = await direct(guest(), 5000)
+  for (const gift of [a, b, c]) {
+    assert.equal(gift.payoutUntil, until)
+    const event = await one("SELECT payoutConsentAt FROM match_events WHERE ref=? AND kind='matched'", gift.id)
+    assert.equal(event.payoutConsentAt, initial.created)
+  }
+  assert.equal((await claimRow(id)).payout, null)
+  const next = await match(guest(), 5000, true, true)
+  assert.equal(next.status, 200)
+  assert.equal((await part(next.body.id)).state, 'offered')
+  await balance(id, 15000)
+})
+
+test('split payout closes registration and all unopened shares at the original deadline', async () => {
+  const { s, id, until } = await splitClaim()
+  const first = guest(), second = guest()
+  now = until - 2 * minute
+  const a = await direct(first, 5000)
+  now += minute
+  const b = await direct(second, 5000)
+  assert.equal(a.payoutUntil, until)
+  assert.equal(b.payoutUntil, until)
+  assert.equal((await mine(s, id)).payoutSharesLeft, 1)
+  const opened = await act(first, 'reveal', a.id)
+  assert.equal(opened.transferExpiresAt, now + limit)
+  now = until
+  await cron()
+  assert.equal((await claimRow(id)).payout, null)
+  assert.equal((await claimRow(id)).payoutUntil, null)
+  assert.equal(await part(b.id), null)
+  assert.equal(await notices(b.id, 'expired'), 1)
+  await api(second, 'reveal', { id:b.id, rev:b.rev }, 409)
+  assert.equal((await act(first, 'reveal', a.id)).remainingSeconds, 540)
+  const next = await match(guest(), 5000, true, true)
+  assert.equal(next.status, 200)
+  assert.equal((await part(next.body.id)).state, 'offered')
+  await balance(id, 20000)
+})
+
+test('split payout withdrawal after the first match stops future grants and preserves the linked gift', async () => {
+  const { s, id } = await splitClaim()
+  const stale = await requestRef(id), first = guest(), second = guest()
+  const a = await direct(first, 10000)
+  await api(s, 'removePayout', stale, 409)
+  await api(s, 'removePayout', await requestRef(id))
+  assert.equal((await claimRow(id)).payout, null)
+  assert.deepEqual(await part(a.id), a)
+  const b = await match(second, 10000, true, true)
+  assert.equal(b.status, 200)
+  assert.equal((await part(b.body.id)).state, 'offered')
+  await act(second, 'reveal', b.body.id, {}, 403)
+  assert.equal((await act(first, 'reveal', a.id)).account, account)
+})
+
+test('split payout stops when fully allocated even with unused shares', async () => {
+  const { s, id } = await splitClaim()
+  await direct(guest(), 10000)
+  const donor = guest(), final = await direct(donor, 20000)
+  assert.equal((await claimRow(id)).payout, null)
+  assert.equal((await mine(s, id)).payoutSharesLeft, undefined)
+  await act(donor, 'reveal', final.id)
+  now += limit
+  await cron()
+  await answer(donor, final.id, 'none')
+  const next = await match(guest(), 20000, true, true)
+  assert.equal(next.status, 200)
+  assert.equal((await part(next.body.id)).state, 'offered')
+  await balance(id, 0)
+})
+
+test('split payout discards the remaining grant if an older donor client cannot participate', async () => {
+  const { id } = await splitClaim()
+  await direct(guest(), 10000)
+  const old = guest(), ref = await matched(old, 10000)
+  assert.equal((await part(ref)).state, 'offered')
+  assert.equal((await claimRow(id)).payout, null)
+  await act(old, 'reveal', ref, {}, 403)
+  await act(old, 'release', ref)
+  const next = await match(guest(), 10000, true, true)
+  assert.equal(next.status, 200)
+  assert.equal((await part(next.body.id)).state, 'offered')
 })
 
 test('private registration reminder is visible only to the target and stops when read or registered', async () => {
@@ -717,8 +878,10 @@ test('earlier pending claims can add an account or wait for a donor without reap
   const original = await claim(other, 30000, now, 'pending')
   assert.equal((await mine(s, id)).canRegisterPayout, true)
   for (const bad of invalidDirectPayouts) noAccount(await register(s, id, { ...payout, ...bad }, 400))
+  for (const bad of [splitPayout, deferred]) noAccount(await register(s, id, bad, 400))
   assert.equal((await claimRow(id)).payout, null)
   await register(s, id)
+  assert.equal((await mine(s, id)).payoutSharesLeft, undefined)
   await approve(id)
   await approve(original)
   assert.equal((await mine(other, original)).canRegisterPayout, true)
@@ -735,7 +898,6 @@ test('earlier pending claims can add an account or wait for a donor without reap
   assert.equal(await count('requests', '1=1'), 2)
 })
 
-const deferred = { ...payout, share: false, version: 'confirm-v1' }
 const useRegistered = { consent: true, useRegistered: true }
 test('deferred payout is confidential through a split and requires consent for that donor only', async () => {
   await clean()
@@ -748,6 +910,7 @@ test('deferred payout is confidential through a split and requires consent for t
   assert.equal(row.payout, null)
   noAccount(row)
   assert.equal((await mine(s, id)).confirmPayout, true)
+  assert.equal((await mine(s, id)).payoutSharesLeft, undefined)
   await register(s, id, payout, 409)
   await approve(id)
   const offers = await Promise.all([a,b].map(async who => ({ who, result: await match(who,15000,true,true) })))
@@ -844,14 +1007,18 @@ test('deferred payout never follows an expired or released connection', async ()
 test('payout burst on a shared guest network falls back to manual consent without blocking donations', async () => {
   await clean()
   for(let i=0;i<7;i++){
-    const s=await student(), id=await claim(s,30000), donor=guest()
+    const s=await student(), donor=guest()
     actors[donor]['cf-connecting-ip']='192.0.2.12'
-    await register(s,id)
-    const result=await match(donor,30000,true,true)
+    const id = i === 6 ? (await api(s, 'apply', taxiBill(splitPayout))).id : await claim(s, 30000)
+    if(i===6)await approve(id)
+    else await register(s,id)
+    const result=await match(donor,i===6?10000:30000,true,true)
     assert.equal(result.status,200)
     assert.equal(!!result.body.immediate,i<6)
     if(i===6){
       assert.equal((await part(result.body.id)).state,'offered')
+      assert.equal((await claimRow(id)).payout,null)
+      assert.equal((await mine(s,id)).payoutSharesLeft,undefined)
       await act(donor,'reveal',result.body.id,{},403)
       await accept(s,result.body.id)
       assert.equal((await act(donor,'reveal',result.body.id)).account,account)
@@ -915,7 +1082,7 @@ test('payout checks student eligibility again at registration, match and first d
 test('payout is erased on cancellation or rejection and cannot be added to a closed claim', async () => {
   for (const action of ['cancel', 'reject']) {
     await clean()
-    const s = await student(), { id } = await api(s, 'apply', taxiBill(payout))
+    const s = await student(), { id } = await api(s, 'apply', taxiBill(splitPayout))
     await api(action === 'cancel' ? s : 'owner', action, { ...await requestRef(id), note: '사진 재확인' })
     assert.equal((await claimRow(id)).payout, null)
     await register(s, id, payout, 409)
@@ -1054,6 +1221,7 @@ test('unopened payout expires once and the next donor must wait for new consent'
   await clean()
   const s = await student(), parent = await claim(s, 30000), donor = guest()
   await register(s, parent)
+  now += minute // The old single-use grant retains its full post-match window.
   const gift = await direct(donor)
   assert.equal(gift.payoutUntil, now + day)
   now += day

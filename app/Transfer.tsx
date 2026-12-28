@@ -218,7 +218,7 @@ export function PastConnections({r,run}:{r:RecordView;run:Run}){
   <h4><Info size={18} aria-hidden="true"/>이전 후원 연결이 종료되었어요.</h4>
   {waiting?<p>교통비 신청은 유지되며 새로운 후원자를 기다리고 있습니다. 다시 신청하지 않아도 돼요.</p>
    :r.frozen?<p>송금 여부를 확인하는 동안 새 후원 연결을 잠시 멈췄어요. 교통비 신청은 그대로 유지돼요.</p>
-   :r.state==='ready'&&<p>교통비 신청은 유지되며 새로운 후원자와 연결됐어요. 계좌 제공은 후원자마다 새로 동의해 주세요.</p>}
+   :r.state==='ready'&&<p>교통비 신청은 유지되며 새로운 후원자와 연결됐어요. ‘학생 동의 대기’인 연결만 계좌 제공 여부를 선택해 주세요.</p>}
   {items.map(t=><div key={t.id} id={'past-'+t.id} tabIndex={-1} className="stack"><span className="small">연결 {showCode(t.id)} · {won(t.amount)}</span><LateReport t={t} run={run}/></div>)}
  </section>
 }
