@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronRight} from 'lucide-react'
 import {ktxEvent} from './ktx'
-import {checkinRange} from './ktx-checkin'
+import {checkinClosesAt,checkinRange,ktxWindow} from './ktx-checkin'
 import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
@@ -12,7 +12,10 @@ function hidden(now:number){
 
 export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
- const [phase,setPhase]=useState(()=>assemblyPhase(Date.now()+offset))
+ const [time,setTime]=useState(()=>Date.now()+offset)
+ const phase=assemblyPhase(time)
+ const extended=phase==='extended'
+ const showPhotos=photos&&time<ktxWindow.end
 
  // Use the same server clock correction as the photo mission. Timers can be
  // suspended in a background tab, so recheck when the page becomes visible.
@@ -21,10 +24,9 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
   function tick(){
    window.clearTimeout(timer)
    const now=Date.now()+offset
-   const next=assemblyPhase(now)
-   setPhase(next)
-   if(next)timer=window.setTimeout(tick,(next==='upcoming'?assemblyStart:assemblyEnd)-now)
-   else ref.current?.close()
+   setTime(now)
+   const next=[assemblyStart,assemblyEnd,ktxWindow.end].find(t=>t>now)
+   if(next!==undefined)timer=window.setTimeout(tick,next-now)
   }
   tick()
   document.addEventListener('visibilitychange',tick)
@@ -70,15 +72,15 @@ export function AssemblyNotice({offset,photos}:{offset:number;photos:boolean}){
  }
  return <>
   <div className="assembly-schedule">
-   <span>학생총회 <b>{assemblyHours}</b></span>
-   {photos&&<span>현장 사진 인증 <b>{checkinRange}</b></span>}
+   <span>학생총회 <b>{extended?'진행 중':assemblyHours}</b></span>
+   {showPhotos&&<span>현장 사진 인증 <b>{extended?checkinClosesAt+'까지':checkinRange}</b></span>}
   </div>
   <button className="link assembly-reopen" type="button" aria-haspopup="dialog"
    onClick={()=>{if(assemblyPhase(Date.now()+offset))ref.current?.showModal()}}>
    총회 안내 다시 보기<ChevronRight size={16} aria-hidden="true"/>
   </button>
-  <dialog ref={ref} className="assembly-notice" aria-labelledby="assembly-title" aria-describedby="assembly-where">
-   <AssemblyCard started={phase==='started'} photos={photos} onHide={hide} onClose={close}/>
+  <dialog ref={ref} className={extended?'assembly-notice assembly-live':'assembly-notice'} aria-labelledby="assembly-title" aria-describedby="assembly-where">
+   <AssemblyCard phase={phase} photos={showPhotos} onHide={hide} onClose={close}/>
   </dialog>
  </>
 }

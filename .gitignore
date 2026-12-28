@@ -61,6 +61,7 @@ tmp/
 !/public/syu.png
 !/public/taxi-station.webp
 !/public/checkin-building.png
+!/public/assembly-slogan-2026.png
 # Dependencies, build directories and generated OCR models
 node_modules/
 dist/

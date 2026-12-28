@@ -1,5 +1,5 @@
-import {assemblyHours,assemblyStart} from './assembly-time'
-import {checkinRange} from './ktx-checkin'
+import {assemblyHours,assemblyStart,type assemblyPhase} from './assembly-time'
+import {checkinClosesAt,checkinRange} from './ktx-checkin'
 import './assembly-notice.css'
 
 function AssemblyBus(){
@@ -23,32 +23,38 @@ function AssemblyBus(){
  </svg>
 }
 
-type Props={photos:boolean;started:boolean;onHide:()=>void;onClose:()=>void}
-export function AssemblyCard({photos,started,onHide,onClose}:Props){
+type Props={photos:boolean;phase:NonNullable<ReturnType<typeof assemblyPhase>>;onHide:()=>void;onClose:()=>void}
+export function AssemblyCard({photos,phase,onHide,onClose}:Props){
+ const extended=phase==='extended'
  const startLabel=new Date(assemblyStart).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'numeric',hour12:true})
  return <>
-  <div className="sky">
-   <div className="kicker">
+  <div className={extended?'assembly-poster':'sky'}>
+   {extended?<img src="/assembly-slogan-2026.png" width="1280" height="746" alt="2026 삼육대학교 학생총회 · 삼육으로 단결하여 세상을 이롭게"/>:<div className="kicker">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
      <path d="M3 6.3h18v4a2.35 2.35 0 0 0 0 4v3.6H3v-3.6a2.35 2.35 0 0 0 0-4Z"/><path d="M14 6.5v2m0 2.7v2m0 2.7v2"/>
     </svg>
     삼육동행 · 총회 안내
-   </div>
+   </div>}
    <button className="assembly-dismiss" type="button" aria-label="총회 안내 닫기" onClick={onClose}>
     <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
      <path d="m6 6 12 12M6 18 18 6"/>
     </svg>
    </button>
-   <h2 id="assembly-title">{started
+   {!extended&&<>
+   <h2 id="assembly-title">{phase==='started'
     ?<>지금 <em>학생총회</em>가<br/>열리고 있어요</>
     :<>오늘 <em>{startLabel},</em><br/>학생총회에서 만나요</>}</h2>
    <AssemblyBus/>
+   </>}
   </div>
+  {extended&&<h2 id="assembly-title">학생총회 진행 중</h2>}
   <div className="facts" id="assembly-where">
+   {!extended&&<>
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
     <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>
    </svg>
    <span>12월 28일 (월) {assemblyHours}</span>
+   </>}
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
     <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>
    </svg>
@@ -57,7 +63,7 @@ export function AssemblyCard({photos,started,onHide,onClose}:Props){
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
      <path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/>
     </svg>
-    <span>현장 사진 인증 {checkinRange}</span>
+    <span>현장 사진 인증 {extended?checkinClosesAt+'까지':checkinRange}</span>
    </>}
   </div>
   <div className="actions">

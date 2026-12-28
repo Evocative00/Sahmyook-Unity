@@ -8,7 +8,7 @@ import {liveCameraFrame,missionFrame} from '../app/ktx-camera.ts'
 import {assemblyHours,assemblyPhase,assemblyStart,assemblyEnd} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
-test('총회 안내는 14시 문구 전환 후 23시에 종료하며 현장 사진만 계속 받는다',()=>{
+test('총회 당일 단계에서는 23시에 슬로건으로 전환하고 자정과 현장 사진 마감 후에도 유지한다',()=>{
  const day=Date.parse('2026-12-27T15:00Z')
  assert.equal(assemblyHours,'14:00~23:00')
  assert.equal(assemblyStart,Date.parse('2026-12-28T05:00Z'))
@@ -19,10 +19,13 @@ test('총회 안내는 14시 문구 전환 후 23시에 종료하며 현장 사�
  assert.equal(assemblyPhase(assemblyStart),'started')
  assert.equal(assemblyEnd,Date.parse('2026-12-28T23:00:00+09:00'))
  assert.equal(assemblyPhase(assemblyEnd-1),'started')
- assert.equal(assemblyPhase(assemblyEnd),null)
+ assert.equal(assemblyPhase(assemblyEnd),'extended')
  assert(inWindow(assemblyEnd))
- assert.equal(assemblyPhase(ktxWindow.end),null)
- assert.equal(assemblyPhase(day+86_400_000),null)
+ assert.equal(assemblyPhase(day+86_400_000),'extended')
+ assert.equal(assemblyPhase(ktxWindow.end-1),'extended')
+ assert.equal(assemblyPhase(ktxWindow.end),'extended')
+ assert(!inWindow(ktxWindow.end))
+ assert.equal(assemblyPhase(ktxWindow.end+86_400_000),'extended')
 })
 test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 현장 인증을 면제한다',()=>{
  const event='2026-12-28',taxi={kind:'kakao'}
