@@ -3,6 +3,7 @@ import {useContext,useEffect,useRef,useState} from 'react'
 import {Check,Copy,Heart,Info} from 'lucide-react'
 import {showCode,won,type RecordView,type TransferTimeout} from './data'
 import {ServerOffset} from './OfferClock'
+import {higherLimit} from './transfer-amount'
 import {
  DONATION_TRANSFER_TIMEOUT_SECONDS as total,cautionSeconds,clockText,openLate,reportedLate,transferLeft,transferMinutes,transferTone
 } from './transfer-policy'
@@ -57,15 +58,16 @@ function CopyAccount({value}:{value:string}){
  }}>{done==='복사했어요'?<Check size={16} aria-hidden="true"/>:<Copy size={16} aria-hidden="true"/>}<span role="status">{done||'계좌번호 복사'}</span></button>
 }
 
-export function TransferCard({r,run,practice,refresh,takeFirstOpen}:{r:RecordView;run:Run;practice:boolean;refresh?:()=>void;takeFirstOpen?:(id:string)=>boolean}){
+export function TransferCard({r,run,practice,refresh,takeFirstOpen}:{r:RecordView;run:Run;practice:boolean;refresh?:()=>void;takeFirstOpen?:(share:RecordView)=>boolean}){
  const [pay,setPay]=useState<Account>()
- const accountBox=useRef<HTMLDListElement>(null)
+ const accountBox=useRef<HTMLElement>(null)
  const focusNew=useRef(false)
  const [until,setUntil]=useState<number|null>()
  const [ended,end]=useState(false)
  // Rehearsals do not reload after a disclosure, so keep the returned deadline too.
  const deadline=r.transferExpiresAt??until??undefined
  const opened=!!deadline||!!r.legacyTransfer||until===null
+ const limit=!practice&&!opened?higherLimit(r):undefined
  async function open(){
   const j=await run('reveal',{id:r.id,rev:r.rev},'')
   if(!j?.account)return
@@ -73,15 +75,15 @@ export function TransferCard({r,run,practice,refresh,takeFirstOpen}:{r:RecordVie
   setPay({bank:j.bank,account:j.account,holder:j.holder,hideAt:Date.now()+displaySeconds*1000})
  }
  useEffect(()=>{
-  if(!practice&&takeFirstOpen?.(r.id)&&!opened&&r.payoutUntil){
+  if(!practice&&takeFirstOpen?.(r)&&!opened&&r.payoutUntil){
    focusNew.current=true
    void open()
   }
- },[takeFirstOpen,r.id])
+ },[takeFirstOpen,r.id,r.amount])
  useEffect(()=>{
   if(pay&&focusNew.current){
    focusNew.current=false
-   accountBox.current?.scrollIntoView({block:'center'})
+   accountBox.current?.scrollIntoView({block:'start'})
   }
  },[pay])
  // A corrected server clock can put a few seconds back. Count them down again.
@@ -107,31 +109,37 @@ export function TransferCard({r,run,practice,refresh,takeFirstOpen}:{r:RecordVie
  function finish(){setPay(undefined);end(true)}
  const send=()=>{
   if(window.confirm(practice?'가상 송금 알림을 표시할까요? 실제 이체는 하지 마세요.':
-   '연결 '+showCode(r.id)+' · '+won(r.amount)+'\n은행 앱에서 이체를 완료했나요? 이 버튼은 송금 사실만 알립니다.'))
+   '연결 '+showCode(r.id)+'\n은행 앱에서 정확히 '+won(r.amount)+'을 한 번 이체하셨나요?\n금액이 다르면 취소하고 아래에서 신고해 주세요. 추가로 송금하지 마세요.'))
    void run('send',{id:r.id,rev:r.rev},'처리했습니다.')
  }
- return <section className="transfer-card" aria-label="송금 정보">
-  <h4>{deadline?'송금 정보':'송금 정보 확인'}</h4>
+ return <section className="transfer-card" aria-label="송금 정보" ref={accountBox}>
+  {practice&&<h4>송금 정보 확인</h4>}
   {deadline&&<TransferClock deadline={deadline} onEnd={finish}/>}
   {ended||!!deadline&&Date.now()+offset>=deadline?<><p>아직 송금하지 않았다면 추가로 송금하지 말아 주세요. 새로고침하면 다음 단계를 선택할 수 있어요.</p>
    {refresh&&<button type="button" className="btn soft" onClick={refresh}>최신 내역 불러오기</button>}</>:<>
-  {practice?<p>연습용 정보만 확인한 뒤 ‘보냈어요’를 누르세요. 실제로 송금하지 마세요.</p>:!opened&&<>
-   <p><b>계좌 확인 후 {transferMinutes}분 이내에 송금을 완료하고 ‘보냈어요’를 눌러 주세요.</b></p>
-   <p>시간이 지나면 송금 여부를 확인해요. 미송금이 확인된 금액만 다른 후원자와 다시 연결될 수 있습니다.</p></>}
+  <div className="transfer-amount">
+   {limit&&<p className="transfer-limit">후원 가능 한도 <span>{won(limit)}</span></p>}
+   <h4>{practice?'연습용 송금액':'실제 송금할 금액'}</h4>
+   <strong>{won(r.amount)}</strong>
+   {!practice&&limit&&<p>한도보다 적은 금액이 연결됐어요.<br/>이 학생에게는 <b>{won(r.amount)}만</b> 보내 주세요.</p>}
+   {!practice&&!limit&&pay&&<p>이 금액만 한 번 송금해 주세요.</p>}
+  </div>
+  {practice?<p>연습용 정보만 확인한 뒤 ‘보냈어요’를 누르세요. 실제로 송금하지 마세요.</p>:!opened&&
+   <p className="small">계좌를 연 뒤 {transferMinutes}분 안에 송금해 주세요.</p>}
   {!practice&&opened&&!deadline&&<p>이전 방식으로 연결된 후원이라 송금 제한시간이 없어요.</p>}
-  {pay?<dl ref={accountBox} className="transfer-account">
+  {pay?<dl className="transfer-account">
     <div><dt>은행</dt><dd>{pay.bank}</dd></div>
-    <div><dt>계좌번호</dt><dd><b>{pay.account}</b><CopyAccount value={pay.account}/></dd></div>
     <div><dt>예금주</dt><dd>{pay.holder}</dd></div>
-    <div><dt>송금할 금액</dt><dd><strong>{won(r.amount)}</strong></dd></div>
+    <div><dt>계좌번호</dt><dd><b>{pay.account}</b><CopyAccount value={pay.account}/></dd></div>
    </dl>
-   :<button type="button" className={'btn '+(opened?'soft':'main')} onClick={()=>void open()}>{opened?'계좌 다시 보기':'계좌 확인하기'}</button>}
-  <p className="small">계좌 정보는 열 때마다 {displaySeconds}초 후 자동으로 숨겨져요.{!!deadline&&' 다시 봐도 송금 기한은 늘어나지 않아요.'}</p>
+   :<button type="button" className={'btn transfer-open '+(opened?'soft':'main')} onClick={()=>{focusNew.current=true;void open()}}>
+    {opened?'계좌 다시 보기':practice?'계좌 확인하기':<span>{won(r.amount)} 송금할 계좌 확인하기</span>}
+   </button>}
+  <p className="small">계좌는 열 때마다 {displaySeconds}초 후 숨겨져요.{!!deadline&&' 다시 열어도 송금 기한은 그대로예요.'}</p>
   {opened&&<>
-   {!practice&&<p>은행 앱에서 직접 송금한 후 아래 버튼을 눌러 주세요. 이미 이체했다면 다시 송금하지 마세요.</p>}
+   {!practice&&<p>은행 앱에서 이체를 마친 뒤 눌러 주세요. 이미 보냈다면 다시 송금하지 마세요.</p>}
    <button type="button" className="btn main" onClick={send}>보냈어요</button>
    {pay&&<button type="button" className="link transfer-hide" onClick={()=>setPay(undefined)}>계좌 숨기기</button>}</>}
-  {!practice&&<p className="small">받는 분과 금액을 확인하고 본인 몫만 한 번 보내 주세요. 계좌는 이번 송금에만 사용할 수 있어요.</p>}
   </>}
  </section>
 }

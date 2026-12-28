@@ -1,4 +1,18 @@
 .transfer-card,.transfer-review,.transfer-past{display:grid;gap:12px;padding:18px;border-radius:16px;background:#f7f9fc}
+.transfer-card{min-width:0;grid-template-columns:minmax(0,1fr)}
+.transfer-refs{display:flex;flex-wrap:wrap;gap:3px 16px}
+.transfer-amount{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;text-align:center;font-variant-numeric:tabular-nums}
+.transfer-amount .transfer-limit{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 10px;font-size:.9375rem;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:10px}
+.transfer-limit span{margin-left:auto}
+.transfer-amount>strong{color:var(--green);font-size:clamp(1.625rem,7.8vw,2rem);line-height:1.25;letter-spacing:-.025em}
+.transfer-amount>p:last-child{margin-top:4px;font-size:.9375rem;text-wrap:balance}
+.transfer-card>.transfer-open{min-width:0;padding-inline:10px;text-wrap:balance}
+.transfer-card>.small{text-align:center}
+@media(max-width:380px){
+ .transfer-card{padding:14px 12px}
+ .transfer-card .transfer-account{padding:12px}
+ .transfer-card>.transfer-open{font-size:.9375rem;padding-inline:6px}
+}
 .box .box :is(.transfer-card,.transfer-review){background:white}
 :is(.transfer-card,.transfer-review,.transfer-past) h4{margin:0;font-size:1.0625rem;line-height:1.4;color:var(--ink)}
 .transfer-past h4{display:flex;align-items:center;gap:7px}
@@ -17,8 +31,7 @@
 .transfer-account div{display:flex;gap:4px 14px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
 .transfer-account dt{color:var(--body);font-size:.9375rem;flex:none}
 .transfer-account dd{margin:0 0 0 auto;font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
-.transfer-account dd b{display:block;font-size:1.25rem;font-variant-numeric:tabular-nums;user-select:all}
-.transfer-account dd strong{font-size:1.25rem;color:var(--green)}
+.transfer-account dd b{display:block;font-size:clamp(1rem,5vw,1.25rem);font-variant-numeric:tabular-nums;letter-spacing:-.025em;user-select:all}
 .transfer-copy{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--green);font-weight:600;font-size:.9375rem}
 .transfer-choices{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .transfer-late{justify-self:start;padding-inline:0;min-height:44px;text-align:left;color:var(--body)}
