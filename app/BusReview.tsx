@@ -3,7 +3,7 @@
 import {useState} from 'react'
 import {AlertTriangle,BusFront,CheckCircle2,Clock3,Search,TrainFront,ZoomIn} from 'lucide-react'
 import type {BusReview as ReviewData} from './bus-claim'
-import {checkinExpired,checkinRequired} from './ktx-checkin'
+import {checkinRequired} from './ktx-checkin'
 import {won} from './data'
 import './bus-review.css'
 
@@ -63,9 +63,8 @@ export function BusReview({item,index,src,onReady}:Props){
 type CheckinProps={submitted:string;hold:string;combined:boolean;checked:boolean}
 export function TravelCheckin({submitted,hold,combined,checked}:CheckinProps){
  const Icon=submitted?CheckCircle2:Clock3
- const status=submitted?'사진 승인 완료':hold===checkinExpired?'인증 마감':hold===checkinRequired?'사진 승인 대기':'확인 필요'
- const reason=hold===checkinExpired?'사진 제출이 마감됐어요. 검토할 사진이 남아 있는지 확인해 주세요.':
-  hold===checkinRequired?'‘총회 현장 인증’에서 제출된 사진을 먼저 확인해 주세요.':hold
+ const status=submitted?'사진 승인 완료':hold===checkinRequired?'사진 승인 대기':'확인 필요'
+ const reason=hold===checkinRequired?'‘총회 현장 인증’에서 제출된 사진을 먼저 확인해 주세요.':hold
  return <div className="br-checkin" data-held={!!hold}>
   <div className="br-checkin-main">
    <Icon size={20} aria-hidden="true"/>

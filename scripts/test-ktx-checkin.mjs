@@ -2,13 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {gestureExample} from '../app/ktx-gesture.ts'
-import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
+import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,photoInviteDeadline,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 import {liveCameraFrame,missionFrame} from '../app/ktx-camera.ts'
 import {assemblyHours,assemblyPhase,assemblyStart,assemblyEnd,noticeHidden,noticeHideMs,noticeKey} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
-test('총회 당일 단계에서는 23시에 슬로건으로 전환하고 자정과 현장 사진 마감 후에도 유지한다',()=>{
+const formerCutoff=Date.parse('2026-12-29T03:00:00+09:00')
+test('총회 당일 단계에서는 23시에 슬로건으로 전환하고 자정과 다음 날 새벽 3시 이후에도 유지한다',()=>{
  const day=Date.parse('2026-12-27T15:00Z')
  assert.equal(assemblyHours,'14:00~23:00')
  assert.equal(assemblyStart,Date.parse('2026-12-28T05:00Z'))
@@ -22,10 +23,9 @@ test('총회 당일 단계에서는 23시에 슬로건으로 전환하고 자정
  assert.equal(assemblyPhase(assemblyEnd),'extended')
  assert(inWindow(assemblyEnd))
  assert.equal(assemblyPhase(day+86_400_000),'extended')
- assert.equal(assemblyPhase(ktxWindow.end-1),'extended')
- assert.equal(assemblyPhase(ktxWindow.end),'extended')
- assert(!inWindow(ktxWindow.end))
- assert.equal(assemblyPhase(ktxWindow.end+86_400_000),'extended')
+ assert.equal(assemblyPhase(formerCutoff-1),'extended')
+ assert.equal(assemblyPhase(formerCutoff),'extended')
+ assert.equal(assemblyPhase(formerCutoff+86_400_000),'extended')
 })
 test('일정 공지를 숨겨도 새 슬로건은 열리고 슬로건을 숨긴 때부터 24시간만 유지한다',()=>{
  const oldKey='samyook.assembly.2026-12-28.until'
@@ -39,7 +39,7 @@ test('일정 공지를 숨겨도 새 슬로건은 열리고 슬로건을 숨긴 
  const click=Date.parse('2026-12-29T01:30:00+09:00')
  assert(!noticeHidden(click,'slogan',storage))
  values.set(noticeKey('slogan'),String(click+noticeHideMs))
- assert(noticeHidden(ktxWindow.end,'slogan',storage))
+ assert(noticeHidden(formerCutoff,'slogan',storage))
  assert(noticeHidden(click+noticeHideMs-1,'slogan',storage))
  assert(!noticeHidden(click+noticeHideMs,'slogan',storage))
 })
@@ -52,7 +52,7 @@ test('키를 분리하기 전 슬로건에서 이미 선택한 숨김은 원래 
  }
 })
 test('귀가 동행은 총회 종료를 알리고 종료 안내의 숨김만 24시간 적용한다',()=>{
- const end=ktxWindow.end
+ const end=formerCutoff
  assert.equal(assemblyPhase(end-1,'return'),'finished')
  assert.equal(assemblyPhase(end,'return'),'finished')
  assert.equal(assemblyPhase(end,'event'),'extended')
@@ -74,32 +74,37 @@ test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 �
   }
  }
 })
-test('택시 외 교통비는 승인된 사진의 유효한 제출 시각이 필요하며 마감 뒤에도 검토할 수 있다',()=>{
+test('택시 외 교통비는 승인된 사진의 유효한 제출 시각이 필요하며 새벽 3시 이후에도 검토할 수 있다',()=>{
  assert.match(checkinHold(null,now),/한 번/)
- assert.match(checkinHold(null,ktxWindow.end),/끝났/)
- for(const invalid of [ktxWindow.start-1,ktxWindow.end,now+1,now-.5])assert(checkinHold(invalid,now))
+ assert.equal(checkinHold(null,formerCutoff),checkinHold(null,now))
+ for(const invalid of [ktxWindow.start-1,now+1,now-.5])assert(checkinHold(invalid,now))
  assert.equal(checkinHold(now,now),'')
- assert.equal(checkinHold(ktxWindow.start,ktxWindow.end+1),'')
+ assert.equal(checkinHold(ktxWindow.start,formerCutoff+1),'')
 })
-test('현장 미션은 한국 시간 13시부터 다음 날 03:00 직전까지 발급하며 5분 뒤 또는 마감에 만료',()=>{
- const {start,end}=ktxWindow
- assert.equal(ktxHours,'12월 28일 13:00~12월 29일 03:00 (한국 시간)')
+test('현장 미션은 한국 시간 13시부터 별도 시간 마감 없이 발급하며 각 미션은 5분 뒤 만료된다',()=>{
+ const {start}=ktxWindow
+ assert.equal(ktxHours,'12월 28일 13:00부터 운영진이 마감할 때까지')
  assert.equal(start,Date.parse('2026-12-28T04:00Z'))
- assert.equal(end,Date.parse('2026-12-28T18:00Z'))
  const oldEnd=Date.parse('2026-12-28T20:00:00+09:00')
  const midnight=Date.parse('2026-12-29T00:00:00+09:00')
  const priorCutoff=Date.parse('2026-12-29T01:06:00+09:00')
- for(const t of [start,oldEnd,assemblyEnd,midnight-1,midnight,priorCutoff,end-1])assert.equal(inWindow(t),true)
- for(const t of [start-1,end,end+1])assert.equal(inWindow(t),false)
+ for(const t of [start,oldEnd,assemblyEnd,midnight-1,midnight,priorCutoff,formerCutoff-1,formerCutoff,formerCutoff+1,formerCutoff+86_400_000])assert.equal(inWindow(t),true)
+ assert.equal(inWindow(start-1),false)
  assert.equal(ktxDuration,300000)
  assert.equal(missionExpiry(start),start+300000)
  assert.equal(missionExpiry(oldEnd-60000),oldEnd+240000)
  assert.equal(missionExpiry(midnight-60000),midnight+240000)
  assert.equal(missionExpiry(priorCutoff-60000),priorCutoff+240000)
- assert.equal(missionExpiry(end-500),end)
- assert.equal(checkinHold(end-1,end+1),'')
- assert.match(checkinHold(end,end+1),/끝났/)
+ assert.equal(missionExpiry(formerCutoff-500),formerCutoff+299500)
+ assert.equal(checkinHold(formerCutoff-1,formerCutoff+1),'')
+ assert.equal(checkinHold(formerCutoff+1,formerCutoff+2),'')
  assert.equal(new Set(ktxGestures).size,5)
+})
+test('현장 사진 안내는 재발급할 수 있으면 유지하고 마지막 미션은 만료 후 숨긴다',()=>{
+ const mission={state:'issued',submitted:null,expires:formerCutoff+120000,attempts:2}
+ assert.equal(photoInviteDeadline(mission),Number.POSITIVE_INFINITY)
+ assert.equal(photoInviteDeadline({...mission,attempts:3}),mission.expires)
+ assert.equal(photoInviteDeadline({...mission,state:'pending',submitted:formerCutoff}),0)
 })
 test('기존에 발급한 미션 번호에도 같은 손동작을 안내한다',()=>{
  const poses=[/엄지.*따봉/,/브이/,/세 개/,/주먹/,/손바닥/]

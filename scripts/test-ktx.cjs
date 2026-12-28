@@ -288,7 +288,7 @@ async function test() {
   now = at - 1000
   for (const action of ['ktxIssue', 'ktxSubmit']) {
     const denied = await api('before', action, { configRev: config.rev, consent: true }, 400)
-    assert.match(denied.error, /13:00~12월 29일 03:00/)
+    assert.match(denied.error, /13:00부터/)
   }
   assert.equal(await count(), 0)
   now = at
@@ -464,7 +464,8 @@ async function test() {
   assert.deepEqual(await photoNotices('coach'), [coachId])
   const legacyView = await api('coach')
   assert.match(legacyView.config.urgent, /현장 인증/)
-  assert.match(legacyView.config.urgent, /12월 29일 03:00/)
+  assert.match(legacyView.config.urgent, /현장 인증 사진을 제출해 주세요/)
+  assert.doesNotMatch(legacyView.config.urgent, /03:00/)
   assert(!legacyView.inbox.some(n => n.kind === 'photoInvite'))
   for (const actor of ['roundtrip', 'owner', 'donor', undefined]) {
     assert.deepEqual(await photoNotices(actor), [])
@@ -682,30 +683,38 @@ async function test() {
   await review(await queued(extended.id))
   assert.equal((await api('member')).ktxCheckinAt, now)
 
-  // Check-in continues across Seoul midnight. Review can happen after the new cutoff.
-  const end = Date.parse('2026-12-29T03:00:00+09:00')
+  // Crossing 03:00 no longer clips the five-minute mission or closes photo intake.
+  const formerCutoff = Date.parse('2026-12-29T03:00:00+09:00')
   now = Date.parse('2026-12-29T02:59:45+09:00')
   const closing = await issue('general')
-  const tooLate = await issue('oldOther')
-  assert.equal(closing.expires, end)
-  now = end - 1
-  // An expired first mission can still be reissued until the event closes.
+  assert.equal(closing.expires, now + 300000)
+  now = formerCutoff
+  assert.deepEqual(await issue('general'), closing)
   assert.deepEqual(await photoNotices('closingInvite'), [waitingPhoto])
   await submit('general', closing, await makePhoto(), '3333333333333333')
-  const finalReview = await queued(closing.id)
-  assert.equal(finalReview.submitted, end - 1)
-  now = end
+  assert.equal((await queued(closing.id)).submitted, formerCutoff)
+  now = Date.parse('2026-12-29T04:15:00+09:00')
+  const reopened = await issue('oldOther')
+  assert.equal(reopened.expires, now + 300000)
+  const reissued = await issue('closingInvite')
+  assert.equal(reissued.attempts, 2)
+  await save(0, '')
   assert.deepEqual(await photoNotices('closingInvite'), [])
   assert.equal((await api('closingInvite')).config.urgent, config.urgent)
-  await issue('taxi', 400)
-  assert.match((await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)).error, /13:00~12월 29일 03:00/)
-  now = end + 1000
-  await issue('taxi', 400)
-  await submit('oldOther', tooLate, await makePhoto(), hex(8), 400)
-  assert.equal(await stored(tooLate.id), null)
-  console.log('현장 인증 시간 통과 · 13시부터 자정 이후에도 발급·제출, 다음 날 03:00부터 신규 발급·제출 차단')
+  await issue('taxi', 409)
+  await submit('oldOther', reopened, await makePhoto(), hex(8), 409)
+  assert.equal(await stored(reopened.id), null)
+  await save(0)
+  await submit('oldOther', reopened, await makePhoto(), hex(8))
+  await review(await queued(reopened.id))
+  assert.equal((await api('oldOther')).ktxCheckinAt, now)
+  assert.equal((await api('member')).ktxCheckinAt, Date.parse(day + 'T20:00:00+09:00'))
+  now = reissued.expires
+  await submit('closingInvite', reissued, await makePhoto(), hex(8), 409)
+  const finalReview = await queued(closing.id)
+  console.log('현장 인증 시간 통과 · 새벽 3시 이후 발급·제출·승인, 운영진 중지와 재개, 5분 만료 및 기존 승인 보존')
   now = Date.parse('2026-12-29T08:21:00+09:00')
-  await issue('retry', 400)
+  await issue('retry', 409)
   assert.equal((await row(back)).state, 'ready')
   for (const { id, rev, state } of (await api('owner')).queue) {
     if (state !== 'rejected'&&state!=='cancelled') await api('owner', 'cancel', { id, rev })
