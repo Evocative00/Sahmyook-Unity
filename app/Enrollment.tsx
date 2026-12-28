@@ -134,6 +134,7 @@ function SuwingsForm({run}:{run:Run}){
   {picker}
   {error&&<div role="alert" className="suwings-advice">
    <strong className="suwings-error">{error}</strong>
+   {source&&<p>다크 모드 캡처도 ‘직접 범위 지정 후 검토 요청’에서 선택할 수 있어요. 두 칸을 확인한 뒤 다음 화면에서 검토 요청을 보내 주세요.</p>}
    {failure==='file'&&<p>아래 ‘파일에서 선택’을 눌러 보세요. 카카오톡 사진 선택창에 ‘⋮’가 보이면 ‘찾아보기’도 시도해 보세요.</p>}
   </div>}
   {/* Without an image filter the host can offer a document picker instead of

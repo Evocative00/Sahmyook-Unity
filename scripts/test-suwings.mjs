@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {extractSuwings} from '../app/suwings-layout.ts'
 import {inspectSuwings} from '../app/suwings-ocr.ts'
-import {prepareSuwings} from '../app/suwings-crop.ts'
+import {prepareManual,prepareSuwings} from '../app/suwings-crop.ts'
+import {reviewFields,reviewPixels,hasReviewCells} from '../app/suwings-manual.ts'
 import {openLocalImage} from '../app/local-image.ts'
 import {marksExtra,digitsExtra,inactiveExtra} from '../app/suwings-prototypes.js'
 import {buildModel} from '../app/suwings-templates.ts'
@@ -11,6 +12,40 @@ import fixtures from './suwings-fixture.cjs'
 
 const {fixture}=fixtures
 const number='2023987654'
+
+function manualCard(mode,darkFields){
+ const card=fixture(number,mode)
+ const rgba=new Uint8ClampedArray(320*224*4).fill(255)
+ for(const [k,{x,y,w,h,label}] of reviewFields.entries()){
+  for(let j=y;j<y+h;j++)for(let i=j*320+x;i<j*320+x+w;i++){
+   const v=card[i]
+   const tone=darkFields.includes(k)?255-v*.8:label?65+v/1.88:15+v/1.12
+   rgba.fill(tone,i*4,i*4+3)
+  }
+ }
+ return rgba
+}
+
+test('직접 고른 네 영역의 배경을 독립적으로 보정하고 휴학 판정은 유지한다',()=>{
+ for(const dark of [[],[0,1,2,3],[1,3],[0,2]]){
+  const {pixels,darkMode}=reviewPixels(manualCard('clear',dark))
+  assert.equal(darkMode,dark.length>0)
+  assert(hasReviewCells(pixels))
+  assert.deepEqual(inspectSuwings(pixels),{state:'approved',number})
+  const inactive=reviewPixels(manualCard('inactive',dark))
+  assert.throws(()=>prepareManual(inactive.pixels),{kind:'ineligible'})
+ }
+})
+
+test('직접 선택한 어두운 표에서 한 칸이라도 비면 검토 요청을 막는다',()=>{
+ for(const {x,y,w,h} of reviewFields){
+  const rgba=manualCard('clear',[0,1,2,3])
+  for(let j=y;j<y+h;j++)rgba.fill(28,4*(j*320+x),4*(j*320+x+w))
+  const {pixels}=reviewPixels(rgba)
+  assert.equal(hasReviewCells(pixels),false)
+  assert.throws(()=>prepareManual(pixels),{kind:'layout'})
+ }
+})
 
 test('서버 전용 빌드는 브라우저와 모든 판독 벡터가 같고 추가 디코딩 없이 한 버퍼를 공유한다',async t=>{
  const plugin=suwingsTemplates()
