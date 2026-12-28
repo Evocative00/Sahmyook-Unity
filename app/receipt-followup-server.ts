@@ -34,7 +34,7 @@ function apply(c:Candidate,now:number){
  // party's answer or touching the confirmed amount. No bank account is kept.
  const audit=q(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,state,closed,resolution)
    SELECT upper(hex(randomblob(6))),ref,?,amount,student,donor,'auto','other',
-    '후원자의 송금 알림 후 48시간 동안 수령 확인이나 신고가 없어 자동 마감했어요.',at,'unconfirmed',at,
+    '후원자의 송금 알림 후 48시간이 지났고 수령 확인이나 진행 중인 신고가 없어 자동 마감했어요.',at,'unconfirmed',at,
     '자동 미확인 마감 · 실제 수령액과 재배정에서 제외했어요. 입금 문제가 있으면 재검토를 요청해 주세요.'
    FROM match_events WHERE id=? AND changes()>0`,c.parent,eventId)
  const close=q(`UPDATE ${split?'parts':'requests'} SET state='unconfirmed',changed=?,rev=rev+1,

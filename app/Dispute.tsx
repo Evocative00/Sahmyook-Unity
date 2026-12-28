@@ -81,7 +81,7 @@ export function ReportForm({r,run}:{r:RecordView;run:Run}){
   </form>
 }
 
-const labels={open:'신고 접수',review:'운영자 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료'}
+const labels={open:'신고 접수',review:'운영자 확인 중',paid:'수령 완료',released:'연결 해제',cancelled:'신청 취소',unconfirmed:'미확인 종료',restored:'신고 종결 · 송금 알림 복원'}
 export const disputeTitle=(c:Dispute)=>c.automatic?'수령 미확인 자동 마감':c.state==='released'&&!c.reviewed?'운영자 연결 해제':disputeCategories[c.category]
 const isOpen=(c:Dispute)=>c.state==='open'||c.state==='review'
 const when=(ms:number)=>koreaStamp(ms).slice(0,16)
@@ -95,6 +95,7 @@ function nextStep(c:Dispute){
   if(c.state==='paid')return '전액 수령으로 처리가 끝났어요. 다시 송금하지 마세요.'
   if(c.state==='cancelled')return '신청이 취소됐어요. 이 연결로는 송금하지 마세요.'
   if(c.state==='released')return '연결이 해제됐어요. 이 연결로는 송금하지 마세요.'
+  if(c.state==='restored')return '신고 종결 이후의 최신 상태는 후원 내역에서 확인해 주세요.'
   if(c.automatic)return '마감 당시 수령 확인이 없어 재배정에서 제외했어요. 최신 상태는 후원 내역에서 확인하세요. 미입금이나 금액 차이는 해당 연결에서 신고할 수 있어요.'
   if(c.state==='unconfirmed')return '입금 여부를 확인하지 못해 수령액에서 제외했고 다시 배정하지 않아요. 추가 송금하지 마세요. 뒤늦게 입금이나 이체가 확인되면 운영진에게 신고 번호만 알려 주세요.'
   const mine=c.mine==='student'?c.studentAnswer:c.donorAnswer

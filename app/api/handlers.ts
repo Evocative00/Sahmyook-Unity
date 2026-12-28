@@ -206,7 +206,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   const queries=operator?[
    sql("SELECT "+operatorTime+"id,student,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
    sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,p.transferExpiresAt,p.reportedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
-   disputeQuery(true,user),
+   disputeQuery(true,user,!!practice),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
   ]:[
    sql(`SELECT r.*,CASE WHEN ${normalSent()} THEN r.changed+172800000 END AS receiptDueAt
@@ -245,7 +245,11 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   }
   disputes=cases.results
   if(operator&&!practice){
-   for(const c of disputes)if(c.state==='review'&&await approvedOnce(c as Dispute,serverNow))c.canReleaseOnce=true
+   for(const c of disputes){
+    if(c.canRestoreSent)c.canRestoreSent=true
+    else delete c.canRestoreSent
+    if(c.state==='review'&&await approvedOnce(c as Dispute,serverNow))c.canReleaseOnce=true
+   }
   }
   const rows=claims.results as unknown as Entry[],parts=shares.results as unknown as Entry[]
   // Cases are ordered newest first. A subsequent review supersedes the automatic close.
@@ -553,7 +557,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   return json({ok:true})
  }
  if(await settleAll()&&!practice)publicFunding.clear()
- if(a==='releaseDisputeOnce'){
+ if(a==='releaseDisputeOnce'||a==='restoreSentDispute'){
   check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
   return await disputeAction(b,user,admin)
  }
