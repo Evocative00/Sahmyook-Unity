@@ -6,7 +6,7 @@ import {RoomConsent,RoomTime,showTicket,type PickRoom} from './TaxiRoomForm'
 import {LastTrain} from './TaxiMeeting'
 import {areaGroups} from './taxi-areas'
 import {looksPrivate} from './taxi-places'
-import {bookingLead,flexible,hhmm,phase,studentTime,timeChoices} from './taxi-rooms'
+import {bookingLead,hhmm,phase,stationDepartures,timeChoices} from './taxi-rooms'
 import {stations} from './taxi-schedule'
 import {directionText,recruitText} from './taxi-text'
 import {TimePicker} from './TimePicker'
@@ -45,24 +45,24 @@ export function RecruitSheet({data,run,now,leg,close,done,choose}:Props){
 
  const open=data.taxi.slots.filter(s=>s.direction===direction&&phase(s,now)==='모집 중')
  const places=[...new Set(open.map(s=>s.destination))].sort((a,b)=>order(a)-order(b)||a.localeCompare(b,'ko'))
- const here=open.filter(s=>s.destination===place).sort((a,b)=>a.departure-b.departure)
- const base=here.find(s=>flexible(s)&&!studentTime(s))
- // Departures without student-chosen times keep the operator's exact time.
- const shown=time||(here.length?hhmm((base??here[0]).departure):'')
- const picker=base&&timeChoices(open,base,now,shown)
- const fixed=here.find(s=>hhmm(s.departure)===shown)
+ const {here,base}=stationDepartures(open,direction,place,now)
+ const picker=base&&timeChoices(open,base,now,time)
+ const fixed=here.find(s=>hhmm(s.departure)===time)
  const target=picker?(picker.source&&{trip:picker.source.id,departure:picker.departure}):fixed&&{trip:fixed.id}
  const departure=picker?picker.source&&picker.departure:fixed?.departure
  const unsafe=custom&&(looksPrivate(typed.name)||looksPrivate(typed.detail))
- const ready=custom?!!(typed.area&&typed.name.trim()&&typed.detail.trim()&&shown)&&!unsafe:!!target
+ const ready=custom?!!(typed.area&&typed.name.trim()&&typed.detail.trim()&&time)&&!unsafe:!!target&&legs.includes(direction)
 
- function turn(next:TaxiDirection){
-  setDirection(next);setTime('');setState('idle')
-  if(!custom&&!data.taxi.slots.some(s=>s.direction===next&&s.destination===place&&phase(s,now)==='모집 중'))setPlace('')
+ // Only a deliberate route change should set a default. A cutoff must never move a booking.
+ function selectRoute(next:TaxiDirection,name:string){
+  if(direction===next&&place===name)return
+  const {initial}=stationDepartures(data.taxi.slots,next,name,now)
+  setDirection(next);setPlace(initial||name===other?name:'');setTime(initial);setState('idle')
  }
- async function submit(e:FormEvent){
+ async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
-  if(busy||!ready)return
+  const form=new FormData(e.currentTarget)
+  if(busy||!ready||!form.has('consent')||!form.has('sharing'))return
   if(custom)return setState('preview')
   setState('busy')
   if(await run('taxiJoin',{mode:'create',...target,consent:true,sharing:true},'동행을 모집했어요. 다른 학생이 참여하면 여기서 확인할 수 있어요.')){
@@ -72,8 +72,9 @@ export function RecruitSheet({data,run,now,leg,close,done,choose}:Props){
  }
  const university=<div className="recruit-fixed"><span>{inbound?'도착지':'출발지'}</span><b>삼육대학교</b></div>
  const station=<label className="field">{inbound?'출발지':'도착지'}
-  <select required value={place} onChange={e=>{setPlace(e.target.value);setTime('');setState('idle')}}>
+  <select required value={place} onChange={e=>selectRoute(direction,e.target.value)}>
    <option value="">역을 선택해 주세요</option>
+   {place&&!custom&&!here.length&&<option disabled value={place}>{place} (모집 마감)</option>}
    {places.map(name=><option key={name}>{name}</option>)}
    {canTryOther()&&<option value={other}>기타 지역 직접 입력 (테스트)</option>}
   </select>
@@ -83,7 +84,7 @@ export function RecruitSheet({data,run,now,leg,close,done,choose}:Props){
    <button type="button" className="recruit-close" aria-label="닫기" disabled={busy} onClick={close}><X size={21} aria-hidden="true"/></button></div>
   <form className="stack trip-choice" onSubmit={submit}>
    <div className="trip-directions" role="group" aria-label="모집할 방향">
-    {(['inbound','outbound'] as const).map(d=><button key={d} type="button" aria-pressed={direction===d} disabled={!legs.includes(d)} onClick={()=>turn(d)}>{directionText[d]}</button>)}
+    {(['inbound','outbound'] as const).map(d=><button key={d} type="button" aria-pressed={direction===d} disabled={!legs.includes(d)} onClick={()=>selectRoute(d,place)}>{directionText[d]}</button>)}
    </div>
    {inbound?<>{station}{university}</>:<>{university}{station}</>}
    {!custom&&<p className="small">{recruitText.places} {recruitText.meeting}</p>}
@@ -100,9 +101,12 @@ export function RecruitSheet({data,run,now,leg,close,done,choose}:Props){
     <p className={'small'+(unsafe?' danger':'')} role={unsafe?'alert':undefined}>{recruitText.privacy}</p>
     <TimePicker id="other-time" label="출발 시각" note="한국 시간 · 5분 단위" value={time} from={now+bookingLead} to={dayEnd(now)} onChange={setTime}/>
    </fieldset>}
-   {picker?<RoomTime picker={picker} time={shown} setTime={setTime} choose={choose}/>
+   {picker?<RoomTime picker={picker} time={time} setTime={setTime} choose={choose}/>
     :!custom&&here.length>0&&<label className="field">출발 시각
-     <select value={shown} onChange={e=>setTime(e.target.value)}>{here.map(s=><option key={s.id}>{hhmm(s.departure)}</option>)}</select></label>}
+     <select value={time} onChange={e=>setTime(e.target.value)}>
+      {!fixed&&<option disabled value={time}>{time} (모집 마감)</option>}
+      {here.map(s=><option key={s.id}>{hhmm(s.departure)}</option>)}</select></label>}
+   {!custom&&place&&!picker&&!ready&&<p role="status">모집이 마감됐어요. 다른 역이나 시간을 선택해 주세요.</p>}
    <div className="recruit-fixed"><span>모집 인원</span><b>{recruitText.seats}</b></div>
    {!inbound&&departure&&<LastTrain departure={departure}/>}
    <RoomConsent/>

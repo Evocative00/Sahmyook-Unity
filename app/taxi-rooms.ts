@@ -1,4 +1,4 @@
-import type {TaxiRoom,TripSlot} from './data'
+import type {TaxiDirection,TaxiRoom,TripSlot} from './data'
 
 export const cutoff=(t:TripSlot)=>t.closesAt??t.departure
 export function phase(t:TripSlot,now:number){
@@ -22,6 +22,13 @@ export const studentTime=(t:TripSlot)=>t.id.length===25&&t.id[12]==='_'
 export function flexible(t:TripSlot){
  return t.selfService&&(t.id.length===12||studentTime(t))&&!!t.opensAt&&
   t.closesAt===t.departure-bookingLead&&seoulDate(t.opensAt)===seoulDate(t.departure)
+}
+
+export function stationDepartures(slots:TripSlot[],direction:TaxiDirection,place:string,now:number){
+ const here=slots.filter(s=>s.direction===direction&&s.destination===place&&phase(s,now)==='모집 중')
+  .sort((a,b)=>a.departure-b.departure)
+ const base=here.find(s=>flexible(s)&&!studentTime(s))
+ return {here,base,initial:here.length?hhmm((base??here[0]).departure):''}
 }
 
 // A station can have several published times. Only use open departures with

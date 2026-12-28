@@ -19,7 +19,7 @@ import './taxi-meeting.css'
 export {TaxiManager} from './TaxiManager'
 
 type Props={data:Dashboard;run:Run}
-type ChoiceProps=Props&{leg:TaxiDirection;now:number;go:(leg:TaxiDirection)=>void}
+type ChoiceProps=Props&{leg:TaxiDirection;now:number;choice:RoomChoice|null;go:(leg:TaxiDirection,choice?:RoomChoice)=>void}
 type Departure=ReturnType<typeof rankDepartures>[number]
 const searchKey=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/(\d)(?:시|분|:)/g,'$1')
 
@@ -118,11 +118,11 @@ function NoArea({area,close}:{area:string;close:()=>void}){
  </dialog>
 }
 
-function TripSearch({data,run,leg,now,go}:ChoiceProps){
+function TripSearch({data,run,leg,now,choice,go}:ChoiceProps){
  const {slots}=data.taxi
  const inbound=leg==='inbound'
  const verified=data.taxi.verified&&data.mail.verified&&data.mail.school===true&&data.enrollment.state==='approved'
- const [choice,choose]=useState<RoomChoice|null>(null)
+ const choose:PickRoom=next=>go(slots.find(s=>s.id===next.trip)?.direction??leg,next)
  const [query,search]=useState(''),[region,setRegion]=useState(''),[time,setTime]=useState('')
  const [openOnly,setOpenOnly]=useState(false),[filter,setFilter]=useState<''|'region'|'time'>(''),[missing,setMissing]=useState(''),[recruiting,recruit]=useState(false)
  const visible=slots.filter(t=>t.departure>now&&t.state==='open'&&t.direction===leg)
@@ -154,7 +154,7 @@ function TripSearch({data,run,leg,now,go}:ChoiceProps){
  const clear=()=>{search('');setRegion('');setTime('');setOpenOnly(false)}
  const back=()=>{
   if(!choice)return
-  choose(null)
+  go(leg)
   requestAnimationFrame(()=>{
    const focus=document.getElementById(actionId(choice))??document.querySelector<HTMLInputElement>('.trip-search input')
    focus?.focus({preventScroll:true})
@@ -222,9 +222,15 @@ export function Taxi({data,run}:Props){
  const active=current.find(t=>!t.confirmed)
  const available=taxi.slots.find(s=>s.state==='open'&&cutoff(s)>now&&!bills.some(b=>b.direction===s.direction))
  // Stay on the selected leg when a live update turns a meeting into a receipt.
- const [leg,choose]=useState<TaxiDirection>(()=>active?.direction??bills[0]?.direction??available?.direction??'inbound')
+ const [leg,setLeg]=useState<TaxiDirection>(()=>active?.direction??bills[0]?.direction??available?.direction??'inbound')
+ const [choice,setChoice]=useState<RoomChoice|null>(null)
+ function choose(direction:TaxiDirection,next?:RoomChoice){
+  setLeg(direction)
+  setChoice(next??null)
+ }
  const riding=current.find(t=>t.direction===leg)
  const bill=bills.find(b=>b.direction===leg)
+ useEffect(()=>{if(riding||bill)setChoice(null)},[riding,bill])
  return <div className="taxi stack">
   <div className="trip-directions" role="group" aria-label="이동 방향">
    {(['inbound','outbound'] as const).map(d=>{
@@ -237,7 +243,7 @@ export function Taxi({data,run}:Props){
     </button>
    })}
   </div>
-  {bill?<Settlement key={bill.id} data={data} bill={bill} run={run}/>:riding?<Meeting key={riding.stamp} trip={riding} data={data} run={run} now={now}/>:<TripSearch key={leg} data={data} run={run} leg={leg} now={now} go={choose}/>}
+  {bill?<Settlement key={bill.id} data={data} bill={bill} run={run}/>:riding?<Meeting key={riding.stamp} trip={riding} data={data} run={run} now={now}/>:<TripSearch key={leg} data={data} run={run} leg={leg} now={now} choice={choice} go={choose}/>}
  </div>
 }
 export function MyTaxi(props:Props){

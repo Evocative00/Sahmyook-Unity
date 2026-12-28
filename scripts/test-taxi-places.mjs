@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {inTime, looksPrivate} from '../app/taxi-places.ts'
-import {fiveMinutes, hhmm} from '../app/taxi-rooms.ts'
+import {fiveMinutes, hhmm, stationDepartures, timeChoices} from '../app/taxi-rooms.ts'
 import {areaGroups, areasIn, directionOf, directions, otherAreas, otherDirection} from '../app/taxi-areas.ts'
 
 test('flags addresses, phone numbers and links but not station exits', () => {
@@ -15,6 +15,21 @@ test('offers departure times in five-minute steps inside the open range', () => 
   assert.deepEqual(times('12:55', '13:00'), ['12:55', '13:00'])
   assert.deepEqual(times('12:56', '12:59'), [])
   assert.deepEqual(times('13:01', '13:00'), [])
+})
+
+test('a selected 22:00 departure expires without moving the student to 23:15', () => {
+  const at = time => Date.parse('2026-12-28T' + time + ':00+09:00')
+  const trip = (id, departure, direction='outbound') => ({
+    id, direction, destination:'석계역', state:'open', selfService:true,
+    opensAt:at('18:00'), departure:at(departure), closesAt:at(departure)-600000
+  })
+  const slots = [trip('111111111111','23:15'),trip('222222222222','22:00'),trip('333333333333','21:59','inbound')]
+  const {initial} = stationDepartures(slots,'outbound','석계역',at('21:49'))
+  assert.equal(initial,'22:00')
+  const now = at('21:50'), next = stationDepartures(slots,'outbound','석계역',now)
+  assert.equal(next.initial,'23:15')
+  assert.equal(timeChoices(slots,next.base,now,initial).source,undefined)
+  assert.equal(timeChoices(slots,next.base,now,'23:15').source.id,slots[0].id)
 })
 
 test('filters by Korean time of day or an exact departure', () => {
