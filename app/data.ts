@@ -90,6 +90,7 @@ export type ProofStorage={
  reviewPending:number;retryPending:number
 }
 export type Dashboard={ktxCheckinAt?:number;ktxMission?:import('./ktx-checkin').KtxMission;ktxQueue?:import('./ktx-checkin').KtxReview[];health?:import('./health').Health;
+ receiptInquiry?:{id:string;message:string}
  disputeHistory?:DisputeHistory
  verifiedMembers?:number
  myImpact?:{confirmed:number;students:number}
