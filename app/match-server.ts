@@ -1,5 +1,6 @@
 import {env} from 'cloudflare:workers'
 import type {RideNotice} from './data'
+import {pausedSql} from './transfer-sql'
 
 const sql=(q:string,...values:unknown[])=>env.DB!.prepare(q).bind(...values)
 const insert="INSERT INTO match_events(id,ref,kind,amount,at,student,donor) SELECT lower(hex(randomblob(16))),"
@@ -52,11 +53,19 @@ export async function inbox(user:string):Promise<RideNotice[]>{
      SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.student=match_events.student
        AND r.state IN ('pending','ready') AND r.payoutUntil IS NULL
        AND NOT EXISTS(SELECT 1 FROM parts p WHERE p.parent=r.id))))
+    AND (kind<>'payoutRenewal' OR (donor IS NULL AND EXISTS(
+     SELECT 1 FROM requests r WHERE r.id=match_events.ref AND r.student=match_events.student
+       AND r.state='ready' AND r.payout IS NULL AND r.heldAccount IS NULL AND r.payoutUntil IS NULL
+       AND NOT ${pausedSql('r.id')}
+       AND r.amount>COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0))))
     AND (kind<>'reminder'
      OR EXISTS(SELECT 1 FROM parts p WHERE p.id=ref AND p.state='offered')
      OR EXISTS(SELECT 1 FROM requests r WHERE r.id=ref AND r.state='offered'))
-   ORDER BY at DESC,rowid DESC LIMIT 40`,user,user,user,user).all<Omit<RideNotice,'read'>&{seen:number}>()
- return results.map(({seen,...item})=>({...item,read:!!seen}))
+   ORDER BY at DESC,rowid DESC LIMIT 40`,user,user,user,user).all<Omit<RideNotice,'read'|'kind'>&{kind:RideNotice['kind']|'payoutRenewal';seen:number}>()
+ // Reuse the existing registration link on tabs opened before this release.
+ return results.map(({kind,seen,...item})=>kind==='payoutRenewal'
+  ?{...item,kind:'payoutInvite' as const,renewal:true,read:!!seen}
+  :{...item,kind,read:!!seen})
 }
 export async function markRead(user:string,ids:string[]){
  const list=ids.map(()=>'?').join(',')
