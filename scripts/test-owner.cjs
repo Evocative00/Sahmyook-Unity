@@ -393,7 +393,14 @@ async function checkProofs(db, request, api, owner, session, rev) {
   await db.prepare('INSERT INTO tickets(code,issued) VALUES(?,?)').bind(code, Date.now()).run()
   await api({ 'x-ride-receipt': hex(20) }, { ...bill, code }, 403)
   assert.equal(await chunks(), count)
-  await api(owner, { action: 'approve', id, rev: row.rev, riskConfirmed: true })
+  // Legacy two-photo requests don't specify how the direction totals split.
+  const approval = { action: 'approve', id, rev: row.rev, riskConfirmed: true }
+  assert(row.safetyHold && row.reviewToken && row.receiptAmounts.every(item => item.unverified))
+  await api(owner, approval, 409)
+  assert.equal(await chunks(), count)
+  await api(owner, { ...approval, fraudReview: {
+    token: row.reviewToken, independent: true, reason: '두 영수증과 방향별 실결제액 대조 완료',
+  } })
   assert.equal(await chunks(), 0)
   await (await request('/api?proof=' + id, session, null, 404)).json()
   console.log('D1 전용 · 수윙스 검토 이미지와 영수증 일치, 권한, 저장 한도 초과 롤백, 미인증 신청 차단과 심사 후 삭제 통과')
