@@ -1,8 +1,9 @@
 'use client'
 
-import {useState} from 'react'
-import {ChevronDown, LockKeyhole, Search} from 'lucide-react'
-import {showCode, validDisputeText, won, type Dashboard, type Dispute} from './data'
+import {useMemo,useState} from 'react'
+import {ChevronDown, GraduationCap, Heart, LockKeyhole, Search} from 'lucide-react'
+import {showCode, validDisputeText, won, type Dashboard, type Dispute, type DisputeParty} from './data'
+import {historyIndex,previousCases,type HistoryIndex} from './dispute-history'
 import {disputePause,disputeTitle} from './Dispute'
 import {koreaStamp} from './ledger'
 import {canCloseUnconfirmed,unansweredDelay} from './unresponsive'
@@ -113,7 +114,60 @@ function Decision({item:c,run,data}:CaseProps){
   </div>
 }
 
-function CaseRow({item:c,run,review,data}:CaseProps&Pick<Props,'review'>){
+type HistoryProps={item:Dispute;history:HistoryIndex}
+
+function PartyCard({item,history,role}:HistoryProps&{role:DisputeParty}){
+  const [expanded,setExpanded]=useState(false)
+  const rows=previousCases(history,item,role)
+  const Icon=role==='student'?GraduationCap:Heart
+  const title=roles[role]
+  const target='dd-'+role+'-'+item.id
+  return <div className="dd-party" data-role={role}>
+    <div className="row dd-party-title">
+      <b><Icon size={19} aria-hidden="true"/>{title}</b>
+      {!!rows?.length&&<button type="button" className="dd-show-history" aria-expanded={expanded}
+        aria-label={title+' 이전 신고 이력 '+(expanded?'접기':'보기')} aria-controls={target} onClick={()=>setExpanded(!expanded)}>
+        {expanded?'접기':'이력 보기'}<ChevronDown aria-hidden="true" size={16}/>
+      </button>}
+    </div>
+    {rows?<div className="dd-counts">
+      <span>이전 신고 <strong>{rows.length}건</strong></span>
+      <span>재연결 <strong>{rows.filter(r=>r.rematch).length}회</strong></span>
+    </div>:<small>이력을 확인할 수 없습니다.</small>}
+    {!!rows?.length&&<ol id={target} className="dd-party-details" hidden={!expanded}>
+      {expanded&&rows.map(({first,last,rematch})=><li key={last.id}>
+        <div className="row"><b>{disputeTitle(first)} · {won(first.amount)}</b><span>{stateNames[last.state]}</span></div>
+        <small>{koreaStamp(first.opened).slice(0,16)} · {first.role==='legacy'||!first.role?'신고자 미확인':roles[first.role]+' 신고'}</small>
+        <small>신고 {showCode(first.id)}{first!==last&&' · 재검토 '+showCode(last.id)}</small>
+        {rematch&&<div className="dd-rematch">재연결 · {koreaStamp(rematch.at).slice(0,16)}
+          {rematch.ref===item.ref?' (이번 연결)':' · '+showCode(rematch.ref)}</div>}
+      </li>)}
+    </ol>}
+  </div>
+}
+
+function PartyHistories({item,history}:HistoryProps){
+  const [explain,setExplain]=useState(false)
+  return <section className="dd-parties" aria-label="학생과 후원자의 이전 이력">
+    <div className="row dd-parties-head">
+      <h3>양측 이력</h3>
+      <button type="button" className="dd-show-rules" aria-expanded={explain} onClick={()=>setExplain(!explain)}>
+        집계 기준<ChevronDown aria-hidden="true" size={16}/>
+      </button>
+    </div>
+    {explain&&<div className="dd-rules">
+      <p>같은 역할로 참여한 연결에서 본인이나 상대방 등이 접수한 신고를 셉니다. 같은 연결의 재검토는 한 건으로 묶고, 자동 마감과 계좌 미열람에 따른 운영자 해제는 제외합니다.</p>
+      <p>신고로 연결이 해제된 뒤 학생은 같은 신청에 새 후원이 연결된 경우, 후원자는 다시 후원한 경우를 해제 한 건당 한 번 셉니다. 비회원은 같은 조회 키로 확인되는 기록만 포함합니다.</p>
+    </div>}
+    <div className="dd-party-grid">
+      <PartyCard item={item} history={history} role="student"/>
+      <PartyCard item={item} history={history} role="donor"/>
+    </div>
+    <small>이번 신고 접수 전까지 보관된 기록입니다. 신고 건수만으로 책임을 판단할 수 없습니다.</small>
+  </section>
+}
+
+function CaseRow({item:c,run,review,data,history}:CaseProps&Pick<Props,'review'>&HistoryProps){
   const badge=!active(c)?'closed':canCloseUnconfirmed(c,data.serverNow)?'unanswered':issue(c)?'issue':ready(c)?'ready':'waiting'
   const labels=badge==='closed'?closedLabel(c):badge==='unanswered'?'24시간 무응답':badge==='issue'?'추가 확인':badge==='ready'?'양측 일치':'답변 대기'
   return <details className="dd-case">
@@ -145,6 +199,7 @@ function CaseRow({item:c,run,review,data}:CaseProps&Pick<Props,'review'>){
           </div>
         })}
       </div>
+      <PartyHistories item={c} history={history}/>
       <div>
         <h3>처리 이력</h3>
         <ol className="dd-history">
@@ -162,6 +217,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
   const [filter,setFilter]=useState(initial==='open'?'active':['ready','unanswered','unconfirmed'].includes(initial)?initial:'all')
   const [query,setQuery]=useState(initial.startsWith('ref:')?initial.slice(4):'')
   const [limit,setLimit]=useState(20)
+  const history=useMemo(()=>historyIndex(data.disputes||[],data.disputeHistory),[data.disputes,data.disputeHistory])
   if(!data.admin)return null
   const cases=data.disputes||[]
   const term=query.replace(/[\s-]/g,'').toUpperCase()
@@ -204,7 +260,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
     <h3 aria-live="polite">신고 {rows.length}건</h3>
     {!rows.length?<div className="box dd-empty">{cases.length?'조건에 맞는 신고가 없습니다.':'접수된 신고가 없습니다.'}</div>
       :<div className="dd-list">{rows.slice(0,limit).map(item=>
-        <CaseRow key={item.id} item={item} run={run} review={review} data={data}/>
+        <CaseRow key={item.id} item={item} run={run} review={review} data={data} history={history}/>
       )}</div>}
     {limit<rows.length&&<button type="button" className="btn soft" onClick={()=>setLimit(v=>v+20)}>신고 더 보기</button>}
   </section>
