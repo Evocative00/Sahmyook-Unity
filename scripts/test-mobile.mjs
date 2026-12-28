@@ -4,6 +4,7 @@ import {availableFares, eligibility, fareBasis, parseFare, suggestedFare} from '
 import {interpretReceipt} from '../app/receipt-reader.ts'
 import {changeDirection, draftAmounts, guidedTotals} from '../app/guided-flow.ts'
 import {ktxFare} from '../app/receipt-files.ts'
+import {parkingAmountNotice} from '../app/parking.ts'
 import {areasIn, directionOf, directions, otherDirection} from '../app/taxi-areas.ts'
 
 const dashboard = (changes = {}) => ({
@@ -15,6 +16,15 @@ const dashboard = (changes = {}) => ({
   ...changes,
 })
 const leader = {verified: true, settlement: {id: 'group', leader: true}}
+test('주차비 학생·일반 요금 초과는 실결제 확인을 안내하되 금액만으로 신청을 차단하지 않는다',()=>{
+ assert.equal(parkingAmountNotice(10000),'')
+ assert.match(parkingAmountNotice(10001),/학생증/)
+ assert.match(parkingAmountNotice(20000),/학생증/)
+ assert.match(parkingAmountNotice(20001),/정기권/)
+ const totals=guidedTotals([{mode:'parking',direction:'outbound',fare:'21,000',photo:{src:'p'}}],30000)
+ assert.equal(totals.problem,'')
+ assert.equal(totals.amount,21000)
+})
 
 const train = {mode:'ktx',direction:'inbound',fare:'21,400',photo:{src:'a',ktx:{station:'서울',date:'2026-12-28',time:'13:35'}}}
 const cab = {mode:'kakao',direction:'inbound',fare:'12,300',photo:{src:'b',taxi:{file:{},direction:'inbound'}}}

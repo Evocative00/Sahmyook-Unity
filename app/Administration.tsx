@@ -22,6 +22,7 @@ import {ledger,totals,matchesId} from './ledger'
 import {EnrollmentReview} from './Enrollment'
 import {KtxMissionReview} from './KtxMissionReview'
 import {ktxEvent} from './ktx'
+import {parkingAmountNotice} from './parking'
 import {showCode,states,won,type Dashboard,type RecordView} from './data';
 import {type Run,Field,Note,RecordHead} from './Ride';
 
@@ -72,6 +73,7 @@ function MatchTime({r,now,practice}:{r:RecordView;now:number;practice:boolean}){
 }
 function ParkingReview({src,amount,onReady}:{src:string;amount:number;onReady:()=>void}){
  const [failed,setFailed]=useState(false)
+ const notice=parkingAmountNotice(amount)
  return <section className="bus-review" data-level="manual">
   <div className="br-heading"><h3>교내 주차비 · 학생 입력 {won(amount)}</h3><strong>직접 확인</strong></div>
   <div className="br-content">
@@ -84,6 +86,7 @@ function ParkingReview({src,amount,onReady}:{src:string;amount:number;onReady:()
    </a>}
    <div className="br-data">
     <p>주차 영수증이나 카드 결제 상세에서 삼육대학교 교내 주차 여부, 12월 28일 결제 시각과 할인 후 실결제액을 확인하세요.</p>
+    {notice&&<p className="br-advice"><strong>금액 재확인</strong> {notice}</p>}
     <div className="br-advice">결제자 한 명만 1건 신청할 수 있어요. 양방향 개인 교통비 및 조별 택시비 대표 정산과 중복할 수 없어요. 주차 장소가 불분명하거나 취소·환불, 동승자 중복 신청이 확인되면 반려해 주세요.</div>
    </div>
   </div>

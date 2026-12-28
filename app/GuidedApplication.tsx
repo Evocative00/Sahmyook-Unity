@@ -13,6 +13,7 @@ import {fareBasis,fareHistory,formatFare,parseFare} from './application-flow'
 import {changeDirection,directionNames,draftAmounts,guidedTotals,legNames,type Leg} from './guided-flow'
 import {won} from './data'
 import {ktxEvent} from './ktx'
+import {parkingAmountNotice} from './parking'
 import {ktxPhotoMode} from './ktx-checkin'
 import type {Direction} from './kakao-rules'
 import {receiptLimit,type ReceiptPic} from './receipt-files'
@@ -115,6 +116,7 @@ export function GuidedApplication(p:Props){
  const editor=useRef<HTMLDivElement>(null)
  const item=legs[index]
  const parking=item?.mode==='parking'
+ const parkingNotice=parking?parkingAmountNotice(parseFare(item.fare)||0):''
  const parkingBlocked=parking&&(!canParking||!ktxEnabled||(!d.ktxCheckinAt&&d.ktxMission?.state!=='pending'))
  const both=item?.mode==='transit'&&item.returnFare!==undefined
  const roundTrip=item?.mode==='transit'&&canInbound&&canOutbound
@@ -289,6 +291,7 @@ export function GuidedApplication(p:Props){
        <span className="ga-amount"><FareInput key={index} name={item.direction} label="내가 낸 금액" changes={history[index]}
         before={item.fare} update={changeFare}/>원</span>
       </label>}
+      {parkingNotice&&<p className="ga-warn" role="status">{parkingNotice}</p>}
       {restored&&<p className="ga-hint">이 탭에서 작성하던 금액이에요. 영수증과 맞는지 확인해 주세요.</p>}
      </>}
      {notice}
