@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto'
+import type {RestrictionRecord} from './claim-restrictions'
+import type {ReceiptAmount} from './receipt-amounts'
 import {env} from 'cloudflare:workers'
 import {noteSuccess} from './health-server'
 import {enrollmentFormat,selectedFormat,type Evidence,type EnrollmentState,type MemberKind} from './data'
@@ -22,6 +25,21 @@ async function fingerprint(input:Uint8Array<ArrayBuffer>){
  if(!secret)return ''
  const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
  return hex(await crypto.subtle.sign('HMAC',key,input))
+}
+export async function approvalKeys(raw:unknown,count:number){
+ if(raw===undefined)return []
+ if(!Array.isArray(raw)||raw.length!==count)return null
+ const keys:(string|undefined)[]=[]
+ for(const ref of raw){
+  if(typeof ref!=='string'||ref.length>20)return null
+  const code=ref.trim().toUpperCase()
+  if(!code){keys.push(undefined);continue}
+  if(!/^[A-Z0-9]{6,12}$/.test(code))return null
+  const key=await fingerprint(enc.encode('receipt-approval:v1:'+code))
+  if(!key||keys.includes(key))return null
+  keys.push(key)
+ }
+ return keys
 }
 function studentFingerprint(no:string){
  return /^\d{10}$/.test(no)?fingerprint(enc.encode('enrollment:'+no)):''
@@ -190,7 +208,10 @@ export async function enrollAction(b:Record<string,unknown>,user:string|null,adm
 const flags={unpaid:'미결제·취소 문구',estimate:'예상 요금 가능성',amount:'신청액과 영수증 금액 대조 필요',unclear:'결제 내역 확인 필요',unreadable:'직접 판독 필요',duplicate:'같은 사진 반복'}
 // checkinEvent is assigned by the apply handler after validating the whole claim.
 // Client-supplied scan metadata may contribute only a hash and known warning flags.
-type ImageMark={digest:string;hash:string;checks:string[];practiceTrip?:string;receipt?:ReceiptReview;kakaoRide?:string;kakaoWindow?:string;checkinEvent?:string}
+type ImageMark={
+ approvalKey?:string;allocation?:ReceiptAmount;restriction?:RestrictionRecord
+ decision?:{at:number;note:string;duplicate:boolean}
+ digest:string;hash:string;checks:string[];practiceTrip?:string;receipt?:ReceiptReview;kakaoRide?:string;kakaoWindow?:string;checkinEvent?:string}
 export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flags?:string[]},claim?:CheckedReceipt):Promise<ImageMark>{
  const digest=hex(await crypto.subtle.digest('SHA-256',buf))
  const hash=/^[a-f0-9]{16}$/.test(str(entry?.hash))?str(entry?.hash):''
@@ -203,7 +224,7 @@ export async function mark(buf:Uint8Array<ArrayBuffer>,entry?:{hash?:string;flag
    // Compare a ride with a revised fare without keeping the actual timestamps.
    const window=claim.comparison.slice(0,claim.comparison.lastIndexOf('/'))
    mark.kakaoRide=await fingerprint(enc.encode('kakao-ride:'+claim.comparison))||undefined
-   if(hash)mark.kakaoWindow=await fingerprint(enc.encode('kakao-window:'+window))||undefined
+   mark.kakaoWindow=await fingerprint(enc.encode('kakao-window:'+window))||undefined
   }
  }
  return mark
@@ -221,50 +242,93 @@ function similar(a:string,b:string,maxDifferences=3){
 function revisedFare(a:ImageMark,b:ImageMark){
  return !!a.kakaoWindow&&a.kakaoWindow===b.kakaoWindow&&a.kakaoRide!==b.kakaoRide&&similar(a.hash,b.hash,8)
 }
+// Timetables and image similarity are hints. Several riders may buy separate
+// tickets for the same departure. Do not store stop addresses or raw OCR.
+function journeys(m:ImageMark){
+ const r=m.receipt
+ if(r?.kind==='ktx')return [['ktx',r.station,r.direction,r.date,r.time,r.amount].join('/')]
+ if(r?.kind!=='coach'&&r?.kind!=='transit')return []
+ const seen=new Set<string>()
+ const add=(date:string,time:string,fare:number)=>{
+  if(date&&time&&fare>0)seen.add([r.kind,date,time,fare].join('/'))
+ }
+ add(r.date,r.time,r.inbound+r.outbound)
+ add(r.reading.date,r.reading.time,r.reading.amount||r.inbound+r.outbound)
+ return [...seen]
+}
+function compare(a:ImageMark,b:ImageMark,self:boolean,committed:boolean){
+ if(a.digest===b.digest)return {reason:self?'동일한 사진 반복':'동일한 사진',block:true}
+ if(a.approvalKey&&a.approvalKey===b.approvalKey)return {reason:'같은 결제 승인번호',block:true}
+ if(a.kakaoRide&&a.kakaoRide===b.kakaoRide){
+  const distinct=a.approvalKey&&b.approvalKey&&a.approvalKey!==b.approvalKey
+  return {reason:self?'카카오 T 이용 시각과 금액이 같은 사진 두 장':'카카오 T 이용 시각·금액 일치',
+   block:(self||committed)&&!distinct}
+ }
+ if(revisedFare(a,b))return {reason:'카카오 T 운행 시각 일치 · 사진 유사 · 결제 금액 차이 확인'}
+ if(a.kakaoWindow&&a.kakaoWindow===b.kakaoWindow)return {reason:'카카오 T 운행 시각 일치 · 결제 금액 차이 확인'}
+ if(journeys(a).some(key=>journeys(b).includes(key)))return {reason:a.receipt?.kind==='ktx'?'KTX 역·방향·일시·금액 일치':'대중교통 이용 일시·금액 일치'}
+ if(similar(b.hash,a.hash))return {reason:self?'비슷한 사진 두 장':'비슷한 사진'}
+}
+
 // Four 16-bit bands provide candidates for distance <= 3: at least one band must agree.
-// Only the server digest is authoritative. Browser OCR and perceptual hashes are hints.
-type Candidate={id:string;mark:ImageMark}
+type Candidate={id:string;mark:ImageMark;committed:boolean}
 export function receiptIndex(rows:{id:string;scan?:string|null;state:string}[]){
  const byKey=new Map<string,Candidate[]>()
- const keys=(m:ImageMark)=>['file:'+m.digest,...(m.kakaoRide?['ride:'+m.kakaoRide]:[]),
-  ...(m.kakaoWindow?['window:'+m.kakaoWindow]:[]),...(m.hash?[0,4,8,12].map(i=>i+':'+m.hash.slice(i,i+4)):[])]
+ const keys=(m:ImageMark)=>['file:'+m.digest,...journeys(m),...(m.approvalKey?['ref:'+m.approvalKey]:[]),
+  ...(m.kakaoRide?['ride:'+m.kakaoRide]:[]),...(m.kakaoWindow?['window:'+m.kakaoWindow]:[]),
+  ...(m.hash?[0,4,8,12].map(i=>i+':'+m.hash.slice(i,i+4)):[])]
  for(const row of rows){
   if(!row.scan||row.state==='cancelled'||row.state==='rejected')continue
   for(const mark of parseScan(row.scan)){
+   const entry={id:row.id,mark,committed:row.state!=='pending'}
    for(const key of keys(mark)){
     const list=byKey.get(key)||[]
-    list.push({id:row.id,mark});byKey.set(key,list)
+    list.push(entry);byKey.set(key,list)
    }
   }
  }
  return (id:string,scan?:string|null,overlap?:number)=>{
   const marks=parseScan(scan)
-  const out=new Set<string>()
+  const out=new Set<string>(),reasons=new Set<string>()
+  const related=new Map<string,{id:string;reason:string;committed:boolean}>()
+  let blocked=false
   if(!marks.length)out.add('기존 신청 · 직접 검토')
-  if(overlap)out.add('합승 참여자의 같은 방향 개인 교통비와 조별 택시비 중복 여부 확인')
+  if(overlap)reasons.add('합승 참여자의 같은 방향 개인 교통비와 조별 택시비 중복 여부 확인')
   for(const [i,m] of marks.entries()){
-   // A successful reading still requires explicit attestation against the original image.
    if(m.receipt?.kind==='kakao')out.add(kakaoCheck)
-   if(m.receipt?.kind==='transit'||m.receipt?.kind==='coach')out.add(busCheck)
-   for(const c of m.checks)out.add(c)
-   for(const other of marks.slice(0,i)){
-    if(other.digest===m.digest)out.add('동일한 사진 반복')
-    else if(m.kakaoRide&&other.kakaoRide===m.kakaoRide)out.add('카카오 T 이용 시각과 금액이 같은 사진 두 장')
-    else if(revisedFare(m,other))out.add('카카오 T 운행 시각과 사진이 유사하지만 결제 금액이 달라요. 두 원본을 비교하세요.')
-    else if(similar(other.hash,m.hash))out.add('비슷한 사진 두 장')
+   if(m.receipt?.kind==='transit'||m.receipt?.kind==='coach'){
+    out.add(busCheck)
+    if(m.receipt.level==='alert')reasons.add('대중교통 판독 경고 · 결제 내역과 실제 부담액 확인')
    }
-   for(const key of keys(m)){
-    for(const row of byKey.get(key)||[]){
-     if(out.size>=9)break
-     if(row.id===id)continue
-     if(row.mark.digest===m.digest)out.add('동일한 사진 · '+row.id)
-     else if(m.kakaoRide&&row.mark.kakaoRide===m.kakaoRide)out.add('카카오 T 이용 시각·금액 일치 · '+row.id)
-     else if(revisedFare(m,row.mark))out.add('카카오 T 운행 시각 일치 · 사진 유사 · 결제 금액 차이 확인 · '+row.id)
-     else if(similar(row.mark.hash,m.hash))out.add('비슷한 사진 · '+row.id)
-    }
+   for(const c of m.checks){
+    out.add(c)
+    if([flags.unpaid,flags.estimate,flags.amount,flags.duplicate].includes(c))reasons.add(c)
    }
+   if(m.allocation?.unverified)reasons.add('영수증별 금액을 구분할 수 없어 수동 합산 필요')
+   if(m.allocation?.mismatch)reasons.add('영수증 '+(i+1)+'의 판독 금액과 신청액 불일치')
+   const record=(other:string,mark:ImageMark,committed:boolean)=>{
+    const match=compare(m,mark,id===other,committed)
+    if(!match)return
+    if(match.block)blocked=true
+    related.set(other+'/'+match.reason,{id:other,reason:match.reason,committed})
+   }
+   for(const other of marks.slice(0,i))record(id,other,false)
+   const candidates=new Set<Candidate>()
+   for(const key of keys(m))for(const row of byKey.get(key)||[])if(row.id!==id)candidates.add(row)
+   for(const row of candidates)record(row.id,row.mark,row.committed)
   }
-  return [...out]
+  const all=[...related.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,entry])=>entry)
+  const duplicates=all.slice(0,25).map(({id,reason})=>({id,reason}))
+  for(const item of duplicates)if(out.size<10)out.add(item.reason+(item.id===id?'':' · '+item.id))
+  if(all.length)reasons.add('중복 의심 증빙 '+all.length+'건 · 결제 건별 대조 필요'+(all.length>25?' (25건 표시)':''))
+  if(all.some(x=>x.reason.startsWith('카카오 T 이용 시각')))reasons.add('같은 시각·금액의 별도 택시는 양쪽 승인번호가 모두 필요합니다. 첫 승인 전 원본 번호를 확인하세요.')
+  if(blocked)reasons.add('이미 승인된 건과 구분되지 않거나 한 신청 안에서 반복된 결제입니다. 중복이면 반려하고 오탐은 운영 문의로 확인하세요.')
+  for(const reason of reasons)out.add(reason)
+  const safetyReasons=[...reasons],safetyHold=!!reasons.size
+  // This is a stale-view check, not an authorisation credential. Recomputed at approval.
+  const reviewToken=safetyHold&&!blocked?createHash('sha256').update(JSON.stringify([id,safetyReasons,all])).digest('hex'):undefined
+  return {warnings:[...out],duplicates,safetyHold,safetyReasons,reviewToken,
+   peers:all.filter(x=>x.id!==id).map(x=>[x.id,+x.committed])}
  }
 }
 
@@ -280,7 +344,18 @@ export const taxiOverlap=`EXISTS(
  )`
 
 export async function approvalRisk(id:string){
- const rows=(await q("SELECT id,scan,state,CASE WHEN id=? THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE state NOT IN ('rejected','cancelled') AND student NOT LIKE 'archived:%'",id).all<{id:string;scan:string|null;state:string;overlap:number}>()).results
+ const rows=(await q("SELECT rowid AS serial,id,scan,state,CASE WHEN id=? THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE state NOT IN ('rejected','cancelled') AND student NOT LIKE 'archived:%'",id).all<{serial:number;id:string;scan:string|null;state:string;overlap:number}>()).results
  const item=rows.find(r=>r.id===id)
- return {warnings:receiptIndex(rows)(id,item?.scan,item?.overlap),overlapsTaxi:!!item?.overlap}
+ return {...receiptIndex(rows)(id,item?.scan,item?.overlap),overlapsTaxi:!!item?.overlap,
+  serial:rows.reduce((n,r)=>Math.max(n,r.serial),0)}
+}
+
+// Don't return other applicants' IDs or read the entire evidence table on
+// every student refresh. Check a pending applicant's strong taxi key only.
+export async function matchingTaxi(id:string,marks:ImageMark[]){
+ const keys=marks.map(m=>m.kakaoRide).filter(Boolean)
+ if(!keys.length)return false
+ return !!await q(`SELECT 1 FROM requests r JOIN json_each(r.scan) f
+  WHERE r.id<>? AND r.state NOT IN ('cancelled','rejected')
+   AND json_extract(f.value,'$.kakaoRide') IN (?,?) LIMIT 1`,id,keys[0],keys[1]??null).first()
 }

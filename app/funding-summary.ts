@@ -1,4 +1,4 @@
-import {eligibleClaim} from './eligibility-server.ts'
+import {eligibleClaim,unrestricted} from './eligibility-server.ts'
 import {confirmationEligible} from './payout-policy.ts'
 import {openLateSql} from './transfer-sql.ts'
 import {normalSent} from './receipt-followup-sql.ts'
@@ -37,7 +37,7 @@ const query=`WITH automatic AS MATERIALIZED (
      r.payout IS NOT NULL AND r.heldAccount IS NULL AND
        r.payoutUntil>ROUND((julianday('now')-2440587.5)*86400000) AS instant,
      ${confirmationEligible} AS canConfirm,
-     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND NOT ${openLateSql('r.id')} AND ${eligibleClaim('r')}
+     CASE WHEN r.state='ready' AND COALESCE(s.blocked,0)=0 AND NOT ${openLateSql('r.id')} AND ${eligibleClaim('r')} AND ${unrestricted('r.student')}
        THEN r.amount-COALESCE(s.assigned,0) ELSE 0 END waiting,
      CASE WHEN r.state IN ('offered','authorized','sent','hold') THEN r.amount
           WHEN r.state IN ('ready','unconfirmed') THEN COALESCE(s.outstanding,0) ELSE 0 END progress,

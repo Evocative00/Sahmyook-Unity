@@ -6,6 +6,14 @@ export type Leg=GuidedFare&{photo?:ReceiptPic;departure?:{date:string;time:strin
 export const legNames={ktx:'KTX',kakao:'카카오 T 택시',other:'기타 철도 등',transit:'시내버스·지하철',coach:'시외·고속버스',parking:'교내 주차비'}
 export const directionNames={inbound:'오는 길',outbound:'귀갓길'}
 
+/** Keep each photo's uncapped expense, even when two transfers use the same direction. */
+export function guidedAmounts(legs:Leg[]){
+ return legs.filter(leg=>leg.photo&&leg.direction).map(leg=>{
+  const {inbound,outbound}=guidedTotals([leg],0)
+  return {inbound,outbound}
+ })
+}
+
 // Keep each photo next to its fare. Only derive the two API totals at the boundary.
 export function guidedTotals(legs:Leg[],limit:number){
  const paid={inbound:0,outbound:0}

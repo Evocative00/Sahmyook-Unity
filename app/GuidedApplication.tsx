@@ -4,13 +4,13 @@ import {useLayoutEffect,useRef,useState,type FormEvent} from 'react'
 import {ArrowLeft,ArrowRight,TrainFront,Check,ChevronRight,Info,Plus,ShieldCheck,X} from 'lucide-react'
 import type {OpenProps} from './Application'
 import {ApplicationLeave} from './ApplicationLeave'
-import {ClaimConsent,FareInput,railWarning,sendClaim} from './ClaimFields'
+import {ClaimConsent,FareInput,railWarning,ReceiptReferences,sendClaim} from './ClaimFields'
 import {BusScan} from './BusScan'
 import {GuidedReceipt} from './GuidedReceipt'
 import {KtxCheckin,KtxEntry} from './KtxCheckin'
 import {Scan,useReceiptScan} from './Scan'
 import {fareBasis,fareHistory,formatFare,parseFare} from './application-flow'
-import {changeDirection,directionNames,draftAmounts,guidedTotals,legNames,type Leg} from './guided-flow'
+import {changeDirection,directionNames,draftAmounts,guidedAmounts,guidedTotals,legNames,type Leg} from './guided-flow'
 import {won} from './data'
 import {ktxEvent} from './ktx'
 import {parkingAmountNotice} from './parking'
@@ -124,7 +124,7 @@ export function GuidedApplication(p:Props){
  const nonTaxi=item&&item.mode!=='kakao'
  const current=guidedTotals(legs,left)
  const {photos,inbound,outbound,amount,total}=current
- const report=useReceiptScan(photos,inbound,outbound,c.date,ktxEnabled)
+ const report=useReceiptScan(photos,inbound,outbound,c.date,ktxEnabled,false,guidedAmounts(legs))
  const railNotice=railWarning(d,ktxEnabled,report)
  const problem=current.problem||report.problem
  const hasReceipt=!!photos.length||processing
@@ -230,6 +230,7 @@ export function GuidedApplication(p:Props){
       </div>
      </div>)}
      {addButton}
+     <ReceiptReferences report={report}/>
      <div className="ga-cap"><span>신청 금액{total>left&&<small>합계 {won(total)} 중 한도 적용</small>}</span><strong>{won(amount)}</strong></div>
      {!parking&&<p className="ga-hint">{amount===left?'한도를 모두 사용해 다른 방향은 추가로 신청할 수 없어요.':'신청 후 남는 한도는 '+won(left-amount)+'이에요.'}</p>}
      {parking?<><p className="ga-warn">교내 주차비를 신청하면 다른 개인 교통비와 조별 택시비 대표 정산은 신청할 수 없어요.</p>
@@ -244,7 +245,7 @@ export function GuidedApplication(p:Props){
        '먼저 신청해도 돼요. 후원 연결을 받으려면 총회 현장에서 사진 인증을 마쳐 주세요.'}</p>}
      </>}
      {railNotice&&<p role="alert" className="error">{railNotice} 이 상태로 신청하면 후원 연결이 보류돼요.</p>}
-     {report.manual&&!parking&&<p className="ga-warn">제출 후 운영진이 이용 내역을 직접 확인해요.</p>}
+     {report.manual&&!parking&&<p className="ga-warn">{report.amountMismatch&&'사진에서 읽은 금액과 다른 영수증이 있어요. 입력한 금액을 다시 확인해 주세요. '}제출 후 운영진이 이용 내역을 직접 확인해요.</p>}
      {(report.busy||report.wrongMode)&&<Scan report={report}/>}
      {notice}
      <div key={c.rev+'-'+used} onChange={e=>{if(e.target instanceof HTMLInputElement&&e.target.name==='consent')setAgreed(e.target.checked)}}>

@@ -11,6 +11,11 @@ export const eligibleAccounts=`SELECT sm.student,sm.code FROM student_mail sm
 export const eligibleStudent=(field:'?'|'r.student'|'requests.student'|'m.student'|'tp.student')=>
  `EXISTS(SELECT 1 FROM (${eligibleAccounts}) eligible WHERE eligible.student=${field})`
 
+// Scoped to new funding. Never stop existing transfer reports or login.
+export const unrestricted=(student:'?'|'r.student'|'requests.student')=>
+ `NOT EXISTS(SELECT 1 FROM requests blocked WHERE blocked.student=${student}
+   AND json_extract(blocked.scan,'$[0].restriction.active')=1)`
+
 // A legacy departure may still include students who have yet to reverify.
 export const eligibleSettlement=(settlement:'?'|'r.settlement'|'requests.settlement',leader:'?'|'r.student'|'requests.student',direction?:'?')=>
  `EXISTS(SELECT 1 FROM taxi_settlements s JOIN taxi_passengers leader

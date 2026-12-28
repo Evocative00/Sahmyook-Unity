@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {CheckCircle2,ClipboardCheck,ScanLine} from 'lucide-react'
 import {suggestedFare} from './application-flow'
+import {checkReceiptAmounts,ordinaryAmounts,sharedDirections,type ReceiptAllocation} from './receipt-amounts'
 import {interpretReceipt,readText,transportLabels,receiptHash,reportsFor,type Reading} from './receipt-reader'
 
 import {ktxFare,type ReceiptPic} from './receipt-files'
@@ -50,7 +51,8 @@ async function scanPhoto({src,file,busKind,busFile,parking}:Source,signal:AbortS
  return {...interpretReceipt(text,hash),...transportLabels(text)}
 }
 
-export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string,ktxEnabled:boolean,practice=false){
+export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string,ktxEnabled:boolean,practice=false,
+ allocation?:ReceiptAllocation[]|Partial<ReceiptAllocation>){
  const first=pics[0]?.src,second=pics[1]?.src,a=pics[0]?.taxi?.file,b=pics[1]?.taxi?.file
  const firstKind=pics[0]?.bus?.kind,secondKind=pics[1]?.bus?.kind
  const firstBus=pics[0]?.busFile,secondBus=pics[1]?.busFile
@@ -111,17 +113,29 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   return {kind:'kakao' as const,direction:p.taxi.direction,...(trip?{trip}:{manual:true as const})}
  })
  const buses=receipts.map(r=>r.kind==='coach'||r.kind==='transit'?assessBus(r,date):null)
+ const totals={inbound,outbound}
+ const guided=Array.isArray(allocation)
+ const shared=practice||guided?[]:sharedDirections(receipts,totals)
+ const checkedAmounts=practice||!pics.length||!inbound&&!outbound?null:
+  guided?checkReceiptAmounts(allocation,receipts,totals):ordinaryAmounts(receipts,totals,allocation||{})
+ const receiptAmounts=checkedAmounts&&'items' in checkedAmounts?checkedAmounts.items.map(({inbound,outbound},i)=>{
+  // Only send one unambiguous price, never a list of guesses or the raw OCR text.
+  const prices=readings[i]?.amounts
+  const detected=prices?.length===1?prices[0]:0
+  return {inbound,outbound,...(Number.isSafeInteger(detected)&&detected>0&&detected<=2000000?{detected}:{})}
+ }):[]
+ const amountMismatch=receiptAmounts.some(r=>r.detected!==undefined&&r.detected!==r.inbound+r.outbound)
  const issues=pics.map((p,i)=>{
   if(buses[i]&&!busy)return buses[i].reasons
   if(!p.taxi||busy)return []
   const trip=readings[i]?.trip,direction=p.taxi.direction
   if(!trip)return ['카카오 T의 ‘택시 이용 상세’ 화면이라면 그대로 제출해 주세요. 운영진이 직접 확인해요.']
-  const amount=Math.max(0,(direction==='inbound'?inbound:outbound)-otherPaid[direction])||trip.amount
+  const amount=receiptAmounts[i]?.[direction]||Math.max(0,(direction==='inbound'?inbound:outbound)-otherPaid[direction])||trip.amount
   const reasons=assessKakaoTrip(trip,direction,date,amount).reasons
   if(pics.length===2&&pics.every(photo=>photo.taxi?.direction===direction))reasons.push('같은 방향의 택시 두 건을 운영진이 함께 확인해요.')
   return reasons
  })
- const manual=parking||issues.some(list=>list.length)||hasBus&&scan.some(s=>s.flags.includes('duplicate'))
+ const manual=parking||amountMismatch||issues.some(list=>list.length)||hasBus&&scan.some(s=>s.flags.includes('duplicate'))
  const missingDirection=taxi&&pics.every(p=>p.taxi)&&(
   inbound>0&&!pics.some(p=>p.taxi?.direction==='inbound')?'오는 길':
   outbound>0&&!pics.some(p=>p.taxi?.direction==='outbound')?'귀갓길':'')
@@ -137,8 +151,9 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   checked&&'error' in checked?checked.error:
   pics.some(p=>p.taxi?.direction==='inbound'&&!inbound)?'오는 길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
   pics.some(p=>p.taxi?.direction==='outbound'&&!outbound)?'귀갓길 택시비를 입력하거나 사진의 방향을 확인해 주세요.':
-  missingDirection?missingDirection+' 영수증을 추가하거나 신청 금액을 확인해 주세요.':''
- return {scan,receipts,readings,busy,taxi,ktx,coach,buses,hasBus,parking,needsCheckin,railPaid,manual,issues,problem,progress,wrongMode,
+  missingDirection?missingDirection+' 영수증을 추가하거나 신청 금액을 확인해 주세요.':
+  checkedAmounts&&'error' in checkedAmounts?checkedAmounts.error:''
+ return {scan,receipts,receiptAmounts,shared,amountMismatch,readings,busy,taxi,ktx,coach,buses,hasBus,parking,needsCheckin,railPaid,manual,issues,problem,progress,wrongMode,
   stop:()=>interrupt.current?.abort(),suggestion:taxi||ktx||hasBus||wrongMode?0:suggestedFare(readings)}
 }
 

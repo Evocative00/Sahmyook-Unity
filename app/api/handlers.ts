@@ -4,7 +4,9 @@ import {hasMatchMail,hasReceiptMail,matchMailReady,prepareMatchMail,notifyMatch}
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
-import {mark,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
+import {checkReceiptAmounts} from '../receipt-amounts'
+import {changeRestriction,reviewNote,visibleRestriction} from '../claim-restrictions'
+import {mark,approvalKeys,matchingTaxi,parseScan,receiptIndex,approvalRisk,taxiOverlap,enrollmentState,enrollAction} from '../review-server'
 import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
@@ -22,7 +24,7 @@ import {canReviewReceipt,reviewReceiptOnce} from '../receipt-review-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
-import {eligibleStudent,eligibleSettlement,eligibleClaim} from '../eligibility-server'
+import {eligibleStudent,eligibleSettlement,eligibleClaim,unrestricted} from '../eligibility-server'
 import {settleDeadlines,guardDeadline,changeNotices,inbox,markRead} from '../match-server'
 import {confirmationEligible,renewalRequired} from '../payout-policy'
 import {returnedOffer,withRematchNotices} from '../rematch-notice-server'
@@ -35,7 +37,7 @@ import {donorSummaryQuery,fundingSummary} from '../funding-summary'
 import {publicFunding} from '../public-funding'
 import {donationPolicy,pendingReceiptLimit} from '../donation-policy'
 import {supportContact} from '../support-contact'
-import {phases,defaults, type Config, type Dispute, type RecordView, type State, type Reconciliation, type ReconciliationEvent, type TransferTimeout} from '../data';
+import {phases,defaults,type Dashboard, type Config, type Dispute, type RecordView, type State, type Reconciliation, type ReconciliationEvent, type TransferTimeout} from '../data';
 
 import {practiceAction,practiceIdentity,type PracticeRole} from './practice-server'
 import {failureLabels} from '../enrollment-feedback'
@@ -49,7 +51,7 @@ const settleAll=async()=>(await Promise.all([settleDeadlines(),settleTransfers()
 class Alert extends Error {constructor(message:string,readonly status=400,readonly state?:string){super(message)}}
 function check(v:unknown, msg="입력값을 확인해 주세요.",code=400):asserts v {if(!v)throw new Alert(msg,code)}
 // The duplicate check belongs to the INSERT, not a prior read. Concurrent applications cannot both pass.
-const sameProof="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.scan IS NOT NULL AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.digest') IN (?,?)"
+const sameProof="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.scan IS NOT NULL AND old.state NOT IN ('cancelled','rejected') AND (json_extract(f.value,'$.digest') IN (?,?) OR json_extract(f.value,'$.approvalKey') IN (?,?))"
 // Keep this in sync with guard_claim_budget and eligibility(). A partial close is
 // final. Unconfirmed funds can still be corrected, so reserve the full amount.
 // Include group bills and even claims with zero received so a parking claim
@@ -124,7 +126,7 @@ function claimCheckin(items:ReturnType<typeof parseScan>){
  return {coach,valid}
 }
 const checkinChanged='현장 인증 대상과 행사 날짜를 다시 확인해 주세요.'
-const availability="SELECT r.id,r.created,r.student,r.payout,r.heldAccount,r.payoutUntil,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')
+const availability="SELECT r.id,r.created,r.student,r.payout,r.heldAccount,r.payoutUntil,r.amount-COALESCE((SELECT SUM(p.amount) FROM parts p WHERE p.parent=r.id),0) available FROM requests r WHERE r.state='ready' AND NOT "+pausedSql('r.id')+" AND "+eligibleClaim('r')+" AND "+unrestricted('r.student')
 const operatorView=(req:Request,admin:boolean)=>admin&&req.headers.get('x-ride-console')==='1'
 async function imageResponse(path:string){
  const img=await readProof(path);check(img,'이미 검토가 끝난 증빙입니다.',404)
@@ -187,6 +189,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const fundingTotals=!fundingImpact&&impact&&(impact.reported||impact.autoClosed)?
   {confirmed:impact.confirmed,reported:impact.reported||0,autoClosed:impact.autoClosed||0}:undefined
  const mine:RecordView[]=[],giving:RecordView[]=[],queue:RecordView[]=[]
+ let restrictions:Dashboard['restrictions'],restriction:Dashboard['restriction']
  let inquiryId:string|undefined
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
@@ -201,7 +204,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   // recipient from the transfer amount, the donor's history or a lookup key.
   const personal=!practice&&!admin&&!operator&&!!user&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-console')
   const queries=operator?[
-   sql("SELECT "+operatorTime+"id,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
+   sql("SELECT "+operatorTime+"id,student,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
    sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,p.transferExpiresAt,p.reportedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
    disputeQuery(true,user),
    sql("SELECT id,version,checked,amount,at FROM reconciliation_log ORDER BY at DESC,version DESC,id")
@@ -277,6 +280,17 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    if(!operator&&p.donor===user)giving.push({...v,legacyTransfer:p.state==='authorized'&&!p.transferExpiresAt&&p.accountOpenedAt!==0||undefined})
    const group=grouped.get(p.parent!)||[];group.push(!operator&&p.donor!==user&&p.state==='offered'&&p.heldAccount?{...v,confirmPayout:true}:v);grouped.set(p.parent!,group)
   }
+  const limited=new Set<string>()
+  if(!practice&&(operator||personal)){
+   for(const row of rows){
+    if(!operator&&row.student!==user)continue
+    const item=parseScan(row.scan)[0]?.restriction
+    if(!item?.active)continue
+    limited.add(row.student)
+    if(operator)(restrictions??=[]).push({id:row.id,...visibleRestriction(item)})
+    else restriction=visibleRestriction(item)
+   }
+  }
   const assess=receiptIndex(operator?rows:[])
   for(const r of rows){
    const children=grouped.get(r.id)||[]
@@ -287,12 +301,17 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const info:RecordView={...review(r),timeouts:history,frozen:history?.some(t=>t.lateAt&&!t.lateClosedAt)||undefined,state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    const marks=!practice&&(operator||r.student===user)?parseScan(r.scan):[]
    if(marks.some(m=>m.receipt?.kind==='parking'))info.parking=true
+   if(limited.has(r.student))info.restricted=true
+   if(operator&&marks.length){
+    const receipts=marks.map(m=>m.receipt),allocations=marks.map(m=>m.allocation)
+    if(receipts.every(item=>item!==undefined))info.receipts=receipts
+    if(allocations.every(item=>item!==undefined))info.receiptAmounts=allocations
+    info.hasReceiptRef=marks.map(m=>!!m.approvalKey)
+    info.safetyDecision=marks[0].decision
+   }
    if(!practice&&r.state==='pending'&&(operator||r.student===user)){
     const mission=claimCheckin(marks)
-    if(operator){
-     const receipts=marks.map(m=>m.receipt)
-     if(receipts.length&&receipts.every(item=>item!==undefined))info.receipts=receipts
-    }
+    if(!operator&&personal&&(assess(r.id,r.scan).safetyHold||await matchingTaxi(r.id,marks)))info.safetyHold=true
     if(mission){
      const at=(operator?r.ktxAt:ktxCheckinAt)??null
      const hold=!mission.valid||!checkins?checkinChanged:
@@ -303,7 +322,14 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
     }
    }
    if(operator){
-    const risk=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
+    const safety=r.state==='pending'?assess(r.id,r.scan,r.overlap):undefined
+    const risk=safety?.warnings
+    if(!practice&&safety?.safetyHold){
+     info.safetyHold=true
+     info.reviewToken=safety.reviewToken
+     info.safetyReasons=safety.safetyReasons
+     info.duplicates=safety.duplicates
+    }
     queue.push({...info,accountOpenedAt:r.accountOpenedAt,reconciliation:latest.get(r.id),warnings:risk,risk,taxiOverlap:!!r.overlap,riskCheckedAt:r.riskCheckedAt||undefined})
    }
    else if(r.student===user){
@@ -385,7 +411,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  }
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
+ return json({config:displayConfig,restrictions,restriction,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
  }catch(e){return error(e)}
 }
 
@@ -420,6 +446,14 @@ export async function performAction(req:Request,practice?:PracticeRole){
  if(a==='studentLogout')return endSession(req.headers.get('x-ride-session')||'')
  if(a==='mailConfirm')return await mailAction(b,false)
  const {user,admin}=practice?practiceIdentity(practice):await identity(req)
+ if(['restrictStudent','liftRestriction','appealRestriction'].includes(a)){
+  const appeal=a==='appealRestriction'
+  check(!practice&&(appeal?user&&req.headers.has('x-ride-session')&&!admin:operatorView(req,admin)),'권한이 없습니다.',403)
+  const note=reviewNote(b.note)
+  check(note&&Number.isSafeInteger(b.rev)&&b.rev>0,'개인정보 없이 사유를 5~150자로 입력하세요.')
+  check(await changeRestriction(a,appeal?'':str(b.id,12),b.rev,note,user,now),'처리 상태가 달라졌습니다. 최신 내역을 확인하세요.',409)
+  return json({ok:true})
+ }
  if(a==='reviewReceiptOnce'){
   check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
   const id=str(b.id,12)
@@ -588,6 +622,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   const sameRide="SELECT 1 FROM requests old JOIN json_each(old.scan) f WHERE old.student=? AND old.state NOT IN ('cancelled','rejected') AND json_extract(f.value,'$.practiceTrip')=?"
   if(ride)check(!await sql(sameRide,user,ride.practiceTrip).first(),duplicate,409)
   check((practice==='student'||req.headers.has('x-ride-session'))&&await sql("SELECT 1 WHERE "+eligibleStudent('?'),user).first(),'학교 이메일과 수윙스 재학 인증을 먼저 마쳐 주세요.',403)
+  if(!practice)check(await sql('SELECT 1 WHERE '+unrestricted('?'),user).first(),'신규 신청이 제한되어 있어요. 내역에서 사유 및 이의 신청을 확인하세요.',403)
   const code=settlement?'taxi:'+settlement+':'+rng():'mail:'+crypto.randomUUID()
   check(inbound+outbound>0&&b.consent===true,'실부담액과 동의 항목을 확인해 주세요.')
   if(settlement){
@@ -613,6 +648,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
   check(Array.isArray(b.photos)&&b.photos.length>=1&&b.photos.length<=2,'증빙 사진을 1~2장 선택하세요.')
   const claim=practice?{items:[]}:checkClaimReceipts(b.receipts,{photoCount:b.photos.length,group:!!settlement,eventDate:cfg.date,inbound,outbound})
   if('error' in claim)throw new Alert(claim.error)
+  const amounts=practice?{items:[]}:checkReceiptAmounts(b.receiptAmounts,claim.items.map(x=>x.receipt),{inbound,outbound})
+  if('error' in amounts)throw new Alert(amounts.error)
+  const keys=practice?[]:await approvalKeys(b.receiptRefs,b.photos.length)
+  check(keys,'결제 승인번호는 사진별로 영문·숫자 6~12자를 중복 없이 입력해 주세요. 번호가 없다면 비워 두세요.')
   const needsCheckin=!practice&&requiresCheckin(cfg.date,claim.items.map(item=>item.receipt))
   if(needsCheckin)check(cfg.ktxMode===ktxPhotoMode,'현장 인증이 닫혀 있어 카카오 T 택시비만 신청할 수 있어요.',409)
   const parking=claim.items[0]?.receipt.kind==='parking'
@@ -641,19 +680,28 @@ export async function performAction(req:Request,practice?:PracticeRole){
     check(buf!=='size','JPEG 증빙 크기를 확인하세요.')
     check(buf!=='format','사진을 다시 선택하세요.')
     const fingerprint=await mark(buf,b.scan?.[marks.length],claim.items[marks.length])
+    if(!practice){
+     const amount=amounts.items[marks.length],item=claim.items[marks.length]
+     // A structured reading is an additional check. A missing or edited
+     // generic amount must never suppress disagreement with the taxi fare.
+     const fare=item.comparison?Number(item.comparison.split('/').at(-1)):undefined
+     if(fare&&fare!==amount.inbound+amount.outbound){amount.detected=fare;amount.mismatch=true}
+     fingerprint.allocation=amount
+     if(keys[marks.length])fingerprint.approvalKey=keys[marks.length]
+    }
     if(needsCheckin&&fingerprint.receipt?.kind!=='kakao')fingerprint.checkinEvent=ktxEvent
     if(ride)Object.assign(fingerprint,ride,{hash:''})
     check(!marks.some(m=>m.digest===fingerprint.digest),'같은 영수증 사진은 한 번만 첨부해 주세요.',409)
     marks.push(fingerprint)
     await upload.add(buf)
    }
-   const gate=eligibleStudent('?')+(settlement?' AND '+billGate:'')+
+   const gate=eligibleStudent('?')+' AND '+unrestricted('?')+(settlement?' AND '+billGate:'')+
     (needsCheckin?' AND settings.date=? AND settings.ktxMode=?':'')+
     (parking?' AND '+photoSubmitted:'')
-   const args=[user,...billArgs]
+   const args=[user,user,...billArgs]
    if(needsCheckin)args.push(ktxEvent,ktxPhotoMode)
    if(parking)args.push(user,ktxEvent)
-   const digests=[marks[0].digest,marks[1]?.digest||marks[0].digest]
+   const digests=[marks[0].digest,marks[1]?.digest??null,keys[0]??null,keys[1]??null]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
    // spend the same budget. New clients must reconfirm an updated preview.
    const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan,email,payout,payoutUntil,heldAccount)
@@ -794,6 +842,9 @@ export async function performAction(req:Request,practice?:PracticeRole){
   }
   const at=(...allowed:State[])=>check(allowed.includes(r.state),stale,409)
   let riskAt:number|null=null,overlap=0,ktxAt:number|null=null
+  let decision:string|null=null,serial=0,peers='[]'
+  let checkedScan:string|undefined
+  let reviewedKeys:(string|undefined)[]=[]
   let next:State, note='',payment=r.payment,owner=r.donor,email=r.email
   switch(a){
    case 'closePartial':
@@ -804,8 +855,13 @@ export async function performAction(req:Request,practice?:PracticeRole){
     break
    case 'approve':case 'reject':
     requireAdmin();at('pending');next=a==='approve'?'ready':'rejected';
-    if(a==='reject')note=str(b.note,160)
-    else {
+    if(a==='reject'){
+     note=str(b.note,160)
+     if(b.duplicate===true){
+      check(!practice&&reviewNote(note),'중복 확인 사유를 개인정보 없이 5~150자로 남겨 주세요.')
+      decision=JSON.stringify({at:now,note,duplicate:true})
+     }
+    }else {
      const marks=parseScan(r.scan),mission=claimCheckin(marks)
      if(mission){
       check(!practice&&mission.valid&&cfg.date===ktxEvent,checkinChanged,409)
@@ -820,7 +876,29 @@ export async function performAction(req:Request,practice?:PracticeRole){
       check(b.parkingConfirmed===true,'교내 주차비 결제처, 행사일, 실결제액과 중복 여부를 확인해 주세요.',409)
      if(!practice&&cfg.date===ktxEvent&&marks.some(m=>m.receipt?.kind==='other'))
       check(b.generalConfirmed===true,'기타 증빙에 KTX·시외·고속버스·택시·주차비가 포함되지 않았는지 확인해 주세요.',409)
-     const {warnings,overlapsTaxi}=await approvalRisk(id)
+     check(await sql('SELECT 1 WHERE '+unrestricted('?'),r.student).first(),'신규 지원이 제한된 신청입니다.',409)
+     if(!practice&&b.reviewedRefs!==undefined){
+      const keys=await approvalKeys(b.reviewedRefs,marks.length)
+      check(keys&&keys.some(Boolean),'사진에 보이는 결제 승인번호를 중복 없이 입력해 주세요.')
+      for(const [i,m] of marks.entries()){
+       if(!keys[i])continue
+       check(!m.approvalKey||m.approvalKey===keys[i],'신청자가 입력한 승인번호와 일치하지 않습니다. 원본을 다시 대조하세요.',409)
+       m.approvalKey=keys[i]
+      }
+      reviewedKeys=marks.map(m=>m.approvalKey)
+      check(!reviewedKeys[0]||reviewedKeys[0]!==reviewedKeys[1],'같은 결제를 두 번 승인할 수 없습니다.',409)
+      checkedScan=JSON.stringify(marks)
+     }
+     const safety=await approvalRisk(id)
+     const {warnings,overlapsTaxi}=safety
+     serial=safety.serial
+     peers=JSON.stringify(safety.peers)
+     if(!practice&&safety.safetyHold){
+      const review=b.fraudReview,reason=reviewNote(review?.reason)
+      check(safety.reviewToken,'이미 승인된 건과 구분되지 않거나 한 신청에 반복된 결제입니다. 원본과 기존 내역을 확인하세요.',409)
+      check(review?.token===safety.reviewToken&&review.independent===true&&reason,'최신 중복 의심 내역·실결제액을 대조하고 별도 결제 확인 근거를 남겨 주세요.',409)
+      decision=JSON.stringify({at:now,note:reason,duplicate:false})
+     }else if(!practice)check(b.fraudReview===undefined,'대조 대상이 바뀌었습니다. 새로고침해 주세요.',409)
      overlap=Number(overlapsTaxi)
      // A previous admin tab can confirm other warnings without having seen
      // the taxi overlap. Require its explicit snapshot whenever it exists.
@@ -898,22 +976,41 @@ export async function performAction(req:Request,practice?:PracticeRole){
    // the same student's approved mission, at the moment the row is released.
    const guardKtx=ktxAt===null?'':" AND EXISTS(SELECT 1 FROM ktx_missions k JOIN settings s ON s.id=1 AND s.date=k.event WHERE k.event=? AND k.student=requests.student AND k.state='approved' AND k.submitted=?)"
    const guardApproval=(a==='approve'||a==='accept'?' AND '+eligibleClaim('requests'):'')+(a==='approve'?`
-   AND requests.scan IS ?
+   AND requests.scan IS ? AND ${unrestricted('requests.student')}
+   ${checkedScan?`AND NOT EXISTS (SELECT 1 FROM requests old JOIN json_each(old.scan) photo
+     WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected')
+      AND json_extract(photo.value,'$.approvalKey') IN (?,?))`:''}
+   AND NOT EXISTS (SELECT 1 FROM requests newer JOIN json_each(newer.scan) fresh JOIN json_each(requests.scan) original
+    WHERE newer.rowid>? AND newer.state NOT IN ('cancelled','rejected') AND (
+     json_extract(fresh.value,'$.kakaoRide')=json_extract(original.value,'$.kakaoRide')
+     OR json_extract(fresh.value,'$.kakaoWindow')=json_extract(original.value,'$.kakaoWindow')
+     OR (json_extract(fresh.value,'$.receipt.kind') IN ('ktx','coach','transit')
+      AND json_extract(fresh.value,'$.receipt.kind')=json_extract(original.value,'$.receipt.kind'))
+     OR (length(json_extract(original.value,'$.hash'))=16 AND (
+      ${[1,5,9,13].map(i=>`substr(json_extract(fresh.value,'$.hash'),${i},4)=substr(json_extract(original.value,'$.hash'),${i},4)`).join(' OR ')}))))
+   AND NOT EXISTS (SELECT 1 FROM json_each(?) peer LEFT JOIN requests x ON x.id=json_extract(peer.value,'$[0]')
+    WHERE x.id IS NULL OR x.state IN ('cancelled','rejected') OR (x.state<>'pending')<>json_extract(peer.value,'$[1]'))
    AND (SELECT ${taxiOverlap} FROM requests r WHERE r.id=requests.id)=${overlap} AND NOT EXISTS (
     SELECT 1 FROM requests old JOIN json_each(old.scan) f JOIN json_each(requests.scan) n
     WHERE old.id<>requests.id AND old.state NOT IN ('cancelled','rejected','pending')
-     AND json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')
+     AND (json_extract(f.value,'$.digest')=json_extract(n.value,'$.digest')
+       OR json_extract(f.value,'$.approvalKey')=json_extract(n.value,'$.approvalKey')
+       OR (json_extract(f.value,'$.kakaoRide')=json_extract(n.value,'$.kakaoRide')
+        AND COALESCE(json_extract(f.value,'$.approvalKey')<>json_extract(n.value,'$.approvalKey'),0)=0))
    )`:'')
    const terminal=a==='closePartial'&&next==='unconfirmed'?"('done','unconfirmed')":"('done')"
    // A late report can arrive without changing the claim revision. Check it
    // in the same write that would free the receipt or close the shortfall.
    const guardLate=a==='cancel'||a==='closePartial'?' AND NOT '+openLateSql('requests.id'):''
-   const change=sql(`UPDATE requests SET state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),
+   const scanValue=checkedScan?'?':'scan'
+   const saveDecision=decision?`scan=json_set(${scanValue},'$[0].decision',json(?)),`:checkedScan?'scan=?,':''
+   const change=sql(`UPDATE requests SET ${saveDecision}state=?,changed=?,note=?,payment=?,donor=?,email=?,sender=?,cheer=?,riskCheckedAt=COALESCE(?,riskCheckedAt),
     accountOpenedAt=CASE WHEN state='offered' AND ?='authorized' THEN 0 ELSE accountOpenedAt END,expiresAt=NULL,rev=rev+1
     WHERE id=? AND rev=? AND state=? AND NOT EXISTS(SELECT 1 FROM parts WHERE parent=requests.id AND state NOT IN ${terminal}) AND (?<>'cancelled' OR received=0)`+guardDeadline+guardApproval+guardKtx+guardLate,
-    next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed,
-    ...(a==='approve'?[r.scan??null]:[]),...(ktxAt===null?[]:[ktxEvent,ktxAt]))
+    ...(checkedScan?[checkedScan]:[]),...(decision?[decision]:[]),next,changed,note,payment,owner,email,sender,owner?r.cheer||null:null,riskAt,next,id,r.rev,r.state,next,changed,
+    ...(a==='approve'?[r.scan??null,...(checkedScan?[reviewedKeys[0]??null,reviewedKeys[1]??null]:[]),serial,peers]:[]),...(ktxAt===null?[]:[ktxEvent,ktxAt]))
    const [result]=await env.DB!.batch([change,...notices])
+   if(!result.meta.changes&&checkedScan)throw new Alert('이미 사용된 승인번호이거나 검토 대상이 바뀌었습니다. 최신 결제 내역을 확인하세요.',409)
    if(!result.meta.changes&&guardLate)check(!await sql('SELECT 1 WHERE '+openLateSql('?'),id).first(),'기한이 지난 송금 신고를 먼저 확인하세요.',409)
    check(result.meta.changes,stale,409)
    if(r.proof){

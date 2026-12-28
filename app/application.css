@@ -42,6 +42,11 @@
 .fare-help summary::after{content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:4px}
 .fare-help[open] summary::after{transform:rotate(45deg)}
 .fare-help>p{margin:0 0 6px}
+.fare-split{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);background:#f2f6fc;border-radius:13px;padding:14px}
+.fare-split small,.receipt-refs .small{color:var(--muted);line-height:1.5}
+.receipt-refs .field{display:grid;gap:6px;margin-top:12px;font-size:.9375rem}
+.receipt-refs input{font-size:1rem;min-width:0}
+.ga-review .receipt-refs{margin-top:10px}
 .fare-submit details{padding:0}
 .fare-submit summary{font-size:.9375rem}
 .fare-submit .btn{margin-top:5px}

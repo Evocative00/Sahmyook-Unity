@@ -33,7 +33,7 @@ function fundingFixture(t){
  const read=()=>fundingSummary({prepare:query=>({all:()=>({results:db.prepare(query).all()})})})
  db.exec(`
   CREATE TABLE requests (id TEXT,student TEXT,state TEXT,amount INTEGER,received INTEGER,settlement TEXT DEFAULT NULL,
-    payout TEXT,heldAccount TEXT,payoutUntil INTEGER,donor TEXT,changed INTEGER);
+    payout TEXT,heldAccount TEXT,payoutUntil INTEGER,donor TEXT,changed INTEGER,scan TEXT);
   CREATE TABLE parts (parent TEXT,state TEXT,amount INTEGER,id TEXT,donor TEXT,changed INTEGER,reportedAt INTEGER,transferExpiresAt INTEGER);
   CREATE TABLE transfer_timeouts (parent TEXT,lateAt INTEGER,lateClosedAt INTEGER,id TEXT);
   CREATE TABLE disputes (ref TEXT,role TEXT,state TEXT,closed INTEGER);
@@ -50,6 +50,20 @@ function fundingFixture(t){
  `)
  return {db,read}
 }
+
+test('제한 중에는 다른 신청의 신규 매칭 잔액만 제외하고 기존 송금은 보존한다',async t=>{
+ const {db,read}=fundingFixture(t)
+ db.exec(`
+  INSERT INTO requests(id,student,state,amount,received,scan) VALUES
+   ('5','student-a','rejected',3000,0,'[{"restriction":{"active":true}}]'),('6','student-a','ready',5000,0,NULL);
+  INSERT INTO parts(parent,state,amount,id,donor,changed) VALUES ('6','sent',1500,'p1','d1',1);
+ `)
+ const limited=await read()
+ assert.equal(limited.fundingImpact.needed,0)
+ assert.equal(limited.fundingImpact.reserved,1500)
+ db.exec("UPDATE requests SET scan='[{\"restriction\":{\"active\":false}}]' WHERE id='5'")
+ assert.equal((await read()).fundingImpact.needed,3500)
+})
 
 test('이번 행사 후원 현황은 신청자를 중복 없이 세고, 승인·수령·연결·추가 필요액을 구분한다',async t=>{
  const {db,read}=fundingFixture(t)
