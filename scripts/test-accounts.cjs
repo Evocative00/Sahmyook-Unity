@@ -831,11 +831,14 @@ const admin = 'organizer';
         assert.equal(own.detail, undefined);
         assert.equal(own.student, undefined);
         assert.equal(own.donor, undefined);
+        assert(!Object.hasOwn(view, 'disputeHistory'));
         assert(!JSON.stringify(view).includes(report.note), 'Private report detail leaked in ' + role + ' response');
     }
     for (const who of ['', 'stu', 'stranger']) {
-        const view = JSON.stringify(await send(who));
-        assert(!view.includes(opened.id) && !view.includes(report.note));
+        const view = await send(who);
+        assert(!Object.hasOwn(view, 'disputeHistory'));
+        const body = JSON.stringify(view);
+        assert(!body.includes(opened.id) && !body.includes(report.note));
     }
     await send('w', 'startDispute', disputeRef(opened), 403);
     await send('stranger', 'answerDispute', { ...disputeRef(opened), confirm: true, answer: 'none' }, 403);
@@ -871,7 +874,13 @@ const admin = 'organizer';
     const dispute = await send('w');
     notice(dispute, sub.id, 'reported', 'donor');
     notice(dispute, sub.id, 'resolved', 'donor');
-    assert.equal((await org()).stats.waiting, 1);
+    const afterRelease = await org();
+    assert.equal(afterRelease.stats.waiting, 1);
+    // Releasing the disputed share does not itself create a new match.
+    assert.deepEqual(afterRelease.disputeHistory, {
+        student: [{ ids: [released.id], rematches: [] }],
+        donor: [{ ids: [released.id], rematches: [] }]
+    });
     await checkBoard([4000], [], [4000]);
     await send('stu', 'match', match);
     const signedPart = (await send('phone')).giving[0];
@@ -887,6 +896,22 @@ const admin = 'organizer';
     const paidIssue = await findCase(authorized.id);
     assert.equal((await findCase(authorized.id, 'stu')).mine, 'donor');
     assert.equal(await findCase(authorized.id, 'w'), undefined);
+    // Only the applicant is shared across these cases. Never expose the identity keys used to group them.
+    const { disputes, disputeHistory } = await org();
+    assert.deepEqual(Object.keys(disputeHistory).sort(), ['donor', 'student']);
+    for (const row of disputes) assert(!Object.hasOwn(row, 'student') && !Object.hasOwn(row, 'donor'));
+    const caseIds = [released.id, paidIssue.id].sort();
+    assert.equal(disputeHistory.student.length, 1);
+    const [studentHistory] = disputeHistory.student;
+    assert.deepEqual({ ...studentHistory, ids: [...studentHistory.ids].sort() }, {
+        ids: caseIds,
+        rematches: [{ caseId: released.id, ref: signedPart.id, at: signedPart.created }]
+    });
+    assert.deepEqual(disputeHistory.donor.map(group => group.ids[0]).sort(), caseIds);
+    for (const group of disputeHistory.donor)
+        assert.deepEqual(group, { ids: [group.ids[0]], rematches: [] });
+    for (const who of ['friend', 'phone', 'w', 'stranger', ''])
+        assert(!Object.hasOwn(await send(who), 'disputeHistory'));
     const confirmedDonor = await answer(paidIssue, 'stu', 'paid');
     const confirmedBoth = await answer(confirmedDonor, 'friend', 'paid');
     await blocked(confirmedBoth, 'paid');
@@ -971,7 +996,8 @@ const admin = 'organizer';
 
     // A separate verified student. No additional payments enter the archive totals.
     async function checkOfferDeadlines() {
-        const student = 'deadline-student', sibling = 'other-sponsor', protectedDonor = 'account-shared';
+        // Reuse the original guest donor on a different student's application.
+        const student = 'deadline-student', sibling = 'other-sponsor', protectedDonor = 'w';
         await verifyStudent(student);
         const initial = await org();
         assert.equal(initial.matchOps.expired, 0);
@@ -1068,6 +1094,14 @@ const admin = 'organizer';
         await send(sibling, 'release', ref(await share(other.id)));
         await send(admin, 'report', { ...ref(await share(consented.id)), note: '미송금 확인', category: 'other', confirm: true });
         const review = await start(await findCase(consented.id));
+        const history = (await org()).disputeHistory;
+        const donorHistory = history.donor.find(group => group.ids.includes(review.id));
+        assert.deepEqual({ ...donorHistory, ids: [...donorHistory.ids].sort() }, {
+            ids: [released.id, review.id].sort(),
+            rematches: [{ caseId: released.id, ref: consented.id, at: (await share(consented.id)).created }]
+        });
+        // Expired, retried and split shares are not dispute rematches for this student.
+        assert.deepEqual(history.student.find(group => group.ids.includes(review.id)), { ids: [review.id], rematches: [] });
         const first = await answer(review, protectedDonor, 'none');
         await finish(await answer(first, student, 'none'), 'released');
         assert.equal((await claim()).remaining, 4000);

@@ -26,6 +26,9 @@ export type Dispute={
  opened:number;reviewed:number;closed:number;studentAnswer:Answer;donorAnswer:Answer;studentAt:number;donorAt:number
  version:number;detail?:string;resolution?:string;legacyDirect?:boolean
 }
+export type DisputeParty='student'|'donor'
+export type PartyHistory={ids:string[];rematches:{caseId:string;ref:string;at:number}[]}
+export type DisputeHistory=Record<DisputeParty,PartyHistory[]>
 // A connection that passed its transfer deadline. Never carries account data.
 export type TransferTimeout={
  id:string;parent:string;amount:number;mine?:'student'|'donor'
@@ -87,6 +90,7 @@ export type ProofStorage={
  reviewPending:number;retryPending:number
 }
 export type Dashboard={ktxCheckinAt?:number;ktxMission?:import('./ktx-checkin').KtxMission;ktxQueue?:import('./ktx-checkin').KtxReview[];health?:import('./health').Health;
+ disputeHistory?:DisputeHistory
  verifiedMembers?:number
  myImpact?:{confirmed:number;students:number}
  fundingTotals?:{reported:number;confirmed:number;autoClosed:number}

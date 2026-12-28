@@ -16,6 +16,7 @@ import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
 import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
 import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
+import {buildDisputeHistory,historyQuery,type HistoryRow} from '../dispute-history-server'
 import {mailState,mailAction,mailOpen,sessionUser,endSession} from '../mail-server'
 import {publicSiteUrl} from '../site.mjs'
 import {taxiState,taxiAction} from '../taxi-server';
@@ -190,6 +191,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  let ktxCheckinAt:number|undefined,ktxMission:KtxMission|undefined,ktxQueue:KtxReview[]|undefined
  let myImpact:{confirmed:number;students:number}|undefined
  let disputes:Record<string,unknown>[]|undefined,matchVersion=0,lapsed:TransferTimeout[]|undefined
+ let disputeHistory:ReturnType<typeof buildDisputeHistory>|undefined
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
@@ -210,7 +212,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   queries.push(timeoutsQuery(operator,user))
   if(!practice&&operator)queries.push(missionList())
   else if(checkins&&user&&req.headers.has('x-ride-session'))queries.push(ownMission(user))
-  const [claims,shares,cases,changes,expired,checkin]=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(operator)queries.push(sql(historyQuery))
+  const snapshot=await env.DB!.batch<Record<string,unknown>>(queries)
+  if(operator)disputeHistory=buildDisputeHistory(snapshot.pop()!.results as HistoryRow[])
+  const [claims,shares,cases,changes,expired,checkin]=snapshot
   if(operator&&checkin)ktxQueue=reviewQueue(checkin.results as Parameters<typeof reviewQueue>[0])
   else if(checkin?.results[0]){
    ktxMission=publicMission(checkin.results[0] as Omit<KtxMission,'expires'>)
@@ -342,7 +347,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  })
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
+ return json({config:displayConfig,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,lapsed})
  }catch(e){return error(e)}
 }
 
