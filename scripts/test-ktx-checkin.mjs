@@ -5,7 +5,7 @@ import {gestureExample} from '../app/ktx-gesture.ts'
 import {inWindow,checkinHold,ktxHours,ktxWindow,ktxGestures,ktxDuration,missionExpiry,requiresCheckin} from '../app/ktx-checkin.ts'
 import {missionPhoto,reviewQueue} from '../app/mission-photo.ts'
 import {liveCameraFrame,missionFrame} from '../app/ktx-camera.ts'
-import {assemblyHours,assemblyPhase,assemblyStart,assemblyEnd} from '../app/assembly-time.ts'
+import {assemblyHours,assemblyPhase,assemblyStart,assemblyEnd,noticeHidden,noticeHideMs,noticeKey} from '../app/assembly-time.ts'
 
 const now=Date.parse('2026-12-28T15:12:10+09:00')
 test('총회 당일 단계에서는 23시에 슬로건으로 전환하고 자정과 현장 사진 마감 후에도 유지한다',()=>{
@@ -26,6 +26,30 @@ test('총회 당일 단계에서는 23시에 슬로건으로 전환하고 자정
  assert.equal(assemblyPhase(ktxWindow.end),'extended')
  assert(!inWindow(ktxWindow.end))
  assert.equal(assemblyPhase(ktxWindow.end+86_400_000),'extended')
+})
+test('일정 공지를 숨겨도 새 슬로건은 열리고 슬로건을 숨긴 때부터 24시간만 유지한다',()=>{
+ const oldKey='samyook.assembly.2026-12-28.until'
+ const values=new Map([[oldKey,String(assemblyEnd-1+86_400_000)]])
+ const storage={getItem:key=>values.get(key)??null}
+ assert.equal(noticeKey(false),oldKey)
+ assert.notEqual(noticeKey(true),oldKey)
+ assert.equal(noticeHideMs,86_400_000)
+ assert(noticeHidden(assemblyEnd-1,false,storage))
+ assert(!noticeHidden(assemblyEnd,true,storage))
+ const click=Date.parse('2026-12-29T01:30:00+09:00')
+ assert(!noticeHidden(click,true,storage))
+ values.set(noticeKey(true),String(click+noticeHideMs))
+ assert(noticeHidden(ktxWindow.end,true,storage))
+ assert(noticeHidden(click+noticeHideMs-1,true,storage))
+ assert(!noticeHidden(click+noticeHideMs,true,storage))
+})
+test('키를 분리하기 전 슬로건에서 이미 선택한 숨김은 원래 만료 시각까지 존중한다',()=>{
+ for(const click of [assemblyEnd,Date.parse('2026-12-29T01:30:00+09:00')]){
+  const storage={getItem:key=>key===noticeKey(false)?String(click+noticeHideMs):null}
+  assert(noticeHidden(click,true,storage))
+  assert(noticeHidden(click+noticeHideMs-1,true,storage))
+  assert(!noticeHidden(click+noticeHideMs,true,storage))
+ }
 })
 test('이번 행사 신규 신청에서 카카오 T만 첨부한 경우에만 현장 인증을 면제한다',()=>{
  const event='2026-12-28',taxi={kind:'kakao'}
