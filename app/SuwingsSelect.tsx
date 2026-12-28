@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {ArrowDown,ArrowLeft,ArrowRight,ArrowUp,ZoomIn,ZoomOut} from 'lucide-react'
-import {hasReviewCells} from './suwings-manual'
+import {hasReviewCells,reviewFields,reviewPixels} from './suwings-manual'
 import './suwings-select.css'
 
 type Point={x:number;y:number}
@@ -24,20 +24,16 @@ function cut(image:HTMLCanvasElement,[a,b]:Selection){
  const ctx=canvas.getContext('2d')
  if(!ctx)return {error:'미리보기를 열 수 없어요. 다른 브라우저에서 시도해 주세요.'}
  ctx.fillStyle='white';ctx.fillRect(0,0,320,224)
- for(const k of [0,1]){
-  const top=a.y+(k*6+.08)*h/7
-  ctx.drawImage(image,a.x+w*.018,top,w*.416,h*.84/7,40,3+k*112,240,42)
-  ctx.drawImage(image,a.x+w*2/3,top,w/3,h*.84/7,16,52+k*112,288,56)
+ for(const field of reviewFields){
+  const top=a.y+(field.row+.08)*h/7
+  const left=field.label?a.x+w*.018:a.x+w*2/3
+  ctx.drawImage(image,left,top,field.label?w*.416:w/3,h*.84/7,field.x,field.y,field.w,field.h)
  }
- const data=ctx.getImageData(0,0,320,224),pixels=new Uint8Array(320*224)
- for(let i=0;i<pixels.length;i++){
-  const y=Math.floor(i/320),label=y%112<48
-  const v=(3*data.data[4*i]+6*data.data[4*i+1]+data.data[4*i+2])/10
-  const tone=clamp(label?(v-65)*1.88:(v-15)*1.12,255)
-  pixels[i]=tone;data.data.fill(tone,4*i,4*i+3)
- }
+ const data=ctx.getImageData(0,0,320,224)
+ const {pixels,darkMode}=reviewPixels(data.data)
+ for(let i=0;i<pixels.length;i++)data.data.fill(pixels[i],4*i,4*i+3)
  ctx.putImageData(data,0,0)
- return {pixels,preview:canvas.toDataURL('image/png'),error:hasReviewCells(pixels)?'':'항목 이름과 값이 모두 선명하게 보이도록 두 점을 조절해 주세요.'}
+ return {pixels,darkMode,preview:canvas.toDataURL('image/png'),error:hasReviewCells(pixels)?'':'아직 두 칸을 읽지 못했어요. 학번과 학적상태의 항목명과 값이 모두 보이도록 두 점을 조절하거나 밝은 화면에서 다시 캡처해 주세요.'}
 }
 
 export function SuwingsSelect({image,onCancel,onSelect}:Props){
@@ -77,7 +73,7 @@ export function SuwingsSelect({image,onCancel,onSelect}:Props){
  }
  return <section className="su-select" aria-label="학번과 학적상태 직접 선택">
   <h3>왼쪽 표의 두 모서리를 눌러 주세요</h3>
-  <p className="small">① 파란 ‘학번’ 칸 왼쪽 위부터 ② ‘학적상태’ 옆 ‘재학’ 값 칸 오른쪽 아래까지 7줄을 맞춰 주세요. 오른쪽의 ‘학적변동상태’는 제외해 주세요.</p>
+  <p className="small">① ‘학번’ 칸 왼쪽 위부터 ② ‘학적상태’ 옆 ‘재학’ 값 칸 오른쪽 아래까지 7줄을 맞춰 주세요. 오른쪽의 ‘학적변동상태’는 제외해 주세요.</p>
    <div className="su-points">{names.map((name,i)=><button type="button" key={name} aria-pressed={active===i} disabled={i===1&&!a} onClick={()=>setActive(i===0?0:1)}>{i+1}. {name}</button>)}</div>
    <div className="su-window" ref={view}>
     <button type="button" className="su-image" style={{width:zoom*100+'%'}} aria-label={names[active]+' 위치 지정. 방향키로 이동, Shift와 함께 누르면 10픽셀 이동.'}
@@ -104,10 +100,11 @@ export function SuwingsSelect({image,onCancel,onSelect}:Props){
    </div>
    <p className="small" role="status">{current?'위에서 바꿀 모서리를 고른 뒤 화면을 누르거나 화살표로 조절하세요.':names[active]+'를 눌러 주세요. 사진이 작으면 확대할 수 있어요.'}</p>
    {result?.preview&&<div className="suwings-crop"><img src={result.preview} width={320} height={224} alt="직접 고른 학번과 학적상태 미리보기"/></div>}
+   {result?.darkMode&&<p className="small">어두운 배경을 밝게 바꿨어요. 아래 단계를 마치면 미리보기와 같은 이미지가 운영자에게 전송돼요.</p>}
    {result?.error&&<p className="suwings-error" role="alert">{result.error}</p>}
-   {result?.pixels&&!result.error&&<>
-    <label className="agree"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>미리보기에 학번과 학적상태만 보이고 이름, 생년월일 등 다른 정보는 없어요.</span></label>
-    <button type="button" className="btn main" disabled={!confirmed} onClick={()=>onSelect(result.pixels)}>선택한 두 칸으로 계속하기</button>
+   {result?.pixels&&<>
+    {!result.error&&<label className="agree"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>미리보기에 학번과 학적상태만 보이고 이름, 생년월일 등 다른 정보는 없어요.</span></label>}
+    <button type="button" className="btn main" disabled={!!result.error||!confirmed} onClick={()=>onSelect(result.pixels)}>선택한 두 칸으로 계속하기</button>
    </>}
   <button type="button" className="btn soft" onClick={onCancel}>직접 선택 취소</button>
  </section>
