@@ -20,10 +20,11 @@ export function noticeHidden(now:number,edition:Edition,storage:Pick<Storage,'ge
  return sharedUntil>now&&sharedUntil-noticeHideMs>=assemblyEnd
 }
 
-// Only the operator's move to the return stage announces the end of the assembly.
-export function assemblyPhase(now:number,stage:'event'|'return'='event'){
+// The return and settlement stages share one closing message and dismissal period.
+export type AssemblyStage='event'|'return'|'settle'
+export function assemblyPhase(now:number,stage:AssemblyStage='event'){
  if(!(now>=midnight))return null
- if(stage==='return')return 'finished'
+ if(stage==='return'||stage==='settle')return 'finished'
  if(now>=assemblyEnd)return 'extended'
  return now<assemblyStart?'upcoming':'started'
 }
