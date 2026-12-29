@@ -12,6 +12,9 @@ const hash = (text, encoding = 'base64') => createHash('sha256').update(text).di
 const origin = 'https://fixture.test', key = hex(), id = hex(16), amount = 8500
 const parent = hex(6).toUpperCase(), ref = 'P' + hex(6).slice(1).toUpperCase(), at = Date.now() - 60000
 const delayId = hex(16), disputeId = hex(6).toUpperCase()
+const transferId = hex(16), sentId = hex(16), missingId = hex(6).toUpperCase()
+const claim = hex(6).toUpperCase(), share = 'P' + hex(6).slice(1).toUpperCase(), transferAmount = 27400
+const reportedAt = Date.parse('2024-01-31T23:07:22Z'), opened = reportedAt + 3600000
 const mf = new Miniflare({
   cf: false, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
   modulesRoot: dist, modules: ['index.js', ...files].map(file => ({ type: 'ESModule', path: path.join(dist, file) })),
@@ -56,6 +59,23 @@ async function seedDonorNotice(db, donor) {
       .bind(delayId, disputeId, at, donor),
   ])
 }
+async function seedTransferInquiry(db, donor) {
+  await db.batch([
+    db.prepare(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev)
+      VALUES(?,'student:recipient','mail:outbound',0,?,?,'ready',?,?,4)`)
+      .bind(claim, transferAmount, transferAmount, reportedAt - 60000, opened),
+    db.prepare(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev,reportedAt)
+      VALUES(?,?,?,?,'hold',?,?,3,?)`)
+      .bind(share, claim, donor, transferAmount, reportedAt - 30000, opened, reportedAt),
+    db.prepare(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,studentAnswer,studentAt)
+      VALUES(?,?,?,?,'student:recipient',?,'student','missing','모의 미입금 신고',?,'none',?)`)
+      .bind(missingId, share, claim, transferAmount, donor, opened, opened),
+    db.prepare("INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,'sent',?,?,'student:recipient',?)")
+      .bind(sentId, share, transferAmount, reportedAt, donor),
+    db.prepare("INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,'donorTransferInquiry',0,?,?,NULL)")
+      .bind(transferId, missingId, opened, donor),
+  ])
+}
 async function run() {
   const db = await mf.getD1Database('DB'), practice = await mf.getD1Database('PRACTICE_DB')
   await Promise.all([migrate(db), migrate(practice)])
@@ -82,9 +102,11 @@ async function run() {
 
   const modern = { 'x-ride-inquiry': '1' }, summary = { ...modern, 'x-ride-summary': 'public' }
   const donorHeader = { 'x-ride-donor-notice': '1' }, modernDonor = { ...summary, ...donorHeader }
+  const v2 = { 'x-ride-donor-notice': '2' }, current = { ...summary, ...v2 }
   const read = async (name, headers = modern, url) => {
     const data = await (await request({ ...actors[name], ...headers }, null, url)).json()
-    assert(!data.inbox?.some(n => [id, delayId].includes(n.id) || ['receiptInquiry', 'donorReceiptNotice'].includes(n.kind)), name + ' inbox')
+    assert(!data.inbox?.some(n => [id, delayId, transferId].includes(n.id) ||
+      ['receiptInquiry', 'donorReceiptNotice', 'donorTransferInquiry'].includes(n.kind)), name + ' inbox')
     return data
   }
   const hidden = data => {
@@ -168,6 +190,7 @@ async function run() {
   for (const phrase of ['수령 확인', '추가 송금', '부정 수급']) assert(notice.message.includes(phrase))
   assert.doesNotMatch(notice.message, /8,?500/)
   assert.deepEqual((await read('donor', donorHeader)).receiptInquiry, notice)
+  assert.deepEqual((await read('donor', current)).receiptInquiry, notice)
   assert.equal(donorView.config.urgent, '행사 공지')
   for (const headers of [modern, {}]) {
     const legacy = await read('donor', headers)
@@ -217,5 +240,121 @@ async function run() {
   assert.deepEqual(await db.prepare('SELECT * FROM disputes WHERE id=?').bind(disputeId).first(), originalCase)
   assert.deepEqual(await snapshot(), before)
   console.log('Private donor delay notice passed for alumni, recipient isolation, old tabs, dispute validation and dismissal')
+
+  await seedTransferInquiry(db, 'student:donor')
+  await seedTransferInquiry(practice, 'practice-student')
+  const transferView = await read('donor', current)
+  assert.equal(transferView.mail.school, false)
+  assert.equal(transferView.mail.verified, true)
+  const transfer = transferView.receiptInquiry
+  assert.deepEqual(transfer, { id: transferId, kind: 'donorTransfer', message: transfer?.message })
+  for (const phrase of ['27,400원', '2월 1일 오전 8시 07분경', '추가 송금']) assert(transfer.message.includes(phrase), phrase)
+  assert.doesNotMatch(transfer.message, /모의 미입금 신고|student:/)
+  assert.deepEqual((await read('donor', v2)).receiptInquiry, transfer)
+  assert.equal(transferView.config.urgent, '행사 공지')
+  assert.equal(transferView.config.urgentId, 'public')
+  const previous = await read('donor', modernDonor)
+  assert.deepEqual(previous.receiptInquiry, { id: transferId, kind: 'donorDelay', message: previous.receiptInquiry?.message })
+  assert.match(previous.receiptInquiry.message, /^후원금 송금 확인 요청/)
+  assert(previous.receiptInquiry.message.includes(transfer.message))
+  assert.equal(previous.config.urgent, '행사 공지')
+  for (const headers of [modern, {}]) {
+    const legacy = await read('donor', headers)
+    assert(!legacy.receiptInquiry)
+    assert.notEqual(legacy.config.urgentId, 'public')
+    assert(legacy.config.urgent.includes(transfer.message))
+    assert.match(legacy.config.urgent, /행사 공지/)
+  }
+  const noTransfer = data => {
+    noDelay(data)
+    const body = JSON.stringify(data)
+    assert(!body.includes(transferId) && !body.includes(JSON.stringify(transfer.message).slice(1, -1)))
+    assert.doesNotMatch(body, /donorTransferInquiry|후원금 송금 확인 요청|2월 1일 오전 8시 07분경/)
+  }
+  for (const headers of [current, modernDonor, modern, {}]) {
+    const views = await Promise.all(['recipient', 'other', 'guest', 'owner', 'anonymous'].map(name => read(name, headers)))
+    views.forEach(noTransfer)
+    noTransfer(await read('owner', { ...headers, ...actors.donor }))
+  }
+  noTransfer(await read('anonymous', { ...current, 'x-ride-summary': 'access' }))
+  noTransfer(await read('owner', { ...current, ...actors.donor }, '/api/practice?role=student'))
+
+  // A private event alone cannot establish a missing deposit or a transfer.
+  await db.prepare("UPDATE match_events SET id='invalid' WHERE id=?").bind(transferId).run()
+  noTransfer(await read('donor', current))
+  await db.prepare("UPDATE match_events SET id=? WHERE id='invalid'").bind(transferId).run()
+  const setReporter = student => db.batch([
+    db.prepare('UPDATE requests SET student=? WHERE id=?').bind(student, claim),
+    db.prepare('UPDATE disputes SET student=? WHERE id=?').bind(student, missingId),
+    db.prepare('UPDATE match_events SET student=? WHERE id=?').bind(student, sentId),
+  ])
+  await setReporter('student:donor')
+  noTransfer(await read('donor', current))
+  await setReporter('student:recipient')
+  for (const [table, column, invalid, valid, row] of [
+    ['match_events', 'student', 'student:other', 'student:donor', transferId],
+    ['match_events', 'donor', 'student:recipient', null, transferId],
+    ['match_events', 'amount', transferAmount, 0, transferId],
+    ['match_events', 'ref', share, missingId, transferId],
+    ['match_events', 'at', opened - 1, opened, transferId],
+    ['disputes', 'role', 'donor', 'student', missingId],
+    ['disputes', 'category', 'amount', 'missing', missingId],
+    ['disputes', 'state', 'released', 'open', missingId],
+    ['disputes', 'closed', opened + 1, 0, missingId],
+    ['disputes', 'studentAnswer', 'paid', 'none', missingId],
+    ['disputes', 'donorAnswer', 'issue', '', missingId],
+    ['disputes', 'parent', parent, claim, missingId],
+    ['disputes', 'ref', ref, share, missingId],
+    ['disputes', 'amount', transferAmount + 1, transferAmount, missingId],
+    ['disputes', 'donor', 'student:other', 'student:donor', missingId],
+    ['parts', 'state', 'unconfirmed', 'hold', share],
+    ['parts', 'donor', 'student:other', 'student:donor', share],
+    ['parts', 'reportedAt', null, reportedAt, share],
+    ['requests', 'student', 'student:other', 'student:recipient', claim],
+    ['match_events', 'kind', 'matched', 'sent', sentId],
+    ['match_events', 'ref', ref, share, sentId],
+    ['match_events', 'amount', transferAmount - 1, transferAmount, sentId],
+    ['match_events', 'student', 'student:other', 'student:recipient', sentId],
+    ['match_events', 'donor', 'student:other', 'student:donor', sentId],
+    ['match_events', 'at', reportedAt + 1, reportedAt, sentId],
+  ]) {
+    const change = value => db.prepare('UPDATE ' + table + ' SET ' + column + '=? WHERE id=?').bind(value, row).run()
+    await change(invalid)
+    noTransfer(await read('donor', current))
+    if (invalid === 'student:other') noTransfer(await read('other', current))
+    await change(valid)
+  }
+  const setReportedAt = time => db.batch([
+    db.prepare('UPDATE parts SET reportedAt=? WHERE id=?').bind(time, share),
+    db.prepare('UPDATE match_events SET at=? WHERE id=?').bind(time, sentId),
+  ])
+  for (const time of [0, opened + 1]) {
+    await setReportedAt(time)
+    noTransfer(await read('donor', current))
+  }
+  await setReportedAt(Date.parse('2024-01-31T03:29:00Z'))
+  assert.match((await read('donor', current)).receiptInquiry.message, /1월 31일 오후 12시 29분경/)
+  await setReportedAt(reportedAt)
+  await db.prepare("UPDATE disputes SET state='review', reviewed=? WHERE id=?").bind(opened + 1, missingId).run()
+  assert.deepEqual((await read('donor', current)).receiptInquiry, transfer)
+  const tables = ['requests', 'parts', 'disputes', 'match_events', 'transfer_timeouts', 'reconciliation_log']
+  const transferSnapshot = async () => {
+    const rows = await db.batch(tables.map(table => db.prepare('SELECT * FROM ' + table + ' ORDER BY rowid')))
+    return Object.fromEntries(tables.map((table, i) => [table, rows[i].results]))
+  }
+  const expected = await transferSnapshot()
+  await acknowledge('recipient', transferId)
+  assert.deepEqual(await transferSnapshot(), expected)
+  assert.deepEqual((await read('donor', current)).receiptInquiry, transfer)
+  await acknowledge('donor', transferId)
+  for (const headers of [current, modernDonor, {}]) {
+    const dismissed = await read('donor', headers)
+    noTransfer(dismissed)
+    assert.equal(dismissed.config.urgent, '행사 공지')
+    assert.equal(dismissed.config.urgentId, 'public')
+  }
+  expected.match_events.find(event => event.id === transferId).studentRead = 1
+  assert.deepEqual(await transferSnapshot(), expected)
+  console.log('Private donor transfer inquiry passed for verified alumni, KST, older tabs, evidence checks and read-only dismissal')
 }
 run().finally(() => mf.dispose()).catch(error => { console.error(error); process.exitCode = 1 })

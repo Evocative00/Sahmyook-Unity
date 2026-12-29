@@ -17,7 +17,7 @@ import {reviewQueue} from '../mission-photo'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
 import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
-import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate} from '../dispute-server'
+import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate,donorTransferInquiry} from '../dispute-server'
 import {buildDisputeHistory,historyQuery,type HistoryRow} from '../dispute-history-server'
 import {approvedOnce} from '../dispute-exception'
 import {canReviewReceipt,reviewReceiptOnce} from '../receipt-review-server'
@@ -201,13 +201,11 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  let disputes:Record<string,unknown>[]|undefined,matchVersion=0,lapsed:TransferTimeout[]|undefined
  let disputeHistory:ReturnType<typeof buildDisputeHistory>|undefined
  let tickets:string[]=[], reconciliationLog:ReconciliationEvent[]|undefined
+ const personal=!practice&&!admin&&!operator&&!!user&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-console')
  if(user||operator){
   // Keep each operator snapshot coherent even when a receipt is confirmed mid-refresh.
   const checkins=!practice&&config.date===ktxEvent
   const operatorTime=checkins?"CASE WHEN state='pending' THEN (SELECT submitted FROM ktx_missions WHERE event=? AND student=r.student AND state='approved') END AS ktxAt,":""
-  // Only a signed-in applicant can receive a private inquiry. Never infer the
-  // recipient from the transfer amount, the donor's history or a lookup key.
-  const personal=!practice&&!admin&&!operator&&!!user&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-console')
   const queries=operator?[
    sql("SELECT "+operatorTime+"id,student,code,inbound,outbound,amount,state,created,changed,accountOpenedAt,proof,note,rev,settlement,scan,received,expiresAt,riskCheckedAt,CASE WHEN state='pending' THEN "+taxiOverlap+" ELSE 0 END overlap FROM requests r WHERE student NOT LIKE 'archived:%' ORDER BY changed DESC,id",...(checkins?[ktxEvent]:[])),
    sql("SELECT p.id,p.parent,p.amount,p.state,p.created,p.changed,p.rev,p.note,p.expiresAt,p.accountOpenedAt,p.transferExpiresAt,p.reportedAt,r.amount fullAmount FROM parts p JOIN requests r ON r.id=p.parent ORDER BY p.changed DESC,p.id"),
@@ -422,9 +420,24 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   return false
  })
  let receiptInquiry:Dashboard['receiptInquiry']
- if(donorNoticeId&&mail.verified){
+ const donorVersion=req.headers.get('x-ride-donor-notice')
+ const transfer=personal&&mail.verified&&user?.startsWith('student:')&&
+  disputes?.some(d=>d.mine==='donor'&&d.category==='missing'&&!d.closed&&!d.donorAnswer)
+  ?await donorTransferInquiry(user):undefined
+ if(transfer){
+  const title='후원금 송금 확인 요청'
+  if(donorVersion==='2')receiptInquiry={...transfer,kind:'donorTransfer'}
+  // The previous tab can open a live dialog for non-school accounts only
+  // under its known donor kind. Supply the new title in the body as well.
+  else if(donorVersion==='1')receiptInquiry={id:transfer.id,kind:'donorDelay',message:title+'\n\n'+transfer.message}
+  else{
+   const urgent=title+' · 운영진에게 연락해 주세요.\n\n'+transfer.message+'\n\n마이페이지 하단의 ‘운영진 문의’를 눌러 주세요.'
+   displayConfig={...displayConfig,urgentId:'transfer-'+transfer.id+'-'+displayConfig.urgentId,
+    urgent:urgent+(displayConfig.urgent?'\n\n전체 공지\n'+displayConfig.urgent:'')}
+  }
+ }else if(donorNoticeId&&mail.verified){
   const message='학생들을 위해 후원해 주셔서 감사합니다. 신고해 주신 건을 확인해 보니 송금 알림은 정상적으로 기록됐고, 학생들의 수령 확인이 늦어지고 있었습니다.\n\n수령 확인이 늦다는 이유만으로 부정 수급으로 볼 수는 없어요. 은행에서 정상 이체를 확인하셨다면 추가 송금이나 같은 내용의 신고 없이 조금만 기다려 주세요. 다른 문제가 있다면 운영진에게 알려 주세요.'
-  if(req.headers.get('x-ride-donor-notice')==='1')receiptInquiry={id:donorNoticeId,message,kind:'donorDelay'}
+  if(donorVersion==='1'||donorVersion==='2')receiptInquiry={id:donorNoticeId,message,kind:'donorDelay'}
   else{
    const urgent='운영진 개인 안내 · 후원금 수령 확인\n\n'+message
    displayConfig={...displayConfig,urgentId:'donor-'+donorNoticeId+'-'+displayConfig.urgentId,

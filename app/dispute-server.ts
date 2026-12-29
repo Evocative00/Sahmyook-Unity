@@ -1,5 +1,5 @@
 import {env} from 'cloudflare:workers'
-import {validDisputeText,disputeCategories,type Dispute,type RideNotice,type RecordView} from './data'
+import {validDisputeText,disputeCategories,won,type Dispute,type RideNotice,type RecordView} from './data'
 import {changeNotices} from './match-server'
 import {syncTimeout} from './transfer-server'
 import {openLateSql} from './transfer-sql'
@@ -47,6 +47,30 @@ export function disputeQuery(operator:boolean,user:string|null,practice=false){
  const restoreFlag=operator&&!practice?`,CASE WHEN state='review' THEN (${restorable}) END AS canRestoreSent`:''
  return operator?q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect"+restoreFlag+" FROM disputes"+order):
    q("SELECT "+columns+",CASE WHEN student=? THEN 'student' ELSE 'donor' END mine FROM disputes WHERE student=? OR donor=?"+order,user,user,user)
+}
+
+// This private event is addressed to the member who reported the transfer.
+// Only an explicit operator-created event is eligible, never a report alone.
+export async function donorTransferInquiry(user:string){
+ const row=await q(`SELECT e.id,p.reportedAt,p.amount FROM match_events e
+   JOIN disputes d ON d.id=e.ref AND d.donor=e.student AND d.student<>d.donor
+   JOIN student_mail m ON m.student=d.donor AND m.account IS NOT NULL
+   JOIN parts p ON p.id=d.ref AND p.donor=d.donor AND p.amount=d.amount AND p.parent=d.parent
+   JOIN requests r ON r.id=d.parent AND r.student=d.student
+   WHERE e.kind='donorTransferInquiry' AND e.student=? AND e.donor IS NULL
+    AND e.studentRead=0 AND e.amount=0 AND e.at>=d.opened
+    AND d.role='student' AND d.category='missing' AND d.state IN ('open','review') AND d.closed=0
+    AND d.studentAnswer='none' AND d.donorAnswer='' AND p.state='hold'
+    AND p.reportedAt>0 AND p.reportedAt<=d.opened AND p.amount>0
+    AND EXISTS(SELECT 1 FROM match_events s WHERE s.kind='sent' AND s.ref=p.id
+      AND s.at=p.reportedAt AND s.student=d.student AND s.donor=d.donor AND s.amount=p.amount)
+   ORDER BY e.at DESC LIMIT 1`,user).first<{id:string;reportedAt:number;amount:number}>()
+ if(!row||!/^[a-f0-9]{32}$/.test(row.id))return
+ const kst=new Date(row.reportedAt+9*3600000),hour=kst.getUTCHours()
+ const when=(kst.getUTCMonth()+1)+'월 '+kst.getUTCDate()+'일 '+(hour<12?'오전 ':'오후 ')+
+   (hour%12||12)+'시 '+String(kst.getUTCMinutes()).padStart(2,'0')+'분경'
+ return {id:row.id,message:'후원해 주신 학생으로부터 아직 입금이 확인되지 않았다는 문의가 접수되었습니다.\n\n'+
+   when+' '+won(row.amount)+'의 실제 이체 내역을 확인하신 후 운영진에게 연락 부탁드립니다.\n\n중복 송금 방지를 위해 추가 송금은 하지 말아 주세요.'}
 }
 
 export function validReport(b:Body){
