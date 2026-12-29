@@ -671,11 +671,13 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const reminder=!consolePage&&!loading&&!guided&&page!=='me'&&!photoInvite&&!invite&&d.inbox.find(n=>
   (n.kind==='receiptNudge'||n.kind==='receiptFinal')&&n.role==='student'&&!n.read&&d.mine.some(r=>
     r.id===n.ref&&r.state==='sent'||r.parts?.some(p=>p.id===n.ref&&p.state==='sent')))
- const openRecord=(n:RideNotice)=>{
+ const openRecord=(n:RecordFocus)=>{
   const open=()=>{setFocus({...n});toggle(false);jump('me')}
   if(applicationGuard.current)applicationGuard.current.ask(open)
   else open()
  }
+ const depositRef=d.receiptInquiry?.kind==='studentDeposit'&&d.mail.verified&&d.mail.school?d.receiptInquiry.ref:undefined
+ const depositCase=depositRef?d.disputes?.find(c=>c.mine==='student'&&c.ref===depositRef&&(c.state==='open'||c.state==='review')):undefined
  const refresh=<button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button>
  const heading=<div className="row heading"><h1>{title}</h1>{refresh}</div>
  const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
@@ -692,7 +694,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
  {!consolePage&&!loading&&d.mail.verified&&d.receiptInquiry&&(d.mail.school||d.receiptInquiry.kind==='donorDelay'||d.receiptInquiry.kind==='donorTransfer')&&
-  <ReceiptInquiry key={d.receiptInquiry.id} inquiry={d.receiptInquiry} contact={d.config.contact} busy={busy} run={run}/>}
+  <ReceiptInquiry key={d.receiptInquiry.id} inquiry={d.receiptInquiry} contact={d.config.contact} busy={busy} run={run}
+   onReview={depositCase?()=>openRecord({kind:'reviewing',role:'student',ref:depositCase.ref,amount:depositCase.amount}):undefined}/>}
  {reminder&&<aside className="payout payout-invite" aria-label="후원금 수령 확인 안내">
    <strong>{reminder.kind==='receiptFinal'?'마지막 수령 확인 안내':'후원금 입금을 확인해 주세요'}</strong>
    <p>은행 앱에서 연결별 입금액을 확인해 주세요. 금액이 다르거나 입금되지 않았다면 내역에서 신고할 수 있어요.</p>

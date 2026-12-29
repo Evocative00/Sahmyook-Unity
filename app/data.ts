@@ -98,7 +98,7 @@ export type Dashboard={
  pendingReceiptExempt?:boolean
  restrictions?:(ClaimRestriction&{id:string})[];restriction?:ClaimRestriction
  ktxCheckinAt?:number;ktxMission?:import('./ktx-checkin').KtxMission;ktxQueue?:import('./ktx-checkin').KtxReview[];health?:import('./health').Health;
- receiptInquiry?:{id:string;message:string;kind?:'donorDelay'|'donorTransfer'}
+ receiptInquiry?:{id:string;message:string;kind?:'donorDelay'|'donorTransfer'|'studentDeposit';ref?:string}
  disputeHistory?:DisputeHistory
  verifiedMembers?:number
  myImpact?:{confirmed:number;students:number}

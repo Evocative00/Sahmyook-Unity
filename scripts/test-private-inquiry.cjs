@@ -13,6 +13,7 @@ const origin = 'https://fixture.test', key = hex(), id = hex(16), amount = 8500
 const parent = hex(6).toUpperCase(), ref = 'P' + hex(6).slice(1).toUpperCase(), at = Date.now() - 60000
 const delayId = hex(16), disputeId = hex(6).toUpperCase()
 const transferId = hex(16), sentId = hex(16), missingId = hex(6).toUpperCase()
+const depositId = hex(16)
 const claim = hex(6).toUpperCase(), share = 'P' + hex(6).slice(1).toUpperCase(), transferAmount = 27400
 const reportedAt = Date.parse('2024-01-31T23:07:22Z'), opened = reportedAt + 3600000
 const mf = new Miniflare({
@@ -105,8 +106,8 @@ async function run() {
   const v2 = { 'x-ride-donor-notice': '2' }, current = { ...summary, ...v2 }
   const read = async (name, headers = modern, url) => {
     const data = await (await request({ ...actors[name], ...headers }, null, url)).json()
-    assert(!data.inbox?.some(n => [id, delayId, transferId].includes(n.id) ||
-      ['receiptInquiry', 'donorReceiptNotice', 'donorTransferInquiry'].includes(n.kind)), name + ' inbox')
+    assert(!data.inbox?.some(n => [id, delayId, transferId, depositId].includes(n.id) ||
+      ['receiptInquiry', 'donorReceiptNotice', 'donorTransferInquiry', 'studentDepositInquiry'].includes(n.kind)), name + ' inbox')
     return data
   }
   const hidden = data => {
@@ -356,5 +357,69 @@ async function run() {
   expected.match_events.find(event => event.id === transferId).studentRead = 1
   assert.deepEqual(await transferSnapshot(), expected)
   console.log('Private donor transfer inquiry passed for verified alumni, KST, older tabs, evidence checks and read-only dismissal')
+
+  // Reuse the held transfer. Only its student can see the new request to verify a deposit.
+  for (const [store, recipient] of [[db, 'student:recipient'], [practice, 'practice-student']]) {
+    await store.batch([
+      store.prepare('UPDATE requests SET student=? WHERE id=?').bind(recipient, claim),
+      store.prepare("UPDATE parts SET donor='student:donor' WHERE id=?").bind(share),
+      store.prepare("UPDATE match_events SET student=?,donor='student:donor' WHERE id=?").bind(recipient, sentId),
+      store.prepare(`UPDATE disputes SET student=?,donor='student:donor',role='donor',category='duplicate',
+        detail='고생했습니다 비공개신고원문',state='review',reviewed=?,studentAnswer='',studentAt=0,donorAnswer='paid',donorAt=?
+        WHERE id=?`).bind(recipient, opened + 1, opened + 2, missingId),
+      store.prepare("INSERT INTO match_events(id,ref,kind,amount,at,student,donor) VALUES(?,?,'studentDepositInquiry',0,?,?,NULL)")
+        .bind(depositId, missingId, opened + 3, recipient),
+    ])
+  }
+  const deposit = (await read('recipient', modern)).receiptInquiry
+  assert.deepEqual(deposit, { id: depositId, kind: 'studentDeposit', ref: share, message: deposit?.message })
+  for (const phrase of ['고생했습니다', '27,400원', '신고 확인 및 답변']) assert(deposit.message.includes(phrase), phrase)
+  const depositView = await read('recipient', current), legacyDeposit = await read('recipient', {})
+  assert.deepEqual(depositView.receiptInquiry, deposit)
+  assert.equal(depositView.config.urgent, '행사 공지')
+  assert(!legacyDeposit.receiptInquiry)
+  assert.match(legacyDeposit.config.urgent, /고생했습니다/)
+  assert.match(legacyDeposit.config.urgent, /행사 공지/)
+  assert.doesNotMatch(JSON.stringify([depositView, legacyDeposit]), /비공개신고원문/)
+  const noDeposit = data => {
+    assert(!data.receiptInquiry && !JSON.stringify(data).includes(depositId))
+    assert.doesNotMatch(data.config.urgent, /고생했습니다|신고 확인 및 답변/)
+  }
+  for (const headers of [current, {}]) {
+    for (const name of ['donor', 'other', 'guest', 'owner', 'anonymous']) noDeposit(await read(name, headers))
+    noDeposit(await read('owner', { ...headers, ...actors.recipient }))
+    noDeposit(await read('owner', { ...headers, ...actors.recipient }, '/api/practice?role=student'))
+  }
+  const untouched = await transferSnapshot()
+  await db.prepare("UPDATE student_mail SET school=0 WHERE student='student:recipient'").run()
+  noDeposit(await read('recipient', current))
+  await db.prepare("UPDATE student_mail SET school=1 WHERE student='student:recipient'").run()
+  for (const [table, column, invalid, valid, row] of [
+    ['match_events', 'student', 'student:other', 'student:recipient', depositId],
+    ['match_events', 'at', opened, opened + 3, depositId],
+    ['match_events', 'kind', 'matched', 'sent', sentId],
+    ['disputes', 'role', 'student', 'donor', missingId],
+    ['disputes', 'category', 'other', 'duplicate', missingId],
+    ['disputes', 'detail', '다른 신고', '고생했습니다 비공개신고원문', missingId],
+    ['disputes', 'donorAnswer', 'issue', 'paid', missingId],
+    ['disputes', 'studentAnswer', 'none', '', missingId],
+    ['disputes', 'studentAt', opened + 4, 0, missingId],
+    ['parts', 'state', 'sent', 'hold', share],
+  ]) {
+    const change = value => db.prepare('UPDATE ' + table + ' SET ' + column + '=? WHERE id=?').bind(value, row).run()
+    await change(invalid)
+    noDeposit(await read('recipient', current))
+    if (invalid === 'student:other') noDeposit(await read('other', current))
+    await change(valid)
+  }
+  await acknowledge('donor', depositId)
+  assert.deepEqual(await transferSnapshot(), untouched)
+  assert.deepEqual((await read('recipient')).receiptInquiry, deposit)
+  await acknowledge('recipient', depositId)
+  noDeposit(await read('recipient', current))
+  noDeposit(await read('recipient', {}))
+  untouched.match_events.find(event => event.id === depositId).studentRead = 1
+  assert.deepEqual(await transferSnapshot(), untouched)
+  console.log('Student deposit inquiry passed for private delivery, evidence, answer and receipt-safe dismissal')
 }
 run().finally(() => mf.dispose()).catch(error => { console.error(error); process.exitCode = 1 })
