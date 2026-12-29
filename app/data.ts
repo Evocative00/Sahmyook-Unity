@@ -24,7 +24,7 @@ export type Dispute={
  id:string;ref:string;parent:string;amount:number;role?:'student'|'donor'|'operator'|'legacy'|'auto';automatic?:1|null;mine?:'student'|'donor'
  category:keyof typeof disputeCategories;state:'open'|'review'|'paid'|'released'|'cancelled'|'unconfirmed'|'restored'
  opened:number;reviewed:number;closed:number;studentAnswer:Answer;donorAnswer:Answer;studentAt:number;donorAt:number
- version:number;detail?:string;resolution?:string;legacyDirect?:boolean;canReleaseOnce?:boolean;canRestoreSent?:boolean
+ version:number;detail?:string;resolution?:string;legacyDirect?:boolean;canReleaseOnce?:boolean;canRestoreSent?:boolean;canReleaseUnopenedDispute?:boolean
 }
 export type DisputeParty='student'|'donor'
 export type PartyHistory={ids:string[];rematches:{caseId:string;ref:string;at:number}[]}

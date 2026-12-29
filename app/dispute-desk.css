@@ -60,8 +60,8 @@
 .dd-pause p {color:inherit}
 .dd-restore {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:16px;border-radius:12px;background:var(--mint)}
 .dd-restore strong {color:var(--warn);font-size:.94rem}
-.dd-restore .agree {margin:4px 0}
-.dd-restore .btn {justify-self:end}
+.dd-restore .agree {min-height:44px;align-items:center;gap:10px}
+.dd-restore .btn {justify-self:end;max-width:100%;white-space:normal}
 .dd-answers b {font-size:1rem}
 .dd-parties {display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
 .dd-parties-head {margin-block:-6px}

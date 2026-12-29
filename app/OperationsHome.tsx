@@ -76,6 +76,7 @@ export function OperationsHome({data, go, run, practiceAvailable}:Props){
     {label:'영수증 삭제 재시도',count:queue.filter(r=>inReview(r,'cleanup',serverNow)).length,icon:Trash2,tab:'review',filter:'cleanup',tone:'warn'},
     {label:'인증 사진 삭제 재시도',count:enrollment.queue?.filter(r=>r.state!=='pending').length,icon:Trash2,tab:'mail',tone:'warn'},
     {label:'신고 종결 검토 가능',count:data.disputes?.filter(c=>c.state==='review'&&c.studentAnswer===c.donorAnswer&&['none','paid'].includes(c.studentAnswer)).length,icon:ClipboardCheck,tab:'disputes',filter:'ready'},
+    {label:'미열람 연결 해제 검토',count:data.disputes?.filter(c=>c.state==='review'&&c.canReleaseUnopenedDispute).length,icon:ClipboardCheck,tab:'disputes',filter:'unopened'},
     {label:'송금 알림 복원 검토',count:data.disputes?.filter(c=>c.state==='review'&&c.canRestoreSent).length,icon:ReceiptText,tab:'disputes',filter:'restore'},
     {label:'검토 후 24시간 무응답',count:data.disputes?.filter(c=>canCloseUnconfirmed(c,serverNow)).length,icon:Clock3,tab:'disputes',filter:'unanswered',tone:'warn'},
     {label:'정산 미대조',count:summary.unchecked,icon:ClipboardCheck,tab:'settle',filter:'unchecked'}

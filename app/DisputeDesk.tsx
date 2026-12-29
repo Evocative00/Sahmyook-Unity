@@ -42,29 +42,58 @@ function Reopen({item:c,run,data}:CaseProps){
     onConfirm={note=>void run('reopenDispute',{id:c.id,version:c.version,note,confirm:true},'새 신고로 재검토를 시작했습니다.')}/>
 }
 
+function ReleaseUnopened({item:c,run}:CaseProps){
+  const [checked,setChecked]=useState(false)
+  function release(){
+    if(!checked||!confirm([
+      '신고 '+showCode(c.id)+' · '+won(c.amount),
+      '이 연결만 해제하고 신고 금액을 후원 대기로 돌립니다. 기존 수령액은 유지됩니다.',
+      '학생과 후원자에게 처리 결과를 알립니다. 신고를 종결할까요?'
+    ].join('\n')))return
+    void run('releaseUnopenedDispute',{id:c.id,version:c.version,unopenedOnly:true,confirm:true},
+      '신고를 종결하고 '+won(c.amount)+'을 후원 대기로 돌렸습니다.')
+  }
+  return <section className="dd-restore" aria-label="계좌 미열람 연결 해제">
+    <h3>계좌 미열람 · 송금 표시 없음</h3>
+    <p>계좌 제공 동의 후 30분 이상 지났습니다. 학생은 미수령으로 답했고 후원자는 아직 답변하지 않았습니다.</p>
+    <p>이 연결의 <b>{won(c.amount)}</b>만 후원 대기로 돌립니다. 기존 수령액과 다른 연결은 유지되며 계좌 재등록이 필요하면 학생에게 자동으로 안내합니다.</p>
+    <label className="agree">
+      <input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/>
+      <span>신고 원문과 답변을 확인했습니다. 별도로 송금이나 입금이 있었다는 제보가 없습니다.</span>
+    </label>
+    <button type="button" className="btn main" disabled={!checked} onClick={release}>연결 해제 및 후원 대기 전환</button>
+  </section>
+}
+
 function RestoreSent({item:c,run,data}:CaseProps){
-  const [delayOnly,setDelayOnly]=useState(false)
+  const [checked,setChecked]=useState(false)
+  const senderName=c.category==='duplicate'
   const sentAt=data.queue.find(r=>r.id===c.parent)?.parts?.find(p=>p.id===c.ref)?.reportedAt
   function restore(){
-    if(!delayOnly||!confirm([
+    if(!checked||!confirm([
       '신고 '+showCode(c.id)+' · '+won(c.amount),
-      '신고만 종결하고 홈 후원 진행액에 수령 확인 대기로 다시 포함합니다.',
-      '학생 수령액과 기존 연결은 그대로 유지됩니다. 송금 알림을 복원할까요?'
+      ...(senderName?['입금자명 변경 문의로 처리합니다. 기존 입금 확인 팝업이 있다면 함께 종료됩니다.']:[]),
+      '신고를 종결하고 홈 후원 진행액에 수령 확인 대기로 다시 포함합니다.',
+      '학생 수령액과 기존 연결은 유지됩니다. 송금 알림을 복원하고 양측에 결과를 알릴까요?'
     ].join('\n')))return
-    void run('restoreSentDispute',{id:c.id,version:c.version,delayOnly:true,confirm:true},'신고를 종결하고 송금 알림을 복원했습니다.')
+    void run('restoreSentDispute',{id:c.id,version:c.version,confirm:true,
+      ...(senderName?{senderNameOnly:true}:{delayOnly:true})},'신고를 종결하고 송금 알림을 복원했습니다.')
   }
   return <section className="dd-restore" aria-label="송금 알림 복원">
-    <h3>학생의 수령 확인만 늦어졌나요?</h3>
+    <h3>{senderName?'입금자명 변경만 문의한 신고인가요?':'학생의 수령 확인만 늦어졌나요?'}</h3>
+    {senderName&&<strong>‘중복 송금’으로 접수된 신고입니다. 실제로 두 번 보냈을 가능성이 있거나 내용이 불분명하면 복원을 보류하세요.</strong>}
     {c.donorAnswer==='issue'&&<strong>후원자가 ‘아직 문제가 있어요’를 선택했습니다. 다른 문제가 남아 있으면 처리를 보류하세요.</strong>}
     <p>홈 후원 진행액에 <b>{won(c.amount)}</b>을 ‘수령 확인 대기’로 다시 반영합니다. 수령을 확정하거나 다른 후원자에게 재배정하지 않습니다.</p>
     <small>{sentAt&&data.serverNow-sentAt>=48*3600000
       ?'기존 송금 알림 후 48시간이 지나 복원 직후 미확인으로 자동 마감될 수 있습니다.'
       :'기존 송금 알림 시각'+(sentAt?'('+koreaStamp(sentAt)+')':'')+'부터 48시간 동안 학생의 응답이 없으면 자동 마감됩니다.'}</small>
     <label className="agree">
-      <input type="checkbox" checked={delayOnly} onChange={e=>setDelayOnly(e.target.checked)}/>
-      <span>신고 원문과 답변을 확인했습니다. 수령 확인 지연 외에 미입금, 금액 차이, 중복 송금 등 다른 문제는 없습니다.</span>
+      <input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/>
+      <span>{senderName
+        ?'신고 원문과 답변에서 입금자명 변경만 문의한 것을 확인했습니다. 중복 송금, 미입금, 금액 차이를 의심할 내용은 없습니다.'
+        :'신고 원문과 답변을 확인했습니다. 수령 확인 지연 외에 미입금, 금액 차이, 중복 송금 등 다른 문제는 없습니다.'}</span>
     </label>
-    <button type="button" className="btn main" disabled={!delayOnly} onClick={restore}>신고 종결 및 송금 알림 복원</button>
+    <button type="button" className="btn main" disabled={!checked} onClick={restore}>신고 종결 및 송금 알림 복원</button>
   </section>
 }
 
@@ -76,7 +105,7 @@ function Decision({item:c,run,data}:CaseProps){
     return <div className="row dd-action">
       <span>{disputePause}</span>
       <button type="button" className="btn main" onClick={()=>{
-        if(confirm('신고 '+showCode(c.id)+' · '+won(c.amount)+'\n이 신고의 검토를 시작할까요?'))
+        if(confirm('신고 '+showCode(c.id)+' · '+won(c.amount)+'\n학생과 후원자에게 알림이 갑니다. 검토를 시작할까요?'))
           void run('startDispute',{id:c.id,version:c.version},'신고 검토를 시작했습니다.')
       }}>검토 시작</button>
     </div>
@@ -88,7 +117,8 @@ function Decision({item:c,run,data}:CaseProps){
     {c.state==='unconfirmed'&&<Reopen item={c} run={run} data={data}/>}
   </>
   const unanswered=canCloseUnconfirmed(c,data.serverNow)
-  const restore=c.canRestoreSent&&<RestoreSent item={c} run={run} data={data}/>
+  const action=c.canReleaseUnopenedDispute?<ReleaseUnopened item={c} run={run} data={data}/>:
+    c.canRestoreSent&&<RestoreSent item={c} run={run} data={data}/>
   if(c.canReleaseOnce&&!unanswered&&c.studentAnswer==='none'&&!c.donorAnswer)return <div className="dd-pause">
     <strong>후원자 미응답 · 송금 여부 미확인</strong>
     <p>{data.queue.find(r=>r.id===c.parent)?.parts?.find(p=>p.id===c.ref)?.reportedAt
@@ -101,7 +131,7 @@ function Decision({item:c,run,data}:CaseProps){
       }}>이번 건만 후원 대기로 전환</button>
     </div>
   </div>
-  if(!ready(c)&&!unanswered)return restore||<div className="dd-pause">
+  if(!ready(c)&&!unanswered)return action||<div className="dd-pause">
     <strong>{issue(c)?'추가 확인 필요':'양측 답변 대기'}</strong>
     <p>{issue(c)?'양측 답변이 다르거나 문제가 남았습니다. 계좌번호와 다른 거래를 가린 이체확인증과 입금 내역에서 거래 시각·금액·처리 결과를 대조하세요.':'학생과 후원자가 각각 입금 내역과 송금 여부를 확인해야 합니다.'} 양측이 같은 결과를 확인할 때까지 수령 처리와 재배정을 보류합니다.</p>
     {!issue(c)&&c.reviewed>0&&(!c.studentAnswer||!c.donorAnswer)&&
@@ -127,10 +157,10 @@ function Decision({item:c,run,data}:CaseProps){
       ...(result==='unconfirmed'?{contacted:true}:{})},stateNames[result]+' 처리로 신고를 종결했습니다.')
   }
   return <div className="dd-end">
-    {restore}
+    {action}
     {unanswered&&<>
       <div className="dd-pause">
-        <strong>{restore?'미확인 종료 · ':''}검토 시작 후 24시간 경과 · 답변 누락</strong>
+        <strong>{action?'미확인 종료 · ':''}검토 시작 후 24시간 경과 · 답변 누락</strong>
         <p>한쪽 이상이 답변하지 않았습니다. 양측에 추가 송금 중단을 안내하고 거래 내역을 확인해 주세요.</p>
       </div>
       <label className="agree"><input type="checkbox" checked={contacted} onChange={e=>setContacted(e.target.checked)}/>
@@ -208,8 +238,9 @@ function PartyHistories({item,history}:HistoryProps){
 }
 
 function CaseRow({item:c,run,review,data,history}:CaseProps&Pick<Props,'review'>&HistoryProps){
-  const badge=!active(c)?'closed':canCloseUnconfirmed(c,data.serverNow)?'unanswered':issue(c)?'issue':ready(c)?'ready':'waiting'
-  const labels=badge==='closed'?closedLabel(c):badge==='unanswered'?'24시간 무응답':badge==='issue'?'추가 확인':badge==='ready'?'양측 일치':'답변 대기'
+  const choice=c.canReleaseUnopenedDispute?'해제 검토':c.canRestoreSent?'복원 검토':''
+  const badge=!active(c)?'closed':canCloseUnconfirmed(c,data.serverNow)?'unanswered':issue(c)?'issue':ready(c)||choice?'ready':'waiting'
+  const labels=badge==='closed'?closedLabel(c):badge==='unanswered'?'24시간 무응답':badge==='issue'?'추가 확인':badge==='ready'?choice||'양측 일치':'답변 대기'
   return <details className="dd-case">
     <summary>
       <span className="dd-main"><strong>{disputeTitle(c)}</strong><small>신고 {showCode(c.id)}</small></span>
@@ -254,7 +285,7 @@ function CaseRow({item:c,run,review,data,history}:CaseProps&Pick<Props,'review'>
 }
 
 export function DisputeDesk({data,run,review,initial}:Props){
-  const [filter,setFilter]=useState(initial==='open'?'active':['ready','restore','restored','unanswered','unconfirmed'].includes(initial)?initial:'all')
+  const [filter,setFilter]=useState(initial==='open'?'active':['ready','unopened','restore','restored','unanswered','unconfirmed'].includes(initial)?initial:'all')
   const [query,setQuery]=useState(initial.startsWith('ref:')?initial.slice(4):'')
   const [limit,setLimit]=useState(20)
   const history=useMemo(()=>historyIndex(data.disputes||[],data.disputeHistory),[data.disputes,data.disputeHistory])
@@ -269,6 +300,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
       case 'closed':return !active(c)
       case 'issue':return active(c)&&issue(c)
       case 'ready':return c.state==='review'&&ready(c)
+      case 'unopened':return c.state==='review'&&c.canReleaseUnopenedDispute
       case 'restore':return c.state==='review'&&c.canRestoreSent
       case 'unanswered':return canCloseUnconfirmed(c,data.serverNow)
       default:return c.state===filter
@@ -283,7 +315,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
         <div>추가 확인<strong>{pending.filter(issue).length}건</strong></div>
         <div>미종결 금액<strong>{won(pending.reduce((sum,c)=>sum+c.amount,0))}</strong></div>
       </div>
-      <p>양측이 전액 입금이나 미송금에 동의하면 수령 처리하거나 연결을 해제할 수 있습니다. 후원자가 학생의 수령 확인 지연만 신고한 경우 검토를 시작한 뒤 송금 알림을 복원할 수 있습니다. 검토 후 24시간이 지나도 한쪽 이상이 무응답이면 양측에 연락을 시도한 뒤 미확인 종료할 수 있습니다. 답변이 다르거나 미해결 문제가 있으면 계속 보류합니다.</p>
+      <p>검토를 시작하면 신고별로 가능한 처리가 표시됩니다. 계좌 미열람 건은 연결 해제를, 수령 확인 지연이나 입금자명 변경 문의는 송금 알림 복원을 검토하세요. 답변이 다르거나 입금 문제가 남아 있으면 처리를 보류하세요.</p>
       <div className="dd-filters">
         <label><Search size={18} aria-hidden="true"/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setLimit(20)}}
           aria-label="신고·신청·연결 번호 검색" placeholder="신고·신청·연결 번호 검색"/></label>
@@ -291,6 +323,7 @@ export function DisputeDesk({data,run,review,initial}:Props){
           <option value="all">전체 상태</option><option value="active">미종결 전체</option>
           <option value="open">신고 접수</option><option value="review">검토 중</option>
           <option value="issue">추가 확인</option><option value="ready">종결 검토 가능</option>
+          <option value="unopened">미열람 연결 해제 검토</option>
           <option value="restore">송금 알림 복원 검토</option><option value="restored">송금 알림 복원 완료</option>
           <option value="unanswered">검토 후 24시간 무응답</option><option value="unconfirmed">미확인 종료</option>
           <option value="closed">종결 전체</option><option value="paid">수령 확인 종결</option>
