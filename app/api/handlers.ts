@@ -846,7 +846,10 @@ export async function performAction(req:Request,practice?:PracticeRole){
       AND (?=1 OR NOT EXISTS(SELECT 1 FROM prior WHERE parent=candidate.id AND state='done')
         AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.donor=? AND t.parent=candidate.id))
       ${instantOnly?'AND payout IS NOT NULL AND heldAccount IS NULL AND payoutUntil>'+serverTime:''}
-    ORDER BY created,id LIMIT 1`
+    ORDER BY EXISTS(SELECT 1 FROM match_events pr
+      WHERE pr.kind='nextMatchPriority' AND pr.ref=candidate.id AND pr.student=candidate.student
+        AND pr.donor IS NULL AND pr.amount=candidate.available) DESC,
+      created,id LIMIT 1`
   const args=[user,user,user,max,+split,cfg.rev,version,version,user,ceiling,...(checkWaiver?[user]:[]),practice?1:0,user]
   if(instantOnly)args.push(created)
   const row=await assignOffer({candidate,args,partId,user:user!,max,sender,cheer:cheer||null,created,expiresAt,

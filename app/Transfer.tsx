@@ -211,10 +211,11 @@ function LateReport({t,run}:{t:TransferTimeout;run:Run}){
    </div></>}
   <AskOperator/>
  </>
- return <button type="button" className="link transfer-late" onClick={()=>{
+ const label=student?'뒤늦게 입금됐다면 신고하기':'이미 송금했다면 신고하기'
+ return <button type="button" className="btn soft transfer-late" aria-label={label+' · 연결 '+showCode(t.id)} onClick={()=>{
   if(window.confirm(won(t.amount)+' · 연결 '+showCode(t.id)+'\n'+(student?'은행 앱에서 이 연결의 입금을 확인했나요?':'은행 앱에서 이 연결로 이체를 완료한 내역이 있나요?')+' 운영진이 확인할 때까지 이 신청의 새 후원 연결을 잠시 멈춥니다.'))
    void run('reportLate',{id:t.id,confirm:true},student?'입금 사실을 운영진에게 알렸어요.':'송금 사실을 운영진에게 알렸어요. 다시 송금하지 마세요.')
- }}>{student?'이 연결로 입금된 내역이 있어요':'이미 이 계좌로 송금했어요'}</button>
+ }}>{label}</button>
 }
 
 // The donor's ended connections. The amount already belongs to the pool again.
@@ -225,7 +226,7 @@ export function LapsedGifts({items,run,canGive}:{items?:TransferTimeout[];run:Ru
   <h3>후원 연결이 종료되었습니다.</h3>
   {!t.lateAt&&<p>{t.releasedBy==='exception'
    ?'송금 여부를 확인하지 못해 운영자가 예외적으로 연결을 해제했어요. 이미 이체했다면 아래에서 알려 주세요.'
-   :'미송금으로 종료된 금액은 다른 후원자와 연결될 수 있습니다.'}</p>}
+   :'이 금액은 다른 후원자와 연결될 수 있어요.'}</p>}
   <p><b>이전에 확인한 계좌로 송금하지 말아 주세요.</b></p>
   <span className="small">연결 {showCode(t.id)}</span>
   {i===0&&canGive&&!openLate(t)&&<a className="btn main" href="#give"><Heart aria-hidden="true"/>다른 후원 참여하기</a>}
@@ -243,9 +244,10 @@ export function PastConnections({r,run}:{r:RecordView;run:Run}){
   {r.needsRematchPayout?null:waiting?<p>교통비 신청은 유지되며 새로운 후원자를 기다리고 있습니다. 다시 신청하지 않아도 돼요.</p>
    :r.frozen?<p>송금 여부를 확인하는 동안 새 후원 연결을 잠시 멈췄어요. 교통비 신청은 그대로 유지돼요.</p>
    :r.state==='ready'&&<p>교통비 신청은 유지되며 새로운 후원자와 연결됐어요. ‘학생 동의 대기’인 연결만 계좌 제공 여부를 선택해 주세요.</p>}
+  {items.some(t=>!t.lateAt)&&<p className="small">이전 후원자의 입금을 은행 앱에서 확인한 경우에만 해당 연결을 신고해 주세요.</p>}
   {items.map(t=><div key={t.id} id={'past-'+t.id} tabIndex={-1} className="stack">
    <span className="small">연결 {showCode(t.id)} · {won(t.amount)}</span>
-   {t.releasedBy==='exception'&&<p>송금 여부를 확인하지 못해 운영자가 예외적으로 연결을 해제했어요. 이전 후원자에게 다시 송금을 요청하지 마세요.{!t.lateAt&&' 입금이 확인되면 아래에서 바로 알려 주세요.'}</p>}
+   {t.releasedBy==='exception'&&<p>송금 여부를 확인하지 못해 운영자가 예외적으로 연결을 해제했어요. 이전 후원자에게 다시 송금을 요청하지 마세요.</p>}
    <LateReport t={t} run={run}/>
   </div>)}
  </section>

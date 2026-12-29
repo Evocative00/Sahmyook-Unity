@@ -34,7 +34,7 @@
 .transfer-account dd b{display:block;font-size:clamp(1rem,5vw,1.25rem);font-variant-numeric:tabular-nums;letter-spacing:-.025em;user-select:all}
 .transfer-copy{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--green);font-weight:600;font-size:.9375rem}
 .transfer-choices{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
-.transfer-late{justify-self:start;padding-inline:0;min-height:44px;text-align:left;color:var(--body)}
+.btn.transfer-late{min-width:0;margin-top:4px;padding-inline:10px;border:1px solid currentColor;background:var(--mint);color:var(--green);text-wrap:balance}
 .transfer-hide{min-height:44px;color:var(--body)}
 .transfer-help .help-link{min-height:44px}
 .transfer-past .stack{gap:4px}

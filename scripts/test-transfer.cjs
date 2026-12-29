@@ -836,6 +836,59 @@ async function confirmationForm(donor, max = 5000) {
     confirmConsent: true, configRev: config.rev, matchVersion }
 }
 
+async function prioritizeNext(id, owner, amount) {
+  await db.prepare("INSERT INTO match_events(id,ref,kind,amount,at,student) VALUES(?,?,'nextMatchPriority',?,?,?)")
+    .bind(hex(16), id, amount, now, 'student:' + owner).run()
+}
+
+test('next-match priority ranks only eligible claims and expires with the first partial offer', async () => {
+  await clean()
+  const s = await student(), other = await student(), donor = guest()
+  const earlier = await claim(other, 15000, now - minute), id = await claim(s, 11600)
+  await enableConfirmation(earlier, other)
+  await enableConfirmation(id, s)
+  const before = await view(s)
+  await prioritizeNext(id, s, 11600)
+  assert.deepEqual((await view(s)).inbox, before.inbox)
+  const form = await confirmationForm(donor)
+  await api(donor, 'match', await instantForm(donor), 409)
+  await api(donor, 'match', { ...form, split: false }, 409)
+  await api(donor, 'match', { ...form, confirmConsent: false }, 400)
+  assert.equal(await notices(id, 'nextMatchPriority'), 1)
+  const first = await api(donor, 'match', form)
+  const offer = await part(first.id)
+  assert.equal(offer.parent, id)
+  assert.equal(offer.state, 'offered')
+  assert.equal(offer.payment, null)
+  await act(donor, 'reveal', first.id, {}, 403)
+  assert.equal(await notices(id, 'nextMatchPriority'), 0)
+  assert.equal(await notices(id, 'matchPriorityUsed'), 1)
+  assert.doesNotMatch(JSON.stringify(await view(s)), /nextMatchPriority|matchPriorityUsed/)
+  now = offer.expiresAt
+  const next = guest()
+  const gift = await api(next, 'match', await confirmationForm(next))
+  assert.equal(await part(first.id), null)
+  assert.equal((await part(gift.id)).parent, earlier)
+})
+
+test('the next-match flag cannot override self-exclusion or be consumed twice by concurrent pledges', async () => {
+  await clean()
+  const s = await student(), other = await student()
+  const id = await claim(s, 15000)
+  await enableConfirmation(id, s)
+  await prioritizeNext(id, s, 15000)
+  await api(s, 'match', await confirmationForm(s), 409)
+  const earlier = await claim(other, 20000, now - minute)
+  await enableConfirmation(earlier, other)
+  const donors = [guest(), guest()]
+  const forms = await Promise.all(donors.map(who => confirmationForm(who)))
+  const gifts = await Promise.all(donors.map((who, i) => api(who, 'match', forms[i])))
+  assert.equal(gifts.length, 2)
+  assert.equal(await count('parts', 'parent=?', id), 1)
+  assert.equal(await count('parts', 'parent=?', earlier), 1)
+  assert.equal(await notices(id, 'matchPriorityUsed'), 1)
+})
+
 test('confirmation checkout considers only matching flags and never consumes private or instant grants', async () => {
   await clean()
   const s = await student(), other = await student(), donor = guest()
