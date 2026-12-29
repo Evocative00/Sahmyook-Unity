@@ -23,6 +23,7 @@ type Props={
  onBusy:(value:boolean)=>void
  eventDate:string
  ktxEnabled:boolean
+ lateParking?:boolean
  report:ReturnType<typeof useReceiptScan>
  amount:number
  apply:(value:number)=>void
@@ -81,7 +82,7 @@ function ParkingExample({eventDate}:Pick<Props,'eventDate'>){
  </figure>
 }
 
-export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,eventDate,ktxEnabled,report,amount,apply}:Props){
+export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,eventDate,ktxEnabled,lateParking,report,amount,apply}:Props){
  const [errors,setErrors]=useState<string[]>([])
  const preview=useRef<HTMLDialogElement>(null),example=useRef<HTMLDialogElement>(null)
  const revision=useRef(0),area=useRef<HTMLDivElement>(null)
@@ -96,6 +97,7 @@ export function GuidedReceipt({mode,direction,photos,index,onChange,busy,onBusy,
   :taxi?'카카오 T 앱의 ‘택시 이용 상세’ 화면만 받아요.'
   :transit?'행사에 오간 구간만 환승 내역과 함께 캡처해 주세요.'
   :coach?'출발 전에도 결제한 승차권의 영수증을 올릴 수 있어요. 결제 내역이 없는 예약 화면이나 취소·환불한 표는 사용할 수 없어요.'
+  :parking&&lateParking?'12월 28일 또는 총회 폐회 후 29일 새벽에 결제한 교내 주차 영수증이나 카드 결제 상세 화면 한 장을 올려 주세요. 정기권은 제외해 주세요.'
   :parking?'총회 당일 교내 일일 주차비를 낸 분이 주차 영수증 또는 카드 결제 상세 화면 한 장을 올려 주세요. 정기권은 제외해 주세요.'
   :'KTX·버스·지하철·택시·교내 주차비는 각각 해당 항목을 선택해 주세요.'
  const keep=ktx?'이용 일시, 출발·도착역, 실결제액':taxi?(direction?inbound?'도착지의 ':'출발지의 ':'')+'학교명, 이용 일시, 결제 금액'

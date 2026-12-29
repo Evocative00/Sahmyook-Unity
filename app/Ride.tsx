@@ -75,6 +75,7 @@ export function Note({children}:{children:ReactNode}){return <div className="not
 export function Result({children,link='home',label='홈으로'}:{children:ReactNode,link?:string,label?:string}){return <div className="box blank"><Route size={36}/><p>{children}</p><a className="btn soft" href={'#'+link}>{label}</a></div>}
 function additionalClaim(d:Dashboard,access:ReturnType<typeof eligibility>){
  const {left,canSelf,canGroup,canInbound,canOutbound}=access
+ if(access.lateParkingUntil)return ['#apply','교내 주차비 신청하기',time(access.lateParkingUntil)+'까지'] as const
  if(d.restriction||!d.config.accepting||!d.mine.length||alumniAccount(d)||(!canSelf&&!canGroup))return
  const label=!canSelf?'조별 택시비':canInbound&&canOutbound?'개인 교통비':canInbound?'오는 길':'귀갓길'
  // The ordinary #apply link from the taxi ticket defaults to the group form.
@@ -113,8 +114,8 @@ function Home({data,offset}:{data:Dashboard;offset:number}){
   <Share appKey={c.kakao}/>
   <Support contact={c.contact} mode="menu"/>
  </section>
- <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>학생 신청 {c.accepting?'접수 중':'닫힘'}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
- <p className="event-notice">{c.notice||(c.accepting?'학교 메일과 수윙스로 재학 인증을 마치고 교통비를 신청하세요.':c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</p>
+ <section className="box"><div className="row"><h2>{c.name}</h2><div className="event-status"><span className={'tag '+(!c.accepting?'off':'')}>{access.lateParkingUntil?'일반 접수 마감':'학생 신청 '+(c.accepting?'접수 중':'닫힘')}</span><span className={'tag '+(!c.funding?'off':'')}>후원 연결 {c.funding?'진행 중':'닫힘'}</span></div></div>
+ <p className="event-notice">{c.notice||(access.lateParkingUntil?'이 계정은 교내 주차비 1건을 추가 접수할 수 있어요.':c.accepting?'학교 메일과 수윙스로 재학 인증을 마치고 교통비를 신청하세요.':c.funding?'기존에 접수된 신청의 후원 연결만 진행 중입니다.':c.date?'현재 새 신청과 후원 연결은 받지 않습니다. 기존 건은 내역에서 확인하세요.':'행사를 준비하고 있어요. 일정과 접수 안내를 이곳에 공지합니다.')}</p>
  <dl className="event-facts">{[['총회 날짜',formatDate(c.date)],['장소',c.place||'추후 공지'],['1인 지원 한도',c.cap?won(c.cap):'추후 공지']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
  {(stage==='event'||stage==='return'||stage==='settle')&&c.date===ktxEvent&&!c.urgent&&
   <AssemblyNotice key={stage} stage={stage} offset={offset} photos={c.ktxMode===ktxPhotoMode}/>}
@@ -188,7 +189,7 @@ export function Card({r,run,student,approved,practice=false,safety}:{r:RecordVie
  return <article className="box stack" tabIndex={-1} id={'record-'+r.id}><RecordHead r={r} personal={!practice} student={student}/>
  {r.alumni&&<AlumniBadge>{student?'삼육대 동문 인증 후원자':'동문 인증 표시 중'}</AlumniBadge>}
  {r.cheer&&<div className="cheer"><b><Heart size={17} fill="currentColor"/>{student?'후원자가 보낸 응원':'내가 보낸 응원'}</b><p>{r.cheer}</p></div>}
- {s==='pending'&&<p>{r.ktx?.hold||(student&&r.safetyHold?'운영자가 결제 내역과 신청 금액을 추가로 확인하고 있어요. 확인이 끝날 때까지 후원 연결을 보류합니다.':'운영자가 증빙을 확인하고 있어요.')}</p>}
+ {s==='pending'&&<p>{r.lateParking?'운영진이 총회 참석 여부와 주차비 결제 내역을 확인하고 있어요.':r.ktx?.hold||(student&&r.safetyHold?'운영자가 결제 내역과 신청 금액을 추가로 확인하고 있어요. 확인이 끝날 때까지 후원 연결을 보류합니다.':'운영자가 증빙을 확인하고 있어요.')}</p>}
  {s==='ready'&&!r.parts?.length&&!r.timeouts?.length&&!r.needsRematchPayout&&<p>{student&&r.restricted?'신청 제한으로 새 후원 연결을 멈췄어요.':practice||r.payoutRegistered&&!r.confirmPayout?'후원자를 기다리고 있어요.':'심사를 통과했어요. 즉시 후원을 받으려면 계좌 제공 동의가 필요해요.'}</p>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&<PayoutSetting key={r.rev} r={r} run={run}/>}
  {student&&!practice&&!r.parent&&(s==='pending'||s==='ready')&&typeof r.matchMail==='boolean'&&
@@ -327,7 +328,7 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
    <a href="#verify">{label}{!verified&&d.enrollment.state!=='pending'?' · 증빙 제출하기':''}<ChevronRight size={16}/></a>
   </section>
   {d.restriction&&<StudentRestriction key={d.restriction.rev} restriction={d.restriction} run={run}/>}
-  <KtxCheckin data={d} run={run}/>
+  {!access.lateParkingUntil&&!access.hasLateParking&&<KtxCheckin data={d} run={run}/>}
   <MyDisputes data={d} run={run}/>
   <div className="account-tabs" role="group" aria-label="내역 선택">
    {([['apply','교통비 신청',d.mine.length],['taxi','택시 동행',new Set([...(d.taxi.currents||[]),...(d.taxi.settlements||[])].map(t=>t.direction)).size||Number(!!(trip||settled))],['sponsor','후원 내역',incoming.length+d.giving.length]] as const).map(([id,title,n])=>
@@ -342,8 +343,11 @@ function History({data:d,run,focus,safety}:Screen&{focus?:RecordFocus;safety:Pay
    <div className="row"><h2>내 교통비 신청</h2>
     {!awaitingRecord&&d.mine.length>0&&access.approved&&<span className="small">{access.hasParking?'교내 주차비 신청 완료':access.complete&&access.left?'양쪽 모두 신청 완료':'남은 한도 '+won(access.left)}</span>}
    </div>
-   {!awaitingRecord&&extra&&<a className="btn main" href={extra[0]}><Ticket aria-hidden="true"/>{extra[1]}</a>}
-   {d.mine.length?list(d.mine,true):!awaitingRecord&&!d.restriction&&<Result link={d.config.accepting&&!alumniAccount(d)?'apply':'home'} label={d.config.accepting&&!alumniAccount(d)?'교통비 신청하기':'행사 안내 보기'}>아직 신청한 교통비가 없어요.</Result>}
+   {!awaitingRecord&&extra&&<>
+    {access.lateParkingUntil&&<p className="small">{extra[2]} 교내 주차비 1건을 추가 접수할 수 있어요.</p>}
+    <a className="btn main" href={extra[0]}><Ticket aria-hidden="true"/>{extra[1]}</a>
+   </>}
+   {d.mine.length?list(d.mine,true):!extra&&!awaitingRecord&&!d.restriction&&<Result link={d.config.accepting&&!alumniAccount(d)?'apply':'home'} label={d.config.accepting&&!alumniAccount(d)?'교통비 신청하기':'행사 안내 보기'}>아직 신청한 교통비가 없어요.</Result>}
   </section>}
   {tab==='taxi'&&(trip||settled?<MyTaxi data={d} run={run}/>:<Result link={alumniAccount(d)?'home':'taxi'} label={alumniAccount(d)?'행사 안내 보기':'택시 동행 찾기'}>참여 중이거나 출발이 확정된 택시가 없어요.</Result>)}
   {tab==='sponsor'&&<>
@@ -662,7 +666,8 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const warning=error||(!loading&&readError?readError.title+' '+readError.help:'')
  const studentsOnly=alumniAccount(d)&&(page==='apply'||page==='taxi'&&!d.taxi.current&&!d.taxi.settlement)
  const menuCall=!consolePage&&page!=='taxi'&&page!=='login'&&page!=='verify'
- const guided=page==='apply'&&!d.restriction&&!studentsOnly&&!!d.config.accepting&&eligibility(d).canSelf
+ const access=eligibility(d)
+ const guided=page==='apply'&&!d.restriction&&!studentsOnly&&(!!d.config.accepting||!!access.lateParkingUntil)&&access.canSelf
  const notices=usePhotoDeadline(d,offset)
  const photoInvite=!consolePage&&!loading&&!guided&&d.mail.verified&&notices.find(n=>n.kind==='photoInvite'&&!n.read)
  const invite=!consolePage&&!loading&&d.mail.verified&&!guided&&d.inbox.find(n=>
@@ -733,7 +738,7 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!guided&&heading}
  <fieldset disabled={busy}>{page==='verify'||page==='login'?<Verify {...props} login={page==='login'}/>:page==='guide'?<Guide c={d.config}/>:page==='admin'?(d.admin&&consolePage?<Administration {...props} practiceAvailable={practiceAvailable}/>:<Result>운영자 계정으로만 접근할 수 있습니다.</Result>):studentsOnly?<Result link="give" label="후원하기">교통비 신청과 택시 동행은 재학생만 이용할 수 있어요. 동문 계정으로는 후원에 참여할 수 있습니다.</Result>:page==='apply'&&d.restriction?
  <Result link="me" label="제한 사유와 이의 신청 보기">현재 교통비 신청이 제한됐어요. 마이페이지에서 제한 사유를 확인하거나 이의를 신청할 수 있어요.</Result>:page==='apply'?<ServerOffset.Provider value={offset}>
-  <div className="stack">{!guided&&(!d.config.accepting||!eligibility(d).canGroup)&&<KtxCheckin {...props}/>}<Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}
+  <div className="stack">{!guided&&!access.hasLateParking&&(!d.config.accepting||!access.canGroup)&&<KtxCheckin {...props}/>}<Application {...props} guard={applicationGuard} draft={draft} save={saveDraft} preferPersonal={route===personalRoute}
    refresh={refresh} legacyIntro={guided?heading:undefined}/></div></ServerOffset.Provider>:page==='give'?
  <div className="stack"><DonateForm key={d.matchVersion} {...props}/><FundingBoard data={d}/></div>:
  page==='funding'?<div className="stack"><FundingBoard data={d}/><a className="btn main" href="#give">후원하기</a></div>:

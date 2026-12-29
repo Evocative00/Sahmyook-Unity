@@ -52,7 +52,7 @@ async function scanPhoto({src,file,busKind,busFile,parking}:Source,signal:AbortS
 }
 
 export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,date:string,ktxEnabled:boolean,practice=false,
- allocation?:ReceiptAllocation[]|Partial<ReceiptAllocation>){
+ allocation?:ReceiptAllocation[]|Partial<ReceiptAllocation>,lateParking=false){
  const first=pics[0]?.src,second=pics[1]?.src,a=pics[0]?.taxi?.file,b=pics[1]?.taxi?.file
  const firstKind=pics[0]?.bus?.kind,secondKind=pics[1]?.bus?.kind
  const firstBus=pics[0]?.busFile,secondBus=pics[1]?.busFile
@@ -141,7 +141,7 @@ export function useReceiptScan(pics:ReceiptPic[],inbound:number,outbound:number,
   outbound>0&&!pics.some(p=>p.taxi?.direction==='outbound')?'귀갓길':'')
  const wrongTaxi=readings.some(r=>r.wrongMode)
  const wrongRail=date===ktxEvent&&readings.some((r,i)=>r.railDetected&&!pics[i]?.ktx)
- const needsCheckin=!practice&&requiresCheckin(date,receipts)
+ const needsCheckin=!practice&&!(lateParking&&parking&&receipts.length===1)&&requiresCheckin(date,receipts)
  const unavailable=!ktxEnabled&&(needsCheckin||ktx||coach||wrongRail)
  const wrongMode=wrongTaxi||wrongRail||unavailable
  const checked=ktx||hasBus||parking?checkClaimReceipts(receipts,{inbound,outbound,eventDate:date,photoCount:pics.length,group:false}):null

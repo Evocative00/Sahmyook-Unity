@@ -16,6 +16,20 @@ const dashboard = (changes = {}) => ({
   ...changes,
 })
 const leader = {verified: true, settlement: {id: 'group', leader: true}}
+test('마감 후 지정 계정은 기한 안에 주차비만 신청할 수 있다',()=>{
+ for(const ktxMode of ['','photo-v1']){
+  const config={cap:20000,date:'2026-12-28',ktxMode,stage:'settle',funding:1,accepting:0}
+  const view=dashboard({taxi:leader,config,serverNow:100,lateParkingUntil:200})
+  const access=eligibility(view)
+  assert.equal(access.lateParkingUntil,200)
+  assert(access.canParking&&access.canSelf&&!access.canGroup&&!access.canInbound&&!access.canOutbound)
+  for(const change of [{lateParkingUntil:undefined},{serverNow:200},{restriction:{}},{mail:{verified:false}},
+   {enrollment:{state:'pending'}},{config:{...config,funding:0}},{config:{...config,date:'2027-01-01'}},
+   {mine:[{state:'ready',amount:10000,inbound:10000}]}]){
+   assert.equal(eligibility({...view,...change}).lateParkingUntil,undefined)
+  }
+ }
+})
 test('주차비 학생·일반 요금 초과는 실결제 확인을 안내하되 금액만으로 신청을 차단하지 않는다',()=>{
  assert.equal(parkingAmountNotice(10000),'')
  assert.match(parkingAmountNotice(10001),/학생증/)

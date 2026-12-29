@@ -33,11 +33,16 @@ export function eligibility(d:Dashboard){
  }
  const approved=d.mail?.verified===true&&d.enrollment.state==='approved'
  const hasParking=claims.some(r=>r.parking)
+ const hasLateParking=claims.some(r=>r.lateParking)
  const canApply=approved&&left>0&&!hasParking
- const canInbound=canApply&&!inboundTaken,canOutbound=canApply&&!outboundTaken
- const canParking=canApply&&!claims.length&&d.config.date===ktxEvent&&d.config.ktxMode===ktxPhotoMode
+ const parkingAvailable=canApply&&!claims.length&&d.config.date===ktxEvent
+ const lateParkingUntil=parkingAvailable&&!d.restriction&&!d.config.accepting&&d.config.stage==='settle'&&d.config.funding&&
+  d.lateParkingUntil&&d.lateParkingUntil>d.serverNow?d.lateParkingUntil:undefined
+ const canInbound=canApply&&!lateParkingUntil&&!inboundTaken,canOutbound=canApply&&!lateParkingUntil&&!outboundTaken
+ const canParking=parkingAvailable&&(!!lateParkingUntil||d.config.ktxMode===ktxPhotoMode)
  const complete=hasParking||inboundTaken&&outboundTaken&&!groupAvailable||!left&&claims.length>0
- return {used,left,canInbound,canOutbound,canParking,hasParking,canSelf:canInbound||canOutbound,canGroup:canApply&&groupAvailable,pendingBills,approved,complete}
+ return {used,left,canInbound,canOutbound,canParking,hasParking,hasLateParking,lateParkingUntil,
+  canSelf:!!lateParkingUntil||canInbound||canOutbound,canGroup:canApply&&!lateParkingUntil&&groupAvailable,pendingBills,approved,complete}
 }
 // Drafts can outlive a dashboard refresh or a claim filed on another device.
 export function availableFares(fares:Fares|undefined,canInbound:boolean,canOutbound:boolean):Fares{

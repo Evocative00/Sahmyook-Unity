@@ -46,6 +46,7 @@ export function validDisputeText(text:string){
 }
 export type ClaimRestriction={note:string;at:number;appeal?:string;rev:number}
 export type RecordView = {
+ lateParking?:boolean
  duplicates?:{id:string;reason:string}[];receiptAmounts?:import('./receipt-amounts').ReceiptAmount[]
  safetyDecision?:{at:number;note:string;duplicate:boolean}
  restricted?:boolean;safetyHold?:boolean;reviewToken?:string;safetyReasons?:string[];hasReceiptRef?:boolean[]
@@ -95,6 +96,7 @@ export type ProofStorage={
  reviewPending:number;retryPending:number
 }
 export type Dashboard={
+ lateParkingUntil?:number
  pendingReceiptExempt?:boolean
  restrictions?:(ClaimRestriction&{id:string})[];restriction?:ClaimRestriction
  ktxCheckinAt?:number;ktxMission?:import('./ktx-checkin').KtxMission;ktxQueue?:import('./ktx-checkin').KtxReview[];health?:import('./health').Health;

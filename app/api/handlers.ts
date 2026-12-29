@@ -11,6 +11,7 @@ import {campusNames} from '../campus-names'
 import {practiceMark} from '../kakao-rules'
 import {checkClaimReceipts} from '../kakao-claim'
 import {ktxEvent} from '../ktx'
+import {lateParkingCode,parkingDeadline} from '../late-parking-server'
 import {checkinHold,checkinRequired,inWindow,photoInviteDeadline,photoInviteTitle,ktxPhotoMode,requiresCheckin,type KtxMission,type KtxReview} from '../ktx-checkin'
 import {approvedTime,missionList,MissionError,ownMission,publicMission,reviewMission,studentMission} from '../mission-server'
 import {reviewQueue} from '../mission-photo'
@@ -323,6 +324,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const info:RecordView={...review(r),timeouts:history,frozen:history?.some(t=>t.lateAt&&!t.lateClosedAt)||undefined,state,parts:children,received:r.state==='done'?r.amount:r.received||0,remaining:r.state==='ready'?r.amount-children.reduce((n,p)=>n+p.amount,0):0,settlement:r.settlement||undefined}
    const marks=!practice&&(operator||r.student===user)?parseScan(r.scan):[]
    if(marks.some(m=>m.receipt?.kind==='parking'))info.parking=true
+   if(info.parking&&r.code===lateParkingCode)info.lateParking=true
    if(limited.has(r.student))info.restricted=true
    if(operator&&marks.length){
     const receipts=marks.map(m=>m.receipt),allocations=marks.map(m=>m.allocation)
@@ -332,7 +334,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
     info.safetyDecision=marks[0].decision
    }
    if(!practice&&r.state==='pending'&&(operator||r.student===user)){
-    const mission=claimCheckin(marks)
+    const mission=info.lateParking?undefined:claimCheckin(marks)
     if(!operator&&personal&&(assess(r.id,r.scan).safetyHold||await matchingTaxi(r.id,marks)))info.safetyHold=true
     if(mission){
      const at=(operator?r.ktxAt:ktxCheckinAt)??null
@@ -382,6 +384,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   readHealth(serverNow).catch(()=>undefined)
  ]):[undefined,undefined]
  const [taxi,mail,enrollment]=await Promise.all([taxiState(user,operator),mailState(user,operator?{verifiedMembers}:false),enrollmentState(user,operator)])
+ const deadline=personal&&mail.verified&&mail.school&&enrollment.state==='approved'&&!restriction&&
+  mine.every(r=>r.state==='cancelled'||r.state==='rejected')?
+  parkingDeadline(env.LATE_PARKING_GRANT,user,config,serverNow):undefined
+ const lateParkingUntil=deadline&&!await sql('SELECT 1 FROM requests WHERE code=?',lateParkingCode).first()?deadline:undefined
  if(operator&&!practice)enrollment.feedback=await feedbackToday(serverNow).catch(()=>undefined)
  restrictMailOrigin(req,mail)
  // Pre-version tabs poll this endpoint but cannot load a new form via JSON.
@@ -466,7 +472,7 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  }
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined
  const proofStorage=operator&&!practice?await proofStatus(queue,enrollment.queue||[]).catch(()=>undefined):undefined
- return json({config:displayConfig,restrictions,restriction,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,pendingReceiptExempt,lapsed})
+ return json({config:displayConfig,lateParkingUntil,restrictions,restriction,receiptInquiry,verifiedMembers,ktxCheckinAt,ktxMission,ktxQueue,proofStorage,serverNow,paymentReady:operator?paymentReady():undefined,fundingBoard,fundingImpact,fundingTotals,myImpact,inbox:notices,matchOps,reconciliationLog,disputes,disputeHistory,stats,instantWaiting:practice?undefined:instantWaiting,admin,mine,giving,queue,tickets,taxi,mail,enrollment,alerts,health,matchVersion,pendingReceiptExempt,lapsed})
  }catch(e){return error(e)}
 }
 
@@ -667,9 +673,16 @@ export async function performAction(req:Request,practice?:PracticeRole){
 
   const hasKakao=Object.hasOwn(b,'kakao')
   if(hasKakao)check(practice==='student','카카오 T 판독은 운영자 연습에서만 사용할 수 있어요.',403)
-  check(cfg.accepting&&cfg.rev===b.configRev,'신청이 닫혔거나 기준이 바뀌었습니다. 새로고침해 주세요.',409)
+  const lateUntil=!practice&&!admin&&req.headers.has('x-ride-session')&&!req.headers.has('x-ride-console')?
+   parkingDeadline(env.LATE_PARKING_GRANT,user,cfg,now):undefined
+  check((cfg.accepting||lateUntil)&&cfg.rev===b.configRev,'신청이 닫혔거나 기준이 바뀌었습니다. 새로고침해 주세요.',409)
   const settlement=str(b.settlement??'',12,false)||null
   const inbound=integer(b.inbound),outbound=integer(b.outbound)
+  if(lateUntil){
+   check(!settlement&&!inbound&&Array.isArray(b.receipts)&&b.receipts.length===1&&b.receipts[0]?.kind==='parking',
+    '마감 후에는 교내 주차비 한 건만 신청할 수 있어요.',409)
+   check(!await sql('SELECT 1 FROM requests WHERE code=?',lateParkingCode).first(),'이미 추가 신청을 접수했어요.',409)
+  }
   const billGate=eligibleSettlement('?','?','?')
   const billArgs=settlement?[settlement,user,inbound?'inbound':'outbound']:[]
   const ride=hasKakao?practiceMark(b.kakao,inbound,outbound):null
@@ -678,7 +691,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   if(ride)check(!await sql(sameRide,user,ride.practiceTrip).first(),duplicate,409)
   check((practice==='student'||req.headers.has('x-ride-session'))&&await sql("SELECT 1 WHERE "+eligibleStudent('?'),user).first(),'학교 이메일과 수윙스 재학 인증을 먼저 마쳐 주세요.',403)
   if(!practice)check(await sql('SELECT 1 WHERE '+unrestricted('?'),user).first(),'신규 신청이 제한되어 있어요. 내역에서 사유 및 이의 신청을 확인하세요.',403)
-  const code=settlement?'taxi:'+settlement+':'+rng():'mail:'+crypto.randomUUID()
+  const code=lateUntil?lateParkingCode:settlement?'taxi:'+settlement+':'+rng():'mail:'+crypto.randomUUID()
   check(inbound+outbound>0&&b.consent===true,'실부담액과 동의 항목을 확인해 주세요.')
   if(settlement){
    check(!(inbound&&outbound)&&b.photos?.length===1,'확정된 동행의 한 방향에 해당하는 택시 영수증 한 장만 첨부하세요.')
@@ -707,11 +720,12 @@ export async function performAction(req:Request,practice?:PracticeRole){
   if('error' in amounts)throw new Alert(amounts.error)
   const keys=practice?[]:await approvalKeys(b.receiptRefs,b.photos.length)
   check(keys,'결제 승인번호는 사진별로 영문·숫자 6~12자를 중복 없이 입력해 주세요. 번호가 없다면 비워 두세요.')
-  const needsCheckin=!practice&&requiresCheckin(cfg.date,claim.items.map(item=>item.receipt))
-  if(needsCheckin)check(cfg.ktxMode===ktxPhotoMode,'현장 인증이 닫혀 있어 카카오 T 택시비만 신청할 수 있어요.',409)
   const parking=claim.items[0]?.receipt.kind==='parking'
+  if(lateUntil)check(parking&&claim.items.length===1&&b.photos.length===1,'교내 주차비 결제 증빙 한 장을 제출해 주세요.',409)
+  const needsCheckin=!practice&&!lateUntil&&requiresCheckin(cfg.date,claim.items.map(item=>item.receipt))
+  if(needsCheckin)check(cfg.ktxMode===ktxPhotoMode,'현장 인증이 닫혀 있어 카카오 T 택시비만 신청할 수 있어요.',409)
   const photoSubmitted="EXISTS(SELECT 1 FROM ktx_missions WHERE student=? AND event=? AND state IN ('pending','approved') AND submitted IS NOT NULL)"
-  if(parking)check(await sql('SELECT 1 WHERE '+photoSubmitted,user,ktxEvent).first(),'교내 주차비는 총회 현장 사진을 먼저 제출해 주세요. 사진 검토 중에도 신청할 수 있어요.',409)
+  if(parking&&!lateUntil)check(await sql('SELECT 1 WHERE '+photoSubmitted,user,ktxEvent).first(),'교내 주차비는 총회 현장 사진을 먼저 제출해 주세요. 사진 검토 중에도 신청할 수 있어요.',409)
   const expected=b.expectedUsed===undefined?null:integer(b.expectedUsed)
   const changedLimit='다른 신청으로 남은 지원 한도가 바뀌었어요. 최신 금액을 확인하고 다시 제출해 주세요.'
   check(expected===null||expected===used,changedLimit,409)
@@ -752,20 +766,25 @@ export async function performAction(req:Request,practice?:PracticeRole){
    }
    const gate=eligibleStudent('?')+' AND '+unrestricted('?')+(settlement?' AND '+billGate:'')+
     (needsCheckin?' AND settings.date=? AND settings.ktxMode=?':'')+
-    (parking?' AND '+photoSubmitted:'')
+    (parking&&!lateUntil?' AND '+photoSubmitted:'')
    const args=[user,user,...billArgs]
    if(needsCheckin)args.push(ktxEvent,ktxPhotoMode)
-   if(parking)args.push(user,ktxEvent)
+   if(parking&&!lateUntil)args.push(user,ktxEvent)
+   // A late submission gets no general intake window. Recheck the cutoff during
+   // the insert, even if the attachment took a long time to upload.
+   const intake=lateUntil?
+    "accepting=0 AND funding=1 AND stage='settle' AND date=? AND "+serverTime+"<?":'accepting=1'
+   const intakeArgs=lateUntil?[ktxEvent,Date.now(),lateUntil]:[]
    const digests=[marks[0].digest,marks[1]?.digest??null,keys[0]??null,keys[1]??null]
    // Calculate the remaining cap inside the actual insert. Two devices cannot
    // spend the same budget. New clients must reconfirm an updated preview.
    const res=await upload.commit(sql(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,proof,rev,settlement,scan,email,payout,payoutUntil,heldAccount)
     SELECT ?,?,?,?,?,MIN(?,cap-used),'pending',?,?,?,1,?,?,?,?,?,? FROM settings CROSS JOIN (${usedSql})
-    WHERE id=1 AND accepting=1 AND rev=? AND cap>used AND (? IS NULL OR used=?)
+    WHERE id=1 AND ${intake} AND rev=? AND cap>used AND (? IS NULL OR used=?)
       AND ${parking?'claimCount':'parkingCount'}=0
       AND ${gate} AND NOT EXISTS(${sameProof})${ride?' AND NOT EXISTS('+sameRide+')':''}`,
     id,user,code,inbound,outbound,inbound+outbound,now,now,JSON.stringify(upload.paths),settlement,JSON.stringify(marks),notice,grant?.payout??null,grant?.payoutUntil??null,null,
-    user,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
+    user,...intakeArgs,cfg.rev,expected,expected,...args,...digests,...(ride?[user,ride.practiceTrip]:[])))
    if(!res.meta.changes){
     if(await sql(sameProof,...digests).first())throw new Alert(duplicate,409)
     const latest=await usage()
@@ -920,7 +939,13 @@ export async function performAction(req:Request,practice?:PracticeRole){
      }
     }else {
      const marks=parseScan(r.scan),mission=claimCheckin(marks)
-     if(mission){
+     if(r.code===lateParkingCode){
+      check(!practice&&cfg.date===ktxEvent&&marks.length===1&&marks[0].receipt?.kind==='parking'&&
+       !r.settlement&&r.inbound===0&&r.outbound===marks[0].receipt.amount&&paths(r).length===1,checkinChanged,409)
+      check(b.lateParkingConfirmed===true&&b.riskConfirmed===true,
+       '총회 참석 증빙과 교내 주차비 결제 내역을 직접 확인해 주세요.')
+      riskAt=now
+     }else if(mission){
       check(!practice&&mission.valid&&cfg.date===ktxEvent,checkinChanged,409)
       ktxAt=await approvedTime(r.student)
       const hold=checkinHold(ktxAt,now)

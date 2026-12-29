@@ -15,6 +15,9 @@ const hex = (n = 32) => randomBytes(n).toString('hex')
 const digest = s => createHash('sha256').update(s).digest('base64')
 const day = '2026-12-28'
 const afternoon = Date.parse(day + 'T15:12:00+09:00')
+// D1 uses SQLite's wall clock at insertion. Keep the fixture ahead of both clocks.
+const lateStart = Math.max(Date.now(), afternoon + 86400000)
+const lateUntil = lateStart + 86400000
 let now = afternoon, external = 0
 const clock = {
   type: 'ESModule', path: path.join(dist, 'local-ktx-clock.js'),
@@ -36,7 +39,8 @@ const mf = new Miniflare({
   cf: false, compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
   modulesRoot: dist, modules: [clock, ...files.map(file => ({ type: 'ESModule', path: path.join(dist, file) }))],
   d1Databases: ['DB'], r2Buckets: ['BUCKET'], d1Persist: false, r2Persist: false,
-  bindings: { TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'operator@example.test', MAIL_KEY: hex(), PAYMENT_KEY: hex() },
+  bindings: { TRUST_SITES_AUTH: '1', ADMIN_EMAIL: 'operator@example.test', MAIL_KEY: hex(), PAYMENT_KEY: hex(),
+    LATE_PARKING_GRANT: JSON.stringify({ student: 'student:lateDriver', event: day, startsAt: lateStart }) },
   outboundService: () => { external++; return new Response('External traffic disabled', { status: 503 }) },
 })
 const key = hex(20)
@@ -94,13 +98,13 @@ async function test() {
     .bind('firebase-v1:demo-school:AI' + 'za' + 'f'.repeat(35)).run()
   for (const name of ['before', 'after', 'retry', 'general', 'unverified', 'transit', 'coach', 'roundtrip',
     'taxi', 'leader', 'member', 'mixed', 'oldOther', 'differentDay', 'railPair', 'coachPair', 'closingInvite',
-    'driver','driverRace','carLeader','carMember']) {
+    'driver','driverRace','carLeader','carMember','lateDriver','otherDriver']) {
     const student = 'student:' + name, token = hex()
     actors[name] = { 'x-ride-session': token }
     await db.prepare('INSERT INTO student_mail(student,address,code,account) VALUES(?,?,?,?)')
       .bind(student, name, 'mail:' + name, name).run()
     await db.prepare('INSERT INTO student_sessions(digest,student,expires) VALUES(?,?,?)')
-      .bind(digest('student-session:' + token), student, afternoon + 86400000).run()
+      .bind(digest('student-session:' + token), student, ['lateDriver','otherDriver'].includes(name) ? lateUntil + 60000 : afternoon + 86400000).run()
     if (name !== 'unverified') await db.prepare("INSERT INTO enrollments(id,student,numberKey,state,image,note,hint,updated) VALUES(?,?,?,'approved',NULL,'','suwings-auto',?)")
       .bind(hex(12), student, 'number:' + name, now).run()
   }
@@ -716,6 +720,57 @@ async function test() {
   now = Date.parse('2026-12-29T08:21:00+09:00')
   await issue('retry', 409)
   assert.equal((await row(back)).state, 'ready')
+
+  // Closed intake stays closed for everyone except the server-selected driver.
+  assert.equal((await api('lateDriver')).lateParkingUntil, undefined)
+  await park('lateDriver', 409)
+  await api('owner', 'save', { ...config, accepting: 0, funding: 1, stage: 'settle', ktxMode: '' })
+  config = (await api()).config
+  assert.deepEqual([config.accepting, config.funding, config.ktxMode], [0, 1, ''])
+  const beforeLate = now
+  now = lateStart - 1
+  assert.equal((await api('lateDriver')).lateParkingUntil, undefined)
+  await park('lateDriver', 409)
+  now = lateStart
+  for (const actor of [undefined, 'owner', 'otherDriver', 'donor']) {
+    const view = await api(actor)
+    assert.equal(view.lateParkingUntil, undefined)
+    assert.doesNotMatch(JSON.stringify(view), /student:lateDriver/)
+  }
+  await park('otherDriver', 409, { lateParkingUntil: lateUntil, lateParking: true })
+  now = lateUntil - 1
+  assert.equal((await api('lateDriver')).lateParkingUntil, lateUntil)
+  now = lateUntil
+  assert.equal((await api('lateDriver')).lateParkingUntil, undefined)
+  await park('lateDriver', 409)
+  now = lateStart
+  assert.equal((await api('lateDriver')).lateParkingUntil, lateUntil)
+  await busApply('lateDriver', [homeTaxi], 0, 12000, 409)
+  await park('lateDriver', 400, { consent: false })
+  await park('lateDriver', 400, { payout: undefined })
+  const lateId = (await park('lateDriver')).id
+  const late = await api('lateDriver')
+  assert.equal(late.lateParkingUntil, undefined)
+  for (const pending of [late.mine[0], await row(lateId)]) {
+    assert.equal(pending.state, 'pending')
+    assert.equal(pending.lateParking, true)
+    assert(!pending.ktx?.hold)
+    assert.equal(pending.remaining, 0)
+  }
+  assert.equal(late.ktxCheckinAt, undefined)
+  await park('lateDriver', 409)
+  await approve(lateId, { parkingConfirmed: true }, 400)
+  await approve(lateId, { lateParkingConfirmed: true }, 409)
+  await approve(lateId, { parkingConfirmed: true, lateParkingConfirmed: true, riskConfirmed: false }, 400)
+  await approve(lateId, { parkingConfirmed: true, lateParkingConfirmed: true })
+  assert.equal((await row(lateId)).state, 'ready')
+  await api('lateDriver', 'cancel', { id: lateId, rev: (await row(lateId)).rev })
+  assert.equal((await api('lateDriver')).lateParkingUntil, undefined)
+  await park('lateDriver', 409)
+  now = beforeLate
+  await save(0)
+  console.log('주차비 추가 접수 통과 · 지정 계정 1회, 만료·다른 교통비·재신청 차단, 운영자 별도 확인')
+
   for (const { id, rev, state } of (await api('owner')).queue) {
     if (state !== 'rejected'&&state!=='cancelled') await api('owner', 'cancel', { id, rev })
   }

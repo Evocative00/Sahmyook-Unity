@@ -80,6 +80,7 @@ export function checkRuntime(runtime){
 export function checkBindings({bindings,script_runtime:runtime},{currentVersion}={}){
   const required=['FIREBASE_PROJECT_ID','FIREBASE_WEB_KEY','OWNER_KEY_HASH','MAIL_KEY','PAYMENT_KEY']
   required.push(...mailBindings(bindings))
+  if(bindings.some(b=>b.name==='LATE_PARKING_GRANT'))required.push('LATE_PARKING_GRANT')
   const byName=Object.fromEntries(bindings.map(b=>[b.name,b]))
   const allowed=new Set([...required,'DB','PRACTICE_DB','FREE_PROOFS','OWNER_LOGIN_LIMIT','BUCKET'])
   assert(Object.keys(byName).length===bindings.length && bindings.every(b=>allowed.has(b.name)),

@@ -44,7 +44,7 @@ export function Application(p:Props){
  const {complete,approved,left,canInbound,canOutbound}=access
  if(access.hasParking)return <Result link="me" label="내 신청 확인">교내 주차비를 신청했어요. 개인 교통비나 조별 택시비를 함께 신청할 수 없어요.</Result>
  if(complete)return <Result link="me" label="내 신청 확인">{left?'오는 길과 귀갓길 모두 신청을 마쳤어요.':'개인 교통비와 조별 택시비를 합한 지원 한도를 모두 사용했어요.'}</Result>
- if(!d.config.accepting||!left)return <BeforeOpen data={d}/>
+ if((!d.config.accepting&&!access.lateParkingUntil)||!left)return <BeforeOpen data={d}/>
  if(!approved)return <div className="stack">
   <section className="box stack">
    <h2>먼저 재학 인증을 마쳐 주세요</h2>
@@ -54,7 +54,7 @@ export function Application(p:Props){
   {!d.mail.verified&&d.mail.open&&d.mail.apiKey&&<a className="btn soft" href="#login">이미 가입했어요 · 로그인</a>}
  </div>
  // A change of eligible directions invalidates the old proof and consent.
- return <OpenApplication key={Number(canInbound)+'-'+Number(canOutbound)} {...p} access={access}/>
+ return <OpenApplication key={access.lateParkingUntil??Number(canInbound)+'-'+Number(canOutbound)} {...p} access={access}/>
 }
 function OpenApplication(p:Omit<OpenProps,'claimMail'>){
  const {data:d,access:{canSelf,canGroup,pendingBills}}=p
