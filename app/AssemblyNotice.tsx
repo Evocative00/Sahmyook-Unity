@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronRight} from 'lucide-react'
 import {checkinRange} from './ktx-checkin'
-import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart,noticeHidden,noticeHideMs,noticeKey} from './assembly-time'
+import {assemblyEnd,assemblyHours,assemblyPhase,assemblyStart,noticeHidden,noticeHideMs,noticeKey,type AssemblyStage} from './assembly-time'
 import {AssemblyCard} from './AssemblyCard'
 
-export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boolean;stage:'event'|'return'}){
+export function AssemblyNotice({offset,photos,stage}:{offset:number;photos:boolean;stage:AssemblyStage}){
  const ref=useRef<HTMLDialogElement>(null)
  const [time,setTime]=useState(()=>Date.now()+offset)
  const phase=assemblyPhase(time,stage)

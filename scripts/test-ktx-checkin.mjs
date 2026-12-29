@@ -51,10 +51,12 @@ test('키를 분리하기 전 슬로건에서 이미 선택한 숨김은 원래 
   assert(!noticeHidden(click+noticeHideMs,'slogan',storage))
  }
 })
-test('귀가 동행은 총회 종료를 알리고 종료 안내의 숨김만 24시간 적용한다',()=>{
+test('귀가 동행과 후원·정산은 같은 총회 종료 안내와 24시간 숨김을 공유한다',()=>{
  const end=formerCutoff
  assert.equal(assemblyPhase(end-1,'return'),'finished')
  assert.equal(assemblyPhase(end,'return'),'finished')
+ assert.equal(assemblyPhase(end,'settle'),'finished')
+ assert.equal(assemblyPhase(end+noticeHideMs,'settle'),'finished')
  assert.equal(assemblyPhase(end,'event'),'extended')
  const values=new Map(['schedule','slogan'].map(key=>[noticeKey(key),String(end+noticeHideMs)]))
  const storage={getItem:key=>values.get(key)??null}
