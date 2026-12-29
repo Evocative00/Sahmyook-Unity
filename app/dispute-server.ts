@@ -3,6 +3,7 @@ import {validDisputeText,disputeCategories,won,type Dispute,type RideNotice,type
 import {changeNotices} from './match-server'
 import {syncTimeout} from './transfer-server'
 import {openLateSql} from './transfer-sql'
+import {eligibleClaim,unrestricted} from './eligibility-server'
 import {canCloseUnconfirmed,canReleaseUnopened,unopenedDelay,unansweredDelay} from './unresponsive'
 import {approvedOnce,closeException,closeExpiredShare,keepCorrectionPath,markExpiredRelease,releaseReason} from './dispute-exception'
 
@@ -16,37 +17,75 @@ const complete=()=>Response.json({ok:true},{headers:{'Cache-Control':'private, n
 const allowed=(v:unknown)=>typeof v==='string'&&validDisputeText(v)
 const invalidText='연락처, 계좌번호, 링크 없이 2~160자로 작성해 주세요.'
 
-// Shared by the console snapshot and the conditional write. The operator must
-// still read the free text and confirm that receipt delay is the only issue.
-// Legacy direct transfers lack an independent reportedAt once put on hold.
-const restorable=`disputes.state='review' AND disputes.closed=0 AND disputes.reviewed>0
- AND disputes.role='donor' AND disputes.category='other' AND disputes.student<>disputes.donor
- AND disputes.studentAnswer='' AND disputes.studentAt=0 AND disputes.donorAnswer IN ('','paid','issue')
- AND EXISTS (
+// Shared by the console preview and the conditional update. Direct legacy
+// transfers lack independent disclosure and transfer clocks while on hold.
+const reviewedShare=(evidence:string)=>`EXISTS (
    SELECT 1 FROM parts p JOIN requests r ON r.id=p.parent
    WHERE p.id=disputes.ref AND p.parent=disputes.parent AND p.donor=disputes.donor
      AND p.amount=disputes.amount AND p.amount>0 AND r.student=disputes.student
      AND r.state='ready' AND r.student NOT LIKE 'archived:%' AND r.received+p.amount<=r.amount
      AND p.state='hold' AND p.changed=disputes.opened AND p.payment IS NULL AND p.heldAccount IS NULL
-     AND p.accountOpenedAt>0 AND p.accountOpenedAt<=p.reportedAt
-     AND p.reportedAt<p.transferExpiresAt AND p.reportedAt<=disputes.opened
-     AND EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id AND m.kind='sent' AND m.at=p.reportedAt
-       AND m.student=r.student AND m.donor=p.donor AND m.amount=p.amount)
-     AND NOT EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id
-       AND m.kind IN ('received','receiptClosed','released','reopened'))
+     AND (${evidence})
      AND NOT EXISTS(SELECT 1 FROM transfer_timeouts t WHERE t.id=p.id)
      AND NOT ${openLateSql('r.id')}
      AND COALESCE((SELECT checked FROM reconciliation_log WHERE id=r.id ORDER BY version DESC LIMIT 1),0)=0
  )`
+const reviewed=`disputes.state='review' AND disputes.closed=0 AND disputes.reviewed>0
+ AND disputes.student<>disputes.donor AND disputes.ref<>disputes.parent`
+
+// A sender-name mention only narrows the review list. A single site event
+// cannot certify a bank transfer. Require separate operator attestation too.
+export function senderNameCandidate(detail:unknown){
+ if(typeof detail!=='string')return false
+ const text=detail.normalize('NFKC').replace(/\s+/g,'')
+ return /입금자|송금자|보내는(?:사람|분|이)|보낸(?:사람|분|이)|표시명|이체자|받는분통장/.test(text)
+   && !/중복|두번|두차례|두건|2번|2회|2건|이중(?:송금|입금|이체)|추가(?:송금|입금|이체)|재송금|환불|반환|미입금|오입금|금액차이/.test(text)
+}
+// Version 3 is the initial report, review and exactly one answer in either
+// order. Edits replace the old answer, so keep edited cases in normal review.
+const restorable=`${reviewed} AND disputes.role='donor' AND disputes.studentAnswer='' AND disputes.studentAt=0
+ AND ((disputes.category='other' AND disputes.donorAnswer IN ('','paid','issue'))
+   OR (disputes.category='duplicate' AND disputes.version=3 AND disputes.donorAnswer='paid'
+     AND disputes.donorAt>=disputes.opened
+     AND 1=(SELECT COUNT(*) FROM match_events m WHERE m.ref=disputes.ref AND m.kind='sent')))
+ AND ${reviewedShare(`p.accountOpenedAt>0 AND p.accountOpenedAt<=p.reportedAt
+   AND p.reportedAt<p.transferExpiresAt AND p.reportedAt<=disputes.opened
+   AND EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id AND m.kind='sent' AND m.at=p.reportedAt
+     AND m.student=r.student AND m.donor=p.donor AND m.amount=p.amount)
+   AND NOT EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id
+     AND m.kind IN ('received','receiptClosed','released','reopened'))`)}`
 const restoredReason='운영자가 학생의 수령 확인 지연 신고를 종결하고 기존 송금 알림을 복원했습니다. 학생이 직접 확인할 때까지 수령액에는 포함되지 않습니다. 추가 송금하지 마세요.'
+const senderReason='입금자명 변경 문의로 기존 송금 알림을 복원했습니다. 추가 송금하지 마세요. 실제 입금 여부를 확인하고 미입금이나 중복 입금이 있으면 다시 신고해 주세요.'
+
+// A report overwrites p.changed. Measure the 30 minutes from actual consent,
+// including manual acceptance after an earlier match. NULL disclosure is unknown.
+const releasable=`${reviewed} AND disputes.role='student' AND disputes.category='missing'
+ AND disputes.version=3 AND disputes.studentAnswer='none' AND disputes.studentAt>=disputes.opened
+ AND disputes.donorAnswer='' AND disputes.donorAt=0
+ AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND funding=1)
+ AND ${reviewedShare(`p.accountOpenedAt=0 AND p.transferExpiresAt IS NULL AND p.reportedAt IS NULL
+   AND p.payoutUntil IS NULL AND p.created>0
+   AND EXISTS(SELECT 1 FROM match_events m WHERE m.ref=p.id AND m.kind='matched' AND m.at=p.created
+     AND m.student=r.student AND m.donor=p.donor AND m.amount=p.amount)
+   AND EXISTS(SELECT 1 FROM match_events a WHERE a.ref=p.id AND a.kind='accepted'
+     AND a.student=r.student AND a.donor=p.donor AND a.amount=p.amount
+     AND a.at BETWEEN p.created AND disputes.opened AND a.at<=?)
+   AND NOT EXISTS(SELECT 1 FROM match_events e WHERE e.ref=p.id
+     AND e.kind NOT IN ('matched','reminder','accepted','reported','answered','reviewing'))
+   AND NOT EXISTS(SELECT 1 FROM parts s WHERE s.parent=r.id AND s.id<>p.id AND s.state='hold')
+   AND r.received=COALESCE((SELECT SUM(s.amount) FROM parts s WHERE s.parent=r.id AND s.state='done'),0)
+   AND ${eligibleClaim('r')} AND ${unrestricted('r.student')}`)}`
+const unopenedReason='학생이 미수령으로 답했고 후원자가 계좌를 열지 않아 운영자가 이 연결만 해제했습니다. 이 연결로는 송금하지 마세요. 실제 이체나 입금이 있었다면 운영진에게 알려 주세요.'
 
 export function disputeQuery(operator:boolean,user:string|null,practice=false){
  const columns="id,ref,parent,amount,category,state,version,opened,reviewed,closed,studentAnswer,donorAnswer,studentAt,donorAt,resolution,CASE WHEN role='auto' THEN 1 END automatic"
  const order=" ORDER BY CASE WHEN closed=0 THEN 0 ELSE 1 END,opened DESC,rowid DESC"
  // Both parties see the financial outcome. Never select report text or private identities for participants.
- const restoreFlag=operator&&!practice?`,CASE WHEN state='review' THEN (${restorable}) END AS canRestoreSent`:''
- return operator?q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect"+restoreFlag+" FROM disputes"+order):
-   q("SELECT "+columns+",CASE WHEN student=? THEN 'student' ELSE 'donor' END mine FROM disputes WHERE student=? OR donor=?"+order,user,user,user)
+ if(!operator)return q("SELECT "+columns+",CASE WHEN student=? THEN 'student' ELSE 'donor' END mine FROM disputes WHERE student=? OR donor=?"+order,user,user,user)
+ const flags=practice?'':`,CASE WHEN state='review' THEN (${restorable}) END AS canRestoreSent,
+   CASE WHEN state='review' THEN (${releasable}) END AS canReleaseUnopenedDispute`
+ return q("SELECT "+columns+",role,detail,(ref=parent) legacyDirect"+flags+" FROM disputes"+order,
+   ...(practice?[]:[Date.now()-unopenedDelay]))
 }
 
 // This private event is addressed to the member who reported the transfer.
@@ -180,15 +219,34 @@ export async function disputeAction(b:Body,user:string|null,admin:boolean){
  const now=Date.now()
  if(b.action==='reopenDispute')return reopen(b,c,now)
  if(c.closed)return fail(stale,409)
+ if(b.action==='releaseUnopenedDispute'){
+  if(b.confirm!==true||b.unopenedOnly!==true)return fail('계좌 미열람과 별도 입금 제보가 없는지 확인해 주세요.')
+  // Releasing only the held share preserves other donors and account consent.
+  // The regular rematch notice job reads this closed record by parent.
+  const [result]=await env.DB!.batch([
+   q(`UPDATE disputes SET state='released',closed=?,resolution=?,version=version+1
+     WHERE id=? AND version=? AND ref=? AND parent=? AND student=? AND donor=? AND amount=? AND ${releasable}`,
+     now,unopenedReason,c.id,c.version,c.ref,c.parent,c.student,c.donor,c.amount,now-unopenedDelay),
+   q("DELETE FROM parts WHERE id=? AND state='hold' AND changes()=1",c.ref),
+   notify(c,'resolved',now),
+   parentUpdate(c.parent,now)
+  ])
+  return result.meta.changes?complete():fail('계좌 미열람이나 후원 대기 전환 조건을 확인할 수 없습니다. 최신 내역을 확인하세요.',409)
+ }
  if(b.action==='restoreSentDispute'){
-  if(b.confirm!==true||b.delayOnly!==true)return fail('수령 확인 지연 외에 다른 문제가 없는지 확인해 주세요.')
+  const senderName=c.category==='duplicate'
+  if(senderName){
+   if(b.confirm!==true||b.senderNameOnly!==true||b.delayOnly===true)return fail('입금자명 변경 외에 다른 문제가 없는지 확인해 주세요.')
+   if(!senderNameCandidate(c.detail))return fail('입금자명 변경만 문의한 신고인지 확인할 수 없습니다.',409)
+  }else if(b.confirm!==true||b.delayOnly!==true||b.senderNameOnly===true)return fail('수령 확인 지연 외에 다른 문제가 없는지 확인해 주세요.')
   // Keep the original transfer clock and all answers. A restored share is
   // still fully allocated. Neither the parent's received amount nor any
   // consent, account or sibling share changes in this transition.
   const [result]=await env.DB!.batch([
    q(`UPDATE disputes SET state='restored',closed=?,resolution=?,version=version+1
-     WHERE id=? AND version=? AND ref=? AND parent=? AND student=? AND donor=? AND amount=? AND ${restorable}`,
-     now,restoredReason,c.id,c.version,c.ref,c.parent,c.student,c.donor,c.amount),
+     WHERE id=? AND version=? AND ref=? AND parent=? AND student=? AND donor=? AND amount=?
+       AND category=? AND detail=? AND ${restorable}`,
+     now,senderName?senderReason:restoredReason,c.id,c.version,c.ref,c.parent,c.student,c.donor,c.amount,c.category,c.detail),
    q("UPDATE parts SET state='sent',changed=?,rev=rev+1 WHERE id=? AND state='hold' AND changes()=1",now,c.ref),
    q("UPDATE requests SET changed=?,rev=rev+1 WHERE id=? AND state='ready' AND changes()=1",now,c.parent),
    notify(c,'resolved',now)

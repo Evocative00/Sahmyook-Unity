@@ -19,7 +19,7 @@ import {reviewQueue} from '../mission-photo'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
 import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
-import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate,donorTransferInquiry,studentDepositInquiry} from '../dispute-server'
+import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate,donorTransferInquiry,studentDepositInquiry,senderNameCandidate} from '../dispute-server'
 import {buildDisputeHistory,historyQuery,type HistoryRow} from '../dispute-history-server'
 import {approvedOnce} from '../dispute-exception'
 import {canReviewReceipt,reviewReceiptOnce} from '../receipt-review-server'
@@ -266,8 +266,10 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
   disputes=cases.results
   if(operator&&!practice){
    for(const c of disputes){
-    if(c.canRestoreSent)c.canRestoreSent=true
+    if(c.canRestoreSent&&(c.category!=='duplicate'||senderNameCandidate(c.detail)))c.canRestoreSent=true
     else delete c.canRestoreSent
+    if(c.canReleaseUnopenedDispute)c.canReleaseUnopenedDispute=true
+    else delete c.canReleaseUnopenedDispute
     if(c.state==='review'&&await approvedOnce(c as Dispute,serverNow))c.canReleaseOnce=true
    }
   }
@@ -623,7 +625,7 @@ export async function performAction(req:Request,practice?:PracticeRole){
   return json({ok:true})
  }
  if(await settleAll()&&!practice)publicFunding.clear()
- if(a==='releaseDisputeOnce'||a==='restoreSentDispute'){
+ if(a==='releaseDisputeOnce'||a==='restoreSentDispute'||a==='releaseUnopenedDispute'){
   check(!practice&&operatorView(req,admin),'운영자 전용입니다.',403)
   return await disputeAction(b,user,admin)
  }
