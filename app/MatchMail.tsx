@@ -40,7 +40,8 @@ export function useClaimMail(available:boolean){
  const field=available&&<div className="match-mail">
   <label className="agree">
    <input type="checkbox" checked={enabled} onChange={e=>{choose(e.target.checked);remind(false)}}/>
-   <span><b>후원자가 연결되면 학교 메일로 알림 받기</b> (선택)
+   <span><b>학교 메일로 후원 연결 알림 받기</b> (선택)
+    <br/><span className="small">연결이 끝나고 계좌 재등록이 필요할 때도 안내를 받을 수 있어요.</span>
     {enabled&&token&&<span className="small">{login?.masked}</span>}
    </span>
   </label>
@@ -68,7 +69,7 @@ export function MatchMailSetting({id,enabled,receiptMail=false,run}:{id:string;e
   const who=recipient(e.currentTarget,token)
   if(!who)return
   void run('setMatchMail',{id,enabled:true,matchMail:receipts?{...who,receipts:true}:who},
-   receipts?'후원 연결과 수령 확인 안내를 학교 메일로 보내요.':'새 후원자가 연결될 때만 학교 메일로 알려드려요.')
+   receipts?'후원 연결과 수령 확인 안내를 학교 메일로 보내요.':'후원 연결과 재연결 안내를 학교 메일로 보내요.')
  }
  return <form className="match-mail" method="post" noValidate onSubmit={submit}>
   <div className="row">
@@ -77,7 +78,7 @@ export function MatchMailSetting({id,enabled,receiptMail=false,run}:{id:string;e
     {editing?'취소':!enabled?'알림 켜기':receiptMail?'변경':'수령 알림 추가'}
    </button>
   </div>
-  {editing?<><p className="small">새 후원자가 연결되면 인증한 학교 메일로 알려드려요. {retention}</p>
+  {editing?<><p className="small">새 후원자가 연결되면 인증한 학교 메일로 알려드려요. 연결 종료 후 계좌 재등록이 필요할 때도 안내를 받을 수 있어요. {retention}</p>
    <label className="agree">
     <input type="checkbox" checked={receipts} onChange={e=>remind(e.target.checked)}/>
     <span><b>수령 확인 메일도 받기</b> (선택)<br/><span className="small">{timing}</span></span>

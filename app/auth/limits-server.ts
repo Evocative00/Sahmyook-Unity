@@ -4,6 +4,7 @@ import {addressId} from './mail-digest'
 import {pausedSql} from '../transfer-sql'
 import {normalSent,sentAt} from '../receipt-followup-sql'
 import {eligibleClaim} from '../eligibility-server'
+import {registrationMailOpen,registrationMailSource} from '../payout-inquiry-server'
 import {deliveryStats,holdKey} from './delivery-server'
 import type {Kind} from './deliver-mail'
 
@@ -96,22 +97,27 @@ export function receiptMailOpen(stage:ReceiptStage,clock:'?1'|'?2'){
    AND NOT ${pausedSql('r.id')}
    AND NOT EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket='${receiptSlot(stage)}'||m.address AND expires>${clock})`
 }
-export async function reserveMatchMail(part:string,email:string,cipher:string,stage?:ReceiptStage){
+export async function reserveMatchMail(part:string,email:string,cipher:string,stage?:ReceiptStage|'registration'){
+ const registration=stage==='registration'
+ const receipt=typeof stage==='number'?stage:undefined
  const address=stage?await addressId(email):null
  const [backoff,hold,once,recipient,cooldown]=await Promise.all([pauseKey(),holdKey(email),
-  stage?receiptSlot(stage)+address:addressId('match:part:'+part),addressId('match:daily:'+email),addressId('match:cooldown:'+email)])
- const source=stage?`JOIN student_mail m ON m.student=r.student AND m.address=?11`:''
- const eligible=stage?receiptMailOpen(stage,'?2'):`${matchMailOpen} AND r.state='ready' AND NOT ${pausedSql('r.id')}`
- const receiptGate=stage?`WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:stats:receipt')>=
+  registration?addressId('match:registration-once:'+email):receipt?receiptSlot(receipt)+address:addressId('match:part:'+part),
+  addressId('match:daily:'+email),addressId('match:cooldown:'+email)])
+ const source=receipt?'JOIN student_mail m ON m.student=r.student AND m.address=?11':''
+ const eligible=receipt?receiptMailOpen(receipt,'?2'):`${matchMailOpen} AND r.state='ready' AND NOT ${pausedSql('r.id')}`
+ const target=registration?
+  `SELECT 1 FROM ${registrationMailSource} WHERE e.id=?1 AND r.email=?3 AND m.address=?11 AND ${registrationMailOpen('?2')}`:
+  `SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id ${source} WHERE p.id=?1 AND r.email=?3 AND ${eligible}`
+ const receiptGate=receipt?`WHEN (SELECT hits FROM auth_mail_quota WHERE bucket='match:stats:receipt')>=
    CASE WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket=?10) THEN ${receiptRaised} ELSE ${receiptDefault} END THEN -1`:''
  const until=stage?'?12':'?11'
- const receiptCount=stage?",('match:stats:receipt',?12)":''
+ const receiptCount=receipt?",('match:stats:receipt',?12)":''
  // A short burst may wait in this Worker. No provider call has yet occurred.
  for(let attempt=0;attempt<5;attempt++){
   const now=Date.now()
   const gate=`WITH gate AS MATERIALIZED (SELECT CASE
-    WHEN NOT EXISTS (SELECT 1 FROM parts p JOIN requests r ON p.parent=r.id ${source}
-     WHERE p.id=?1 AND r.email=?3 AND ${eligible}) THEN -1
+    WHEN NOT EXISTS (${target}) THEN -1
     WHEN EXISTS(SELECT 1 FROM auth_mail_quota WHERE bucket IN (?4,?5,?6,?7,'match:pause')) THEN -1
     WHEN (SELECT hits%2 FROM auth_mail_quota WHERE bucket=?8)=1 THEN -1
     WHEN (SELECT hits FROM auth_mail_quota WHERE bucket=?9)>=8 THEN -1
@@ -123,12 +129,12 @@ export async function reserveMatchMail(part:string,email:string,cipher:string,st
   const [,decision,reserved]=await env.DB!.batch<{status:number}>([
    q('DELETE FROM auth_mail_quota WHERE expires<=?',now),
    q(gate+' SELECT status FROM gate',...args),
-   q(gate+`,slots(bucket,expires) AS (VALUES (?6,?2+${stage?receiptWindow(stage):day}),(?7,?2+60000),(?9,${until}),
+   q(gate+`,slots(bucket,expires) AS (VALUES (?6,?2+${receipt?receiptWindow(receipt):day}),(?7,?2+60000),(?9,${until}),
      ('match:stats:used',${until}),('match:burst',?2+1000)${receiptCount})
      INSERT INTO auth_mail_quota(bucket,hits,expires) SELECT bucket,1,expires FROM slots,gate WHERE status=0
      ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,...args,nextReset(now))
   ])
-  if(reserved.meta.changes===(stage?6:5))return now
+  if(reserved.meta.changes===(receipt?6:5))return now
   if(stage||decision.results[0].status!==1||attempt===4)return null
   await new Promise(resolve=>setTimeout(resolve,1100))
  }
