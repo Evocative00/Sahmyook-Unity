@@ -14,6 +14,7 @@ const parent = hex(6).toUpperCase(), ref = 'P' + hex(6).slice(1).toUpperCase(), 
 const delayId = hex(16), disputeId = hex(6).toUpperCase()
 const transferId = hex(16), sentId = hex(16), missingId = hex(6).toUpperCase()
 const depositId = hex(16)
+const registrationId = hex(16)
 const claim = hex(6).toUpperCase(), share = 'P' + hex(6).slice(1).toUpperCase(), transferAmount = 27400
 const reportedAt = Date.parse('2024-01-31T23:07:22Z'), opened = reportedAt + 3600000
 const mf = new Miniflare({
@@ -106,8 +107,8 @@ async function run() {
   const v2 = { 'x-ride-donor-notice': '2' }, current = { ...summary, ...v2 }
   const read = async (name, headers = modern, url) => {
     const data = await (await request({ ...actors[name], ...headers }, null, url)).json()
-    assert(!data.inbox?.some(n => [id, delayId, transferId, depositId].includes(n.id) ||
-      ['receiptInquiry', 'donorReceiptNotice', 'donorTransferInquiry', 'studentDepositInquiry'].includes(n.kind)), name + ' inbox')
+    assert(!data.inbox?.some(n => [id, delayId, transferId, depositId, registrationId].includes(n.id) ||
+      ['receiptInquiry', 'donorReceiptNotice', 'donorTransferInquiry', 'studentDepositInquiry', 'payoutRegistrationInquiry'].includes(n.kind)), name + ' inbox')
     return data
   }
   const hidden = data => {
@@ -421,5 +422,99 @@ async function run() {
   untouched.match_events.find(event => event.id === depositId).studentRead = 1
   assert.deepEqual(await transferSnapshot(), untouched)
   console.log('Student deposit inquiry passed for private delivery, evidence, answer and receipt-safe dismissal')
+
+  // A partial balance alone does not authorize a popup, even on an already signed-in tab.
+  const application = hex(6).toUpperCase(), paidShare = 'P' + hex(6).slice(1).toUpperCase()
+  const total = 18500, paid = 5200, remaining = total - paid
+  await db.batch([
+    db.prepare(`INSERT INTO requests(id,student,code,inbound,outbound,amount,received,state,created,changed,rev)
+      VALUES(?,'student:other','mail:other',?,0,?,?,'ready',?,?,3)`).bind(application, total, total, paid, at, at),
+    db.prepare(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev)
+      VALUES(?,?,'guest:fixture',?,'done',?,?,2)`).bind(paidShare, application, paid, at, at),
+  ])
+  const noRegistration = data => {
+    assert(!data.receiptInquiry)
+    assert(!JSON.stringify(data).includes(registrationId))
+    assert.doesNotMatch(data.config.urgent, /계좌/)
+  }
+  noRegistration(await read('other', summary))
+  const invite = (store, student, target, balance) => store.prepare(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor)
+    VALUES(?,?,'payoutRegistrationInquiry',?,?,?,NULL)`).bind(registrationId, target, balance, at + 1, student).run()
+  await invite(db, 'student:other', application, remaining)
+  await invite(practice, 'practice-student', parent, amount)
+  const popup = (await read('other', summary)).receiptInquiry
+  assert.deepEqual(popup, { id: registrationId, kind: 'payoutRegistration', ref: application, amount: remaining, message: popup?.message })
+  assert.match(popup.message, /계좌/)
+  assert.match(popup.message, /등록/)
+  assert.doesNotMatch(popup.message, /student:|guest:|@/)
+  for (const headers of [modern, current, { ...modern, 'x-ride-summary': 'access' }]) {
+    const view = await read('other', headers)
+    assert.deepEqual(view.receiptInquiry, popup)
+    assert.equal(view.config.urgent, '행사 공지')
+  }
+  const oldTab = await read('other', {})
+  assert(!oldTab.receiptInquiry)
+  assert.match(oldTab.config.urgent, /계좌/)
+  assert.match(oldTab.config.urgent, /행사 공지/)
+  assert.notEqual(oldTab.config.urgentId, 'public')
+  for (const headers of [current, {}]) {
+    for (const name of ['recipient', 'donor', 'guest', 'owner', 'anonymous']) noRegistration(await read(name, headers))
+    noRegistration(await read('owner', { ...headers, ...actors.other }))
+    noRegistration(await read('owner', { ...headers, ...actors.other }, '/api/practice?role=student'))
+  }
+  noRegistration(await read('anonymous', { ...modern, 'x-ride-summary': 'access' }))
+
+  // The event must still match the exact actionable request when polled.
+  for (const [table, column, invalid, valid, row] of [
+    ['match_events', 'student', 'student:recipient', 'student:other', registrationId],
+    ['match_events', 'donor', 'student:recipient', null, registrationId],
+    ['match_events', 'ref', parent, application, registrationId],
+    ['match_events', 'at', at - 1, at + 1, registrationId],
+    ['match_events', 'amount', total, remaining, registrationId],
+    ['parts', 'amount', paid + 1, paid, paidShare],
+    ['parts', 'state', 'hold', 'done', paidShare],
+    ['requests', 'state', 'cancelled', 'ready', application],
+    ['settings', 'funding', 0, 1, 1],
+  ]) {
+    const change = value => db.prepare('UPDATE ' + table + ' SET ' + column + '=? WHERE id=?').bind(value, row).run()
+    await change(invalid)
+    noRegistration(await read('other', current))
+    noRegistration(await read('other', {}))
+    if (invalid === 'student:recipient') noRegistration(await read('recipient'))
+    await change(valid)
+  }
+  await db.prepare("UPDATE student_mail SET school=0 WHERE student='student:other'").run()
+  noRegistration(await read('other'))
+  await db.prepare("UPDATE student_mail SET school=1 WHERE student='student:other'").run()
+  await db.prepare("UPDATE enrollments SET hint='legacy' WHERE student='student:other'").run()
+  noRegistration(await read('other'))
+  await db.prepare("UPDATE enrollments SET hint='suwings-auto' WHERE student='student:other'").run()
+  const flag = hex(16)
+  await db.prepare(`INSERT INTO match_events(id,ref,kind,amount,at,student)
+    VALUES(?,?,'confirmationEnabled',0,?,'student:other')`).bind(flag, application, at).run()
+  noRegistration(await read('other'))
+  await db.prepare('DELETE FROM match_events WHERE id=?').bind(flag).run()
+  const payoutSnapshot = await transferSnapshot()
+  await acknowledge('recipient', registrationId)
+  assert.deepEqual((await read('other', current)).receiptInquiry, popup)
+  await acknowledge('other', registrationId)
+  noRegistration(await read('other', current))
+  noRegistration(await read('other', {}))
+  payoutSnapshot.match_events.find(event => event.id === registrationId).studentRead = 1
+  assert.deepEqual(await transferSnapshot(), payoutSnapshot)
+
+  // A student who registers without dismissing the popup should never see it after revocation.
+  await db.prepare('UPDATE match_events SET studentRead=0 WHERE id=?').bind(registrationId).run()
+  assert.deepEqual((await read('other')).receiptInquiry, popup)
+  const payout = { ...require('./payout-fixture.cjs'), version: 'balance-v1' }
+  await (await request(actors.other, { action: 'registerPayout', id: application, rev: 3, payout })).json()
+  const registered = await read('other')
+  noRegistration(registered)
+  const ownClaim = registered.mine.find(item => item.id === application)
+  assert(ownClaim.payoutRegistered)
+  await (await request(actors.other, { action: 'removePayout', id: application, rev: ownClaim.rev })).json()
+  noRegistration(await read('other'))
+  assert.equal(await db.prepare('SELECT studentRead FROM match_events WHERE id=?').bind(registrationId).first('studentRead'), 1)
+  console.log('Payout registration inquiry passed for live tabs, private scope, changing eligibility, dismissal and registration')
 }
 run().finally(() => mf.dispose()).catch(error => { console.error(error); process.exitCode = 1 })

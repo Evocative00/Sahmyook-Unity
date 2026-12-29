@@ -78,7 +78,7 @@ export async function changePayout(id:string,student:string,rev:number,grant:Sto
   WHERE id=? AND student=? AND rev=? AND state IN ('pending','ready')${guard}`,
   grant?.payout??null,grant?.payoutUntil??null,id,student,rev,...(grant?[now]:[]))
  const [result]=await env.DB!.batch([update,sql(`UPDATE match_events SET studentRead=1
-  WHERE changes()>0 AND kind IN ('payoutInvite','payoutRenewal','rematchPayoutInvite') AND ref=? AND student=? AND studentRead=0`,id,student)])
+  WHERE changes()>0 AND kind IN ('payoutInvite','payoutRenewal','rematchPayoutInvite','payoutRegistrationInquiry') AND ref=? AND student=? AND studentRead=0`,id,student)])
  return result.meta.changes>0
 }
 

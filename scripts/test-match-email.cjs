@@ -300,6 +300,134 @@ async function checkReminders(db, id, part, login) {
   console.log('Receipt reminders: explicit opt-in, stage gates, shared quota, split grouping, cron races and final erasure passed')
 }
 
+async function checkRegistrationMail(db, alice, carol) {
+  // Reuse only the two verified test identities. Each gets a fresh return
+  // claim, unrelated to the completed inbound applications above.
+  const run = (sql, ...args) => db.prepare(sql).bind(...args).run()
+  const tick = async () => assert.equal((await mf.dispatchFetch(origin + '/tick')).status, 200)
+  const freshId = () => randomBytes(16).toString('hex')
+  const cooldown = uid => run('DELETE FROM auth_mail_quota WHERE bucket IN (?,?)',
+    bucket('match:cooldown:' + address(uid)), 'match:burst')
+  const enable = (uid, id, matchMail) => api(uid, 'setMatchMail', { id, enabled: !!matchMail, matchMail })
+  const claim = async (uid, login) => {
+    const id = randomBytes(6).toString('hex').toUpperCase()
+    const at = Date.now() - 60000
+    await run(`INSERT INTO requests(id,student,code,inbound,outbound,amount,state,created,changed,rev)
+      SELECT ?,student,?,0,2500,2500,'ready',?,?,1 FROM student_mail WHERE address=?`,
+      id, 'mail:' + freshId(), at - 60000, at, bucket(address(uid)))
+    await enable(uid, id, login)
+    await cooldown(uid)
+    return id
+  }
+  const event = async (id, kind = 'payoutRegistrationInquiry') => {
+    const key = freshId()
+    await run(`INSERT INTO match_events(id,ref,kind,amount,at,student,donor)
+      SELECT ?,id,?,amount,?,student,NULL FROM requests WHERE id=?`, key, kind, Date.now(), id)
+    return key
+  }
+  const approveMail = (key, expires = Date.now() + 900000) =>
+    run('INSERT INTO auth_mail_quota(bucket,hits,expires) VALUES(?,0,?)', 'match:registration:' + key, expires)
+  const revoke = key => run('DELETE FROM auth_mail_quota WHERE bucket=?', 'match:registration:' + key)
+  const before = sent.length
+  const none = async reason => {
+    await tick()
+    assert.equal(sent.length, before, reason)
+  }
+  const id = await claim('alice', alice)
+  const part = 'P' + freshId().slice(0, 11).toUpperCase()
+  const released = Date.now() - 60000
+  const unlinked = await event(id)
+  await approveMail(unlinked)
+  await none('A never-connected claim must not trigger a registration email')
+  await revoke(unlinked)
+  await run(`INSERT INTO disputes(id,ref,parent,amount,student,donor,role,category,detail,opened,state,closed)
+    SELECT ?,?,id,amount,student,'prior-donor','student','missing','test',?,'released',? FROM requests WHERE id=?`,
+    freshId().slice(0, 12).toUpperCase(), part, released - 10000, released, id)
+  await none('A popup alone cannot dispatch email')
+  await approveMail(await event(id), Date.now() - 1)
+  await none('Expired registration approval')
+  const inactive = await event(id)
+  await approveMail(inactive)
+  await enable('alice', id, undefined)
+  await none('Mail opt-out after operator selection')
+  await revoke(inactive)
+  await enable('alice', id, alice)
+  const registered = await event(id)
+  await approveMail(registered)
+  await api('alice', 'registerPayout', { ...ref(await mine('alice', id)), payout: { ...payout, version: 'balance-v1' } })
+  await none('Registration completed before dispatch')
+  await revoke(registered)
+  await api('alice', 'removePayout', ref(await mine('alice', id)))
+  const key = await event(id)
+  await approveMail(key)
+  const confirm = await event(id, 'confirmationEnabled')
+  await none('Claim already eligible without account registration')
+  await run('DELETE FROM match_events WHERE id=?', confirm)
+  await run('UPDATE settings SET funding=0 WHERE id=1')
+  await none('Funding closed')
+  await run('UPDATE settings SET funding=1 WHERE id=1')
+  await run("UPDATE enrollments SET state='pending' WHERE student=(SELECT student FROM requests WHERE id=?)", id)
+  await none('Enrollment no longer approved')
+  await run("UPDATE enrollments SET state='approved' WHERE student=(SELECT student FROM requests WHERE id=?)", id)
+  const held = 'P' + freshId().slice(0, 11).toUpperCase()
+  await run(`INSERT INTO parts(id,parent,donor,amount,state,created,changed,rev)
+    VALUES(?,?,'temporary-donor',1000,'hold',?,?,1)`, held, id, released, released)
+  await run('UPDATE match_events SET amount=1500 WHERE id=?', key)
+  await none('Pending dispute with a matching remaining balance')
+  await run('DELETE FROM parts WHERE id=?', held)
+  await none('Remaining balance changed')
+  await revoke(key)
+
+  const approved = await event(id)
+  await approveMail(approved)
+  const capacity = async () => (await api('admin')).mail.manager.capacity
+  const initial = await capacity()
+  await Promise.all([tick(), tick()])
+  assert.equal(sent.length, before + 1, 'Concurrent ticks must reserve a single registration email')
+  const mail = sent.at(-1)
+  assert.match(mail.key, /^registration\//)
+  assert.equal(mail.auth, 'Bearer ' + resend)
+  assert.deepEqual(mail.body.to, [address('alice')])
+  assert(!mail.body.cc && !mail.body.bcc)
+  assert.match(mail.body.subject, /계좌 재등록/)
+  assert(mail.body.text.includes(origin + '/#me'))
+  const { to, ...content } = mail.body
+  for (const value of [...privateValues, payment.bank, payment.holder, payment.account, id, part]) {
+    assert(!JSON.stringify(content).includes(value), 'Private data in registration mail')
+  }
+  const after = await capacity()
+  assert.equal(after.matchMail.used, initial.matchMail.used + 1)
+  assert.equal(after.used, initial.used, 'Registration email consumed verification quota')
+  await cooldown('alice')
+  await approveMail(await event(id))
+  await tick()
+  assert.equal(sent.length, before + 1, 'Additional dispatch approval bypassed the daily student limit')
+
+  // A released timeout also qualifies unless a late receipt resolved it.
+  const other = await claim('carol', { ...carol, receipts: true })
+  const expired = 'P' + freshId().slice(0, 11).toUpperCase()
+  const at = Date.now()
+  await run(`INSERT INTO transfer_timeouts(id,parent,student,donor,amount,openedAt,deadline,expiredAt,releasedAt,releasedBy,lateResult)
+    SELECT ?,id,student,'other-donor',amount,?,?,?,?,'operator','received' FROM requests WHERE id=?`,
+    expired, at - 800000, at - 200000, at - 190000, at - 1000, other)
+  const late = await event(other)
+  await approveMail(late)
+  await tick()
+  assert.equal(sent.length, before + 1, 'A late receipt must suppress registration email')
+  await revoke(late)
+  await run("UPDATE transfer_timeouts SET lateResult='' WHERE id=?", expired)
+  await approveMail(await event(other))
+  await tick()
+  assert.equal(sent.length, before + 2)
+  assert.deepEqual(sent.at(-1).body.to, [address('carol')])
+  assert.match(sent.at(-1).key, /^registration\//)
+  assert.notEqual(sent.at(-1).key, mail.key)
+  await cooldown('carol')
+  await tick()
+  assert.equal(sent.length, before + 2)
+  console.log('Registration mail: release history, eligibility, opt-out, timeouts, quota, targeting and cron races passed')
+}
+
 async function main() {
   const db = await mf.getD1Database('DB')
   const drizzle = path.join(root, 'drizzle')
@@ -429,6 +557,7 @@ async function main() {
   console.log('Immediate match mail uses no account details or further consent request')
   await api('carol','setMatchMail',{id:direct,enabled:true,matchMail:carol})
   await checkReminders(db, direct, immediate.id, carol)
+  await checkRegistrationMail(db, alice, carol)
   assert.deepEqual(unexpected, [])
 }
 

@@ -1,6 +1,7 @@
 import {env} from 'cloudflare:workers';
 import {lock,unlock,paymentReady} from '../private-fields'
 import {hasMatchMail,hasReceiptMail,matchMailReady,prepareMatchMail,notifyMatch} from '../match-mail-server'
+import {registrationInquiry} from '../payout-inquiry-server'
 import {getChatGPTUser} from '../chatgpt-auth';
 import {isOwner} from '../operator';
 import {standalone,ownerSession} from '../owner-server'
@@ -468,6 +469,14 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
    const urgent='후원금 확인 요청 · 운영진에게 연락해 주세요.\n\n'+message+'\n\n마이페이지 하단의 ‘운영진 문의’를 눌러 주세요.'
    displayConfig={...displayConfig,urgentId:'inquiry-'+inquiryId+'-'+displayConfig.urgentId,
     urgent:urgent+(displayConfig.urgent?'\n\n전체 공지\n'+displayConfig.urgent:'')}
+  }
+ }else if(personal&&user&&mail.verified&&mail.school&&enrollment.state==='approved'&&!restriction&&
+           config.funding===1&&mine.some(r=>r.state==='ready'&&r.canRegisterPayout)){
+  const prompt=await registrationInquiry(user)
+  if(prompt&&mine.some(r=>r.id===prompt.ref&&r.canRegisterPayout&&r.remaining===prompt.amount)){
+   if(req.headers.get('x-ride-inquiry')==='1')receiptInquiry=prompt
+   else displayConfig={...displayConfig,urgentId:'register-'+prompt.id+'-'+displayConfig.urgentId,
+    urgent:prompt.message+(displayConfig.urgent?'\n\n전체 공지\n'+displayConfig.urgent:'')}
   }
  }
  const matchOps=operator?await sql("SELECT COUNT(*) expired FROM match_events WHERE kind='expired'").first():undefined

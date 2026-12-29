@@ -670,8 +670,15 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  const guided=page==='apply'&&!d.restriction&&!studentsOnly&&(!!d.config.accepting||!!access.lateParkingUntil)&&access.canSelf
  const notices=usePhotoDeadline(d,offset)
  const photoInvite=!consolePage&&!loading&&!guided&&d.mail.verified&&notices.find(n=>n.kind==='photoInvite'&&!n.read)
+ // A targeted prompt can arrive on a live tab. Only link to an actionable
+ // application in that same snapshot and suppress its older inline reminder.
+ const registration=d.receiptInquiry?.kind==='payoutRegistration'?d.receiptInquiry:undefined
+ const payoutTarget:RecordFocus|undefined=registration&&d.mail.verified&&d.mail.school&&d.config.funding===1&&
+  d.enrollment.state==='approved'&&!d.restriction&&registration.amount>0&&d.mine.some(r=>
+   r.id===registration.ref&&r.state==='ready'&&r.canRegisterPayout&&r.remaining===registration.amount)
+  ?{kind:'payoutInvite',role:'student',ref:registration.ref,amount:registration.amount}:undefined
  const invite=!consolePage&&!loading&&d.mail.verified&&!guided&&d.inbox.find(n=>
-  n.kind==='payoutInvite'&&n.role==='student'&&!n.read&&d.mine.some(r=>r.id===n.ref&&
+  n.kind==='payoutInvite'&&n.ref!==payoutTarget?.ref&&n.role==='student'&&!n.read&&d.mine.some(r=>r.id===n.ref&&
     (n.rematch?page!=='me'&&r.needsRematchPayout:r.canRegisterPayout)))
  const reminder=!consolePage&&!loading&&!guided&&page!=='me'&&!photoInvite&&!invite&&d.inbox.find(n=>
   (n.kind==='receiptNudge'||n.kind==='receiptFinal')&&n.role==='student'&&!n.read&&d.mine.some(r=>
@@ -683,6 +690,9 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  }
  const depositRef=d.receiptInquiry?.kind==='studentDeposit'&&d.mail.verified&&d.mail.school?d.receiptInquiry.ref:undefined
  const depositCase=depositRef?d.disputes?.find(c=>c.mine==='student'&&c.ref===depositRef&&(c.state==='open'||c.state==='review')):undefined
+ const inquiryTarget:RecordFocus|undefined=payoutTarget??(depositCase?
+  {kind:'reviewing',role:'student',ref:depositCase.ref,amount:depositCase.amount}:undefined)
+ const inquiry=registration&&!payoutTarget?undefined:d.receiptInquiry
  const refresh=<button className="refresh" disabled={busy} onClick={()=>{if(!lock.current){fail('');retry()}}}><RefreshCw aria-hidden="true"/><span>새로고침</span></button>
  const heading=<div className="row heading"><h1>{title}</h1>{refresh}</div>
  const navLinks=nav.slice(1).filter(([k])=>k!=='me'&&k!=='verify'&&k!=='login'&&(k!=='admin'||consolePage&&d.admin)).map(([k,label])=><a key={k} href={k==='admin'?'/admin':'/#'+k} onClick={()=>toggle(false)} aria-current={page===k?'page':undefined}>{label}</a>)
@@ -698,9 +708,9 @@ export default function Ride({consolePage=false,logout,practiceAvailable}:{conso
  {!consolePage&&<MobileNav page={page==='funding'?'give':page} active={inProgress} signed={d.mail.verified} guest={guest} loading={loading} onSelect={()=>toggle(false)}/>}
  <main className="wrap">
  {!consolePage&&!loading&&<UrgentNotice config={d.config}/>}
- {!consolePage&&!loading&&d.mail.verified&&d.receiptInquiry&&(d.mail.school||d.receiptInquiry.kind==='donorDelay'||d.receiptInquiry.kind==='donorTransfer')&&
-  <ReceiptInquiry key={d.receiptInquiry.id} inquiry={d.receiptInquiry} contact={d.config.contact} busy={busy} run={run}
-   onReview={depositCase?()=>openRecord({kind:'reviewing',role:'student',ref:depositCase.ref,amount:depositCase.amount}):undefined}/>}
+ {!consolePage&&!loading&&d.mail.verified&&inquiry&&(d.mail.school||inquiry.kind==='donorDelay'||inquiry.kind==='donorTransfer')&&
+  <ReceiptInquiry key={inquiry.id} inquiry={inquiry} contact={d.config.contact} busy={busy} run={run}
+   onReview={inquiryTarget?()=>openRecord(inquiryTarget):undefined}/>}
  {reminder&&<aside className="payout payout-invite" aria-label="후원금 수령 확인 안내">
    <strong>{reminder.kind==='receiptFinal'?'마지막 수령 확인 안내':'후원금 입금을 확인해 주세요'}</strong>
    <p>은행 앱에서 연결별 입금액을 확인해 주세요. 금액이 다르거나 입금되지 않았다면 내역에서 신고할 수 있어요.</p>

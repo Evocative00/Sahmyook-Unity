@@ -7,6 +7,7 @@ import {sentAt} from './receipt-followup-sql'
 import {recordMatchDelivery} from './auth/delivery-server'
 import {eligibleClaim} from './eligibility-server'
 import {publicSiteUrl} from './site.mjs'
+import {registrationMailOpen,registrationMailSource,registrationQueue,registrationText} from './payout-inquiry-server'
 
 const q=(sql:string,...args:unknown[])=>env.DB!.prepare(sql).bind(...args)
 const prefix='match-v1:'
@@ -97,9 +98,17 @@ async function deliver(id:string){
  await send(id,entry)
 }
 
-async function send(id:string,entry:Target,stage?:ReceiptStage){
+const registrationMessage={
+ subject:'[삼육동행] 후원 연결 종료 및 계좌 재등록 안내',
+ text:['신청하신 교통비의 기존 후원 연결이 종료되어 남은 금액이 다시 후원 대기로 돌아갔어요.',
+  registrationText, '마이페이지 바로가기  '+publicSiteUrl+'#me',
+  '이미 등록하셨다면 다시 입력하지 않으셔도 돼요. 이 메일에 계좌번호나 비밀번호를 보내지 마세요.',
+  '학교 메일 알림은 마이페이지에서 신청별로 끌 수 있어요.'].join('\n\n')
+}
+async function send(id:string,entry:Target,stage?:ReceiptStage|'registration'){
+ const registration=stage==='registration'
  const receipts=hasReceiptMail(entry.email)
- if(stage&&!receipts)return
+ if(typeof stage==='number'&&!receipts)return
  const sealed=entry.email.slice((receipts?receiptPrefix:prefix).length)
  const email:unknown=await unlock(requestPurpose(entry.student,entry.parent,receipts),sealed).catch(()=>null)
  if(typeof email!=='string'||!schoolAddress(email)||await addressId(email)!==entry.address){
@@ -117,8 +126,10 @@ async function send(id:string,entry:Target,stage?:ReceiptStage){
   const response=await fetch('https://api.resend.com/emails',{
    method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.RESEND_API_KEY,
-    'Idempotency-Key':stage?'receipt/'+stage+'/'+await addressId('receipt-mail:'+stage+':'+id):'match/'+id},
-   body:JSON.stringify({from:'삼육동행 <noreply@sudonghaeng.kr>',to:[email],...(stage?reminderMessage(stage):message(entry.expiresAt))})
+    'Idempotency-Key':registration?'registration/'+await addressId('registration-mail:'+id):
+     stage?'receipt/'+stage+'/'+await addressId('receipt-mail:'+stage+':'+id):'match/'+id},
+   body:JSON.stringify({from:'삼육동행 <noreply@sudonghaeng.kr>',to:[email],
+    ...(registration?registrationMessage:stage?reminderMessage(stage):message(entry.expiresAt))})
   })
   await providerLimit(response,now).catch(()=>{})
   if(!response.ok)return
@@ -127,8 +138,22 @@ async function send(id:string,entry:Target,stage?:ReceiptStage){
   accepted=true
   await recordMatchDelivery(result.id,now,email)
  }finally{
+  // Keep only the short-lived dispatch result (1 accepted, 2 failed or unknown).
+  // The separate recipient reservation prevents retries even if this write fails.
+  if(registration)await q('UPDATE auth_mail_quota SET hits=? WHERE bucket=? AND hits=0',
+   accepted?1:2,registrationQueue+id).run()
   await noteMatchMail(accepted?'accepted':'failed',now)
  }
+}
+
+export async function sendRegistrationNotices(now:number){
+ if(!matchMailReady())return
+ const {results}=await q(`SELECT e.id,r.id parent,r.student,r.email,m.address,NULL expiresAt
+  FROM ${registrationMailSource} WHERE ${registrationMailOpen('?1')}
+  ORDER BY job.expires,e.id LIMIT 4`,now).all<Target&{id:string}>()
+ await withMailDigests(async()=>{
+  for(const row of results)await send(row.id,row,'registration').catch(()=>{})
+ })
 }
 
 // Only explicit opt-ins. Choose one due split per student and prioritize

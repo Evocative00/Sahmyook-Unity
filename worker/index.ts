@@ -61,7 +61,7 @@ export default {
       const {queueRematchNotices}=await import('../app/rematch-notice-server')
       const {expirePayouts,prunePayoutLimits}=await import('../app/payout-server')
       const {settleReceipts}=await import('../app/receipt-followup-server')
-      const {sendReceiptReminders}=await import('../app/match-mail-server')
+      const {sendReceiptReminders,sendRegistrationNotices}=await import('../app/match-mail-server')
       const {publicFunding}=await import('../app/public-funding')
       const now=Date.now()
       const followUp=async()=>{
@@ -72,6 +72,7 @@ export default {
       const [deadlines,,expired]=await Promise.all([settleDeadlines(),settleTransfers(5),expirePayouts(),prunePayoutLimits(),followUp()])
       if(deadlines||expired)publicFunding.clear()
       await queueRematchNotices()
+      await sendRegistrationNotices(Date.now()).catch(()=>{})
       return
     }
     if(controller.cron!=='17 * * * *')return
