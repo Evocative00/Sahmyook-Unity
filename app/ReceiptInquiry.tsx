@@ -11,7 +11,8 @@ type Props={inquiry:NonNullable<Dashboard['receiptInquiry']>;contact:string;busy
 // Mount once per private event, including when it first arrives during polling.
 // Defer to open dialogs, and leave neither text nor a receipt in shared storage.
 export function ReceiptInquiry({inquiry,contact,busy,run}:Props){
- const title=inquiry.kind==='donorDelay'?'후원금 수령 확인 안내':'후원금 확인 요청'
+ const title=inquiry.kind==='donorTransfer'?'후원금 송금 확인 요청':
+  inquiry.kind==='donorDelay'?'후원금 수령 확인 안내':'후원금 확인 요청'
  const ref=useRef<HTMLDialogElement>(null)
  const [later,defer]=useState(false)
  const [failed,fail]=useState(false)
