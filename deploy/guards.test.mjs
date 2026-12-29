@@ -165,6 +165,10 @@ test('unexpected bindings, missing secrets or a different database block release
   assert.throws(()=>checkBindings({bindings},transition),/D1/)
   bindings.push(privateBucket)
   assert.throws(()=>checkBindings({bindings}),/D1/)
+  const parking={name:'LATE_PARKING_GRANT',type:'secret_text'}
+  assert.throws(()=>checkBindings({bindings:[...bindings,parking]}),/D1/)
+  assert.throws(()=>checkBindings({bindings:[...bindings,{...parking,type:'plain_text'}]}),/LATE_PARKING_GRANT/)
+  assert.throws(()=>checkBindings({bindings:[...bindings,parking,parking]}),/바인딩/)
   assert.throws(()=>checkBindings({bindings:[...bindings,{name:'BUCKET'}]}),/바인딩/)
   assert.throws(()=>checkBindings({bindings:[...bindings,{name:'R2_ENDPOINT',type:'plain_text'}]}),/바인딩/)
   bindings[0].type='plain_text'

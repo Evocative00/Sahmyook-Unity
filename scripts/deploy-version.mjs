@@ -68,6 +68,8 @@ export async function prepareProduction({live,env=process.env,local}){
     const next=inspect(candidate)
     assert.equal(checkBindings(next),db)
     assert.deepEqual(mailBindings(next.bindings),mail,'메일 시크릿 상속 확인 실패')
+    const hasGrant=resources=>resources.bindings.some(b=>b.name==='LATE_PARKING_GRANT')
+    assert.equal(hasGrant(next),hasGrant(resources),'주차비 예외 접수 설정이 바뀌었습니다.')
     beforePromotion()
     await promote({previous,candidate,current,probe:()=>smoke(expected),
       activate:id=>wrangler(config,'versions','deploy',id+'@100%','--yes','--message',

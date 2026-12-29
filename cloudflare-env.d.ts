@@ -8,6 +8,7 @@ declare namespace Cloudflare {
     FREE_PROOFS?: string;
     OWNER_KEY_HASH?: string;
     OWNER_LOGIN_LIMIT?: RateLimit;
+    LATE_PARKING_GRANT?: string;
     ADMIN_EMAIL?: string;
     PAYMENT_KEY?: string;
     MAIL_KEY?: string;
