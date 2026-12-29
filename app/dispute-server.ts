@@ -73,6 +73,34 @@ export async function donorTransferInquiry(user:string){
    when+' '+won(row.amount)+'의 실제 이체 내역을 확인하신 후 운영진에게 연락 부탁드립니다.\n\n중복 송금 방지를 위해 추가 송금은 하지 말아 주세요.'}
 }
 
+// Only a separately addressed notice may disclose this reviewed, fixed sender
+// label. Never copy the donor's private report text into the student response.
+export async function studentDepositInquiry(user:string){
+ const row=await q(`SELECT e.id,d.ref,p.reportedAt,p.amount FROM match_events e
+   JOIN disputes d ON d.id=e.ref AND d.student=e.student AND d.student<>d.donor
+   JOIN student_mail m ON m.student=d.student AND m.school=1 AND m.account IS NOT NULL
+   JOIN parts p ON p.id=d.ref AND p.parent=d.parent AND p.donor=d.donor AND p.amount=d.amount
+   JOIN requests r ON r.id=p.parent AND r.student=d.student AND r.state='ready'
+   WHERE e.kind='studentDepositInquiry' AND e.student=? AND e.donor IS NULL
+    AND e.studentRead=0 AND e.amount=0 AND e.at>=d.reviewed
+    AND d.role='donor' AND d.category='duplicate' AND d.state='review' AND d.reviewed>0 AND d.closed=0
+    AND d.studentAnswer='' AND d.studentAt=0 AND d.donorAnswer='paid' AND d.donorAt>0
+    AND instr(d.detail,'고생했습니다')>0 AND p.state='hold' AND p.amount>0
+    AND p.reportedAt>0 AND p.reportedAt<=d.opened
+    AND EXISTS(SELECT 1 FROM match_events s WHERE s.kind='sent' AND s.ref=p.id
+      AND s.at=p.reportedAt AND s.student=d.student AND s.donor=d.donor AND s.amount=p.amount)
+   ORDER BY e.at DESC LIMIT 1`,user).first<{id:string;ref:string;reportedAt:number;amount:number}>()
+ if(!row||!/^[a-f0-9]{32}$/.test(row.id))return
+ const kst=new Date(row.reportedAt+9*3600000),hour=kst.getUTCHours()
+ const when=(kst.getUTCMonth()+1)+'월 '+kst.getUTCDate()+'일 '+(hour===12?'낮 ':hour<12?'오전 ':'오후 ')+
+   (hour%12||12)+'시 '+String(kst.getUTCMinutes()).padStart(2,'0')+'분경'
+ const amount=won(row.amount)
+ return {id:row.id,ref:row.ref,message:'안녕하세요, 삼육동행 운영진입니다.\n\n'+
+   '후원자분께서 '+when+' 입금자명을 ‘고생했습니다’로 바꿔 '+amount+'을 송금하셨다고 알려주셨습니다.\n\n'+
+   '은행 앱에서 입금 내역을 확인해 주세요. 한 번만 정상 입금됐다면 마이페이지 → 후원 내역 → 신고 확인 및 답변에서 ‘'+amount+' 전액을 받았어요’를 선택해 주세요.\n\n'+
+   '입금이 없다면 ‘전혀 받지 않았어요’를, 중복·일부 입금 등 문제가 있다면 ‘아직 문제가 있어요’를 선택해 주세요. 감사합니다.'}
+}
+
 export function validReport(b:Body){
  return b.confirm===true&&typeof b.category==='string'&&Object.hasOwn(disputeCategories,b.category)&&allowed(b.note)
 }

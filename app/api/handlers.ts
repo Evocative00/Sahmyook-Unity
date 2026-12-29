@@ -17,7 +17,7 @@ import {reviewQueue} from '../mission-photo'
 import {ProofUpload,ProofStorageError,readProof} from '../proof-store'
 import {decodeProofJpeg} from '../proof-jpeg'
 import {clearReceipt,proofStatus,retryReviewed} from '../proof-cleanup'
-import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate,donorTransferInquiry} from '../dispute-server'
+import {disputeQuery,disputeAction,releaseUnopened,recordDispute,validReport,parentUpdate,donorTransferInquiry,studentDepositInquiry} from '../dispute-server'
 import {buildDisputeHistory,historyQuery,type HistoryRow} from '../dispute-history-server'
 import {approvedOnce} from '../dispute-exception'
 import {canReviewReceipt,reviewReceiptOnce} from '../receipt-review-server'
@@ -424,7 +424,17 @@ export async function readDashboard(req:Request,practice?:PracticeRole){
  const transfer=personal&&mail.verified&&user?.startsWith('student:')&&
   disputes?.some(d=>d.mine==='donor'&&d.category==='missing'&&!d.closed&&!d.donorAnswer)
   ?await donorTransferInquiry(user):undefined
- if(transfer){
+ const deposit=personal&&mail.verified&&mail.school&&user?.startsWith('student:')&&
+  disputes?.some(d=>d.mine==='student'&&d.category==='duplicate'&&d.state==='review'&&!d.closed&&!d.studentAnswer&&d.donorAnswer==='paid')
+  ?await studentDepositInquiry(user):undefined
+ if(deposit){
+  if(req.headers.get('x-ride-inquiry')==='1')receiptInquiry={...deposit,kind:'studentDeposit'}
+  else{
+   const urgent='후원금 입금 확인 요청\n\n'+deposit.message
+   displayConfig={...displayConfig,urgentId:'deposit-'+deposit.id+'-'+displayConfig.urgentId,
+    urgent:urgent+(displayConfig.urgent?'\n\n전체 공지\n'+displayConfig.urgent:'')}
+  }
+ }else if(transfer){
   const title='후원금 송금 확인 요청'
   if(donorVersion==='2')receiptInquiry={...transfer,kind:'donorTransfer'}
   // The previous tab can open a live dialog for non-school accounts only

@@ -6,12 +6,13 @@ import type {Dashboard} from './data'
 import type {Run} from './Ride'
 import './receipt-inquiry.css'
 
-type Props={inquiry:NonNullable<Dashboard['receiptInquiry']>;contact:string;busy:boolean;run:Run}
+type Props={inquiry:NonNullable<Dashboard['receiptInquiry']>;contact:string;busy:boolean;run:Run;onReview?:()=>void}
 
 // Mount once per private event, including when it first arrives during polling.
 // Defer to open dialogs, and leave neither text nor a receipt in shared storage.
-export function ReceiptInquiry({inquiry,contact,busy,run}:Props){
- const title=inquiry.kind==='donorTransfer'?'후원금 송금 확인 요청':
+export function ReceiptInquiry({inquiry,contact,busy,run,onReview}:Props){
+ const deposit=inquiry.kind==='studentDeposit'
+ const title=deposit?'후원금 입금 확인 요청':inquiry.kind==='donorTransfer'?'후원금 송금 확인 요청':
   inquiry.kind==='donorDelay'?'후원금 수령 확인 안내':'후원금 확인 요청'
  const ref=useRef<HTMLDialogElement>(null)
  const [later,defer]=useState(false)
@@ -48,14 +49,16 @@ export function ReceiptInquiry({inquiry,contact,busy,run}:Props){
    <div className="inquiry-label"><MailCheck size={18} aria-hidden="true"/>운영진 개인 안내</div>
    <h2 id="inquiry-title">{title}</h2>
    <p id="inquiry-text">{inquiry.message}</p>
-   {href?<a className={'btn '+(kind==='chat'?'inquiry-chat':'main')} href={href}
+   {deposit&&onReview?<button type="button" className="btn main" disabled={busy}
+    onClick={()=>{defer(true);onReview()}}>신고 확인 및 답변</button>
+   :href?<a className={'btn '+(kind==='chat'?'inquiry-chat':'main')} href={href}
     target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
     <MessageCircle size={19} aria-hidden="true"/>운영진에게 문의하기
    </a>:<p>마이페이지 하단의 ‘운영진 문의’를 이용해 주세요.</p>}
    {failed&&<p role="alert">읽음 상태를 저장하지 못했어요. 다시 시도해 주세요.</p>}
    <div className="inquiry-actions">
     <button type="button" onClick={()=>defer(true)}>나중에 확인하기</button>
-    <button type="button" disabled={busy} onClick={acknowledge}>확인했어요</button>
+    <button type="button" disabled={busy} onClick={acknowledge}>{deposit?'안내를 읽었어요':'확인했어요'}</button>
    </div>
   </dialog>
  </>
