@@ -136,6 +136,13 @@ export async function assignOffer(o:Offer){
   if(grant&&bucket)batch.push(sql(`INSERT INTO auth_mail_quota(bucket,hits,expires)
    SELECT ?,1,? WHERE changes()>0 ON CONFLICT(bucket) DO UPDATE SET hits=hits+1`,
    bucket,(window+1)*guestWindow))
+  // Consume the queue override on the first successful assignment (even a
+  // partial offer). The preceding notice/quota writes all follow changes().
+  // A failed attempt, a different claim or a retry cannot spend it.
+  batch.push(sql(`UPDATE match_events SET kind='matchPriorityUsed'
+   WHERE changes()=1 AND kind='nextMatchPriority' AND donor IS NULL
+     AND (ref,student) IN (SELECT p.parent,r.student FROM parts p
+       JOIN requests r ON r.id=p.parent WHERE p.id=? AND p.donor=?)`,partId,user))
   // 0028 consumes the exact old grant and advances rev on the winning insert.
   // Keep the original deadline on a balance grant, decrement legacy shares.
   // The same transaction re-checks the actual unallocated amount after INSERT.
